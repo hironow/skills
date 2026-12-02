@@ -1,6 +1,6 @@
 # Intent
 
-**Last updated:** 2026-09-06
+**Last updated:** 2026-12-02
 **Requester:** hironow
 **Status:** Accepted — 2026-09-06 のセッションで requester が決めた内容を書き起こし、同日 requester の merge 指示で確定
 **Work unit:** skills — personal collection of agent skills (SKILL.md directories) for AI coding agents
@@ -34,7 +34,7 @@ Keep one curated set of reusable agent skills that hironow's agents (Claude Code
 ## Constraints
 
 - Operator tooling rules apply inside skill text: `uv` only for Python, `bun` / `bunx` only for Node, `just` as the task runner, `.yaml` not `.yml`.
-- `main` is not pushed to directly; changes go through a pull request and are squash-merged, then the submodule pointer is bumped in dotfiles.
+- Trunk-based development (requester ruling 2026-12-02, #44): no pull requests; small commits land on `main` only through the commit queue (`.tbd/bin/land.sh`), which CI verifies before a bot fast-forwards `main`. Then the submodule pointer is bumped in dotfiles.
 - "Newest upstream" is not automatically "better": a fork that passed the 2026-09-02 de-cruft pass is compared on substance before anything is ported.
 
 ## Open Questions

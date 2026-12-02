@@ -1,0 +1,30 @@
+name: tbd-audit
+# 平日朝（JST 9:17）に TBD からの逸脱を棚卸しする。
+on:
+  schedule:
+    - cron: "17 0 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 全ブランチを git fetch し直すので checkout の認証情報を残す（private リポジトリ対策）
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/ensure-gh.sh
+      - name: Audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MAX_AGE_DAYS: ${{ vars.TBD_RELEASE_MAX_AGE_DAYS || '90' }}
+        run: bash .tbd/bin/audit.sh

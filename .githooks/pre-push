@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# TBD pre-push: queue モードでは queue/* にだけ、direct モードでは trunk にだけ push できる。
+# 同期 → コミットポリシー → 赤い trunk の確認 → CI と同じビルド。
+set -euo pipefail
+# shellcheck source=/dev/null
+. "$(git rev-parse --show-toplevel)/.tbd/bin/lib.sh"
+remote=$1
+
+build_needed=0
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  approval=""   # queue に出すときだけ、人の承認待ちを警告にとどめる（承認は GitHub で queue のコミットに付ける）
+  case "$remote_ref" in
+    refs/tags/*) continue ;;
+    "refs/heads/$TBD_QUEUE_PREFIX"*)
+      [ "$TBD_MODE" = queue ] || die "direct モードでは queue を使わない（git push origin $TBD_TRUNK）"
+      is_zero "$local_sha" && continue        # 自分の queue の取り下げは可
+      approval=defer ;;
+    "refs/heads/$TBD_TRUNK")
+      [ "$TBD_MODE" = direct ] || [ "${TBD_ADMIN_LAND:-0}" = 1 ] ||
+        die "trunk には直接 push しない。.tbd/bin/land.sh で queue に出す（CI を通ったものだけが trunk に入る）" ;;
+    "refs/heads/$TBD_RELEASE_PREFIX"*)
+      [ "${TBD_RELEASE_MANAGER:-0}" = 1 ] ||
+        die "${remote_ref#refs/heads/} はリリース担当のみ更新できる（.tbd/bin/release.sh を使う）"
+      continue ;;
+    refs/heads/*)
+      die "ブランチ '${remote_ref#refs/heads/}' への push は禁止。trunk に統合する（queue モードは .tbd/bin/land.sh）" ;;
+    *) continue ;;
+  esac
+
+  is_zero "$local_sha" && die "trunk の削除は禁止"
+  [ "$local_sha" = "$(git rev-parse HEAD)" ] ||
+    die "HEAD 以外は push しない（ビルドで検証した状態と push 内容を一致させる）"
+  { git diff --quiet && git diff --cached --quiet; } ||
+    die "未コミットの変更がある。commit か stash してから push する"
+
+  git fetch --quiet "$remote" "$TBD_TRUNK"
+  upstream=$(git rev-parse FETCH_HEAD)
+  git merge-base --is-ancestor "$upstream" "$local_sha" ||
+    die "trunk が先に進んでいる。rebase → ビルド → push をやり直す（衝突は両方の変更を理解してから解き、合わさった差分をレビューし直す）"
+  [ "$upstream" != "$local_sha" ] || continue
+
+  TBD_APPROVAL=$approval bash "$TBD_ROOT/.tbd/bin/check-commits.sh" "$upstream..$local_sha" >&2 ||
+    die "コミットポリシー違反（上記）"
+  bash "$TBD_ROOT/.tbd/bin/red-gate.sh" "$upstream..$local_sha" >&2
+
+  oldest=$(git log --format=%at "$upstream..$local_sha" | tail -n 1)
+  age_h=$(( ($(date +%s) - oldest) / 3600 ))
+  [ "$age_h" -lt "$TBD_MAX_UNINTEGRATED_HOURS" ] ||
+    warn "${age_h}時間 trunk に統合されていない作業がある。未完成でも flag の裏で数時間おきに統合する"
+  build_needed=1
+done
+
+[ "$build_needed" = 1 ] || exit 0
+bash "$TBD_ROOT/.tbd/bin/build.sh" local >&2 ||
+  die "ローカルビルドが失敗。直してから push する（CI を試し打ちに使わない）"
