@@ -184,7 +184,7 @@ How:
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
-rev = "v4.35.0"
+rev = "v4.36.0"
 ```
 
 2. Run `lake update`, then `just setup` (it fetches the prebuilt cache once mathlib is in `lake-manifest.json`). To reuse the packages of another project on the same machine that pins the same versions, start the project with `init_project.py --packages-from <that-project>`.
