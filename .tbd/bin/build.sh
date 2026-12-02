@@ -5,6 +5,10 @@
 #   postland : trunk に入った後（queue モードは TBD_POSTLAND_CMD、direct モードは TBD_BUILD_CMD + TBD_POSTLAND_CMD）
 # verify / postland は失敗したら同じコミットで 1 回だけ再実行し、再実行で通れば flaky として報告する。
 set -euo pipefail
+# git が hook に渡す「このリポジトリを指す変数」を消す（githooks(5)）。残すと、ビルドが別の場所で実行する git が
+# このリポジトリに作用する（worktree からの push では GIT_DIR が渡る）。呼び出し側の git 設定（GIT_CONFIG*）は残す
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars | grep -v '^GIT_CONFIG')
 # shellcheck source=/dev/null
 . "$(git rev-parse --show-toplevel)/.tbd/bin/lib.sh"
 
