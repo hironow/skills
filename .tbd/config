@@ -1,0 +1,52 @@
+# Trunk-Based Development policy. Sourced by git hooks, CI and .tbd/bin/*.
+TBD_TRUNK="main"
+# queue : trunk は CI（tbd-verify）を通ったコミットしか受け付けない。.tbd/bin/land.sh で queue/* に出す
+# direct: trunk に直接 push し、赤なら自動 revert（ruleset が使えない Free プランの private リポジトリ向け）
+TBD_MODE="queue"
+TBD_QUEUE_PREFIX="queue/"
+TBD_RELEASE_PREFIX="release/"
+
+# CI と同じビルド（コンパイル→単体テスト→結合テスト）。目安 1 分前後、10 分超は遅い
+TBD_BUILD_CMD="just check"
+# push 前にローカルで走らせるビルド。遅い場合だけ影響範囲テスト等に絞る（CI は常に TBD_BUILD_CMD）
+TBD_LOCAL_BUILD_CMD="$TBD_BUILD_CMD"
+# trunk に入った後に走らせる遅いステージ（E2E 等）。空なら無し
+TBD_POSTLAND_CMD=""
+# この正規表現にすべて当てはまるファイルだけを変えたコミット列は、ビルドを省く（文書だけの変更など）。空なら常にビルド
+# このリポジトリでは Markdown（SKILL.md、README.md）が成果物で、just check の audit と readme-check が検証するので省かない
+TBD_SKIP_BUILD_PATHS=''
+# 空でなければ、これに当てはまるファイルを変えたときだけビルドする（既存 CI の paths フィルタに合わせる）
+TBD_BUILD_PATHS=""
+# 手元でビルドできるかを確かめるコマンド（例: 'go version && command -v just'）。失敗する環境では手元のビルドを省く
+TBD_LOCAL_BUILD_CHECK='command -v uv && command -v just'
+# trunk に入った後に起動する既存のワークフロー（例: "codeql.yaml deploy.yaml"）。workflow_dispatch が要る。
+# bot（GITHUB_TOKEN）の早送りは push イベントを起こさないので、main への push で動いていたものをここに並べる
+TBD_POSTLAND_WORKFLOWS=""
+# feature flag の検証モード。ビルドには TBD_FLAGS として渡る。flag を入れたら "default all-off all-on"
+TBD_FLAG_MODES="default"
+
+# コミットの大きさ: 追加行 + 削除行（追加を含むファイルだけ数える＝削除だけのファイルは数えない）
+# 目安は 100 行前後。上限を超えるのは TBD-Large-Change: <理由> を付けた場合だけ（人が付ける）
+TBD_MAX_LINES=400
+TBD_MAX_FILES=20
+TBD_SIZE_EXCLUDE='(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|Gemfile\.lock)$|\.(pb\.go|min\.js|min\.css)$|_pb2\.py$'
+
+# コミットメッセージに必須の issue 参照
+TBD_ISSUE_PATTERN='#[0-9]+'
+
+# テストの骨抜き検出: テストファイルの削除や skip/only/xfail の追加には TBD-Test-Change: <理由> が要る
+TBD_TEST_PATHS='(^|/)(tests?|__tests__|spec)/|(_test\.(go|py)|\.(test|spec)\.[cm]?[jt]sx?|Test\.(java|kt)|_spec\.rb)$|(^|/)test_[^/]*\.py$'
+TBD_SKIP_PATTERNS='\b(it|test|describe)\.(skip|only|todo)\(|\b(xit|xdescribe|fit|fdescribe)\(|@pytest\.mark\.(skip|xfail)|pytest\.skip\(|@unittest\.skip|\bt\.Skip(Now|f)?\(|@(Disabled|Ignore)\b'
+
+# 人のレビューが要るパス。認証・課金・マイグレーション等を足す
+# このリポジトリ: justfile（TBD_BUILD_CMD の中身）、pyproject.toml（ruff / ty の設定と依存）、uv.lock（依存）、サブモジュール
+TBD_SENSITIVE_PATHS='^(\.github/|\.githooks/|\.claude/|\.tbd/(bin/|config$|quarantine$)|justfile$|pyproject\.toml$|uv\.lock$|\.gitmodules$|submodules/)'
+# 人の承認は 2 通り: コミットの Reviewed-by: トレーラー（手元の git で付ける）か、
+# GitHub でそのコミットに「/tbd approve」とコメントする（スマホからでもよい。queue モードのみ）。
+# 承認できるのは admin / maintain 権限の人。エージェントが使う GitHub アカウント（App の bot など）はここに並べて外す
+TBD_AGENT_LOGINS=""
+
+# 未 push のまま抱えてよい時間（最後の歯止め。目標は数時間おきの統合）
+TBD_MAX_UNINTEGRATED_HOURS=24
+# release 型 feature flag の寿命の上限（日）
+TBD_RELEASE_FLAG_MAX_DAYS=14

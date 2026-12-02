@@ -1,0 +1,124 @@
+name: tbd-queue
+# コミットキュー: queue/* に出されたコミットを検証し、通ったものだけで trunk を早送りする（bot が唯一の反映者）。
+# trunk の ruleset が required status check「tbd-verify」を要求するので、検証されていないコミットは trunk に入れない。
+# runner ラベル / timeout-minutes / SHA pin は m4k3-co の規約（consume-hub-actions）。個人リポジトリでは install.sh が ubuntu-latest に置き換える。
+on:
+  push:
+    branches: ["queue/**"]
+  workflow_dispatch: # 自動 revert や /tbd approve（tbd-approve）の後など、GITHUB_TOKEN から queue の検証をやり直すのに使う
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+jobs:
+  tbd-verify:
+    name: tbd-verify # trunk の ruleset が要求するチェック名。変えるなら apply-github.sh も合わせる
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: # ci.yaml と同じ: uv の index を PyPI に固定する
+      UV_INDEX: ""
+      UV_EXTRA_INDEX_URL: ""
+      UV_FIND_LINKS: ""
+      UV_INDEX_URL: https://pypi.org/simple/
+      UV_DEFAULT_INDEX: https://pypi.org/simple/
+    outputs:
+      flaky: ${{ steps.build.outputs.flaky }}
+      awaiting: ${{ steps.policy.outputs.awaiting }}
+      approve: ${{ steps.policy.outputs.approve }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/ensure-gh.sh
+      # ツールチェーン（ci.yaml と同じ）: uv は公式インストーラ、just は uv tool で入れる（ubuntu の apt 版は古い）
+      - name: Install uv and just
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/uv" tool install rust-just
+      - name: Sync dev environment
+        run: uv sync --locked
+      - name: Policy (fast-forward, commit rules, red trunk)
+        id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/queue-verify.sh
+      - name: Build (1 回だけ再実行して flaky を切り分ける)
+        id: build
+        run: bash .tbd/bin/build.sh verify
+
+  land:
+    needs: tbd-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # trunk を早送りし queue を消すので checkout の認証情報を残す
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/ensure-gh.sh
+      - name: Fast-forward trunk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAND_SHA: ${{ github.sha }}
+        run: bash .tbd/bin/queue-land.sh
+      - name: Report flaky test
+        if: needs.tbd-verify.outputs.flaky == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          STAGE: queue
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .tbd/bin/report-flaky.sh
+
+  reject:
+    needs: tbd-verify
+    if: failure() && needs.tbd-verify.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/ensure-gh.sh
+      - name: Drop the queue entry and tell the author
+        if: needs.tbd-verify.outputs.awaiting != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git push --quiet origin --delete "refs/heads/$GITHUB_REF_NAME" || true
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
+            -f body="✗ queue（\`$GITHUB_REF_NAME\`）で不合格のため trunk に入れなかった: $RUN_URL" > /dev/null || true
+      # 人の承認待ちだけなら queue を残し、コミットが参照する issue に承認の仕方を書く（同じコミットは 1 回だけ）
+      - name: Keep the queue entry and ask for approval
+        if: needs.tbd-verify.outputs.awaiting == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVE: ${{ needs.tbd-verify.outputs.approve }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          while read -r sha issues; do
+            [ -n "$sha" ] || continue
+            short=${sha:0:7}
+            for n in $issues; do
+              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" --paginate --jq '.[].body' |
+                grep -q "TBD-AWAITING-APPROVAL $short" && continue
+              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="⏳ 人の承認待ち（TBD-AWAITING-APPROVAL $short）
+          コミット: $SERVER/$GITHUB_REPOSITORY/commit/$sha （queue: \`$GITHUB_REF_NAME\`、検証: $RUN_URL）
+          admin / maintain の人が差分を確認し、承認するなら次の 1 行だけをこの issue にコメントする。queue の検証をやり直して trunk に入る。
+          /tbd approve $short" > /dev/null
+            done
+          done <<<"$APPROVE"

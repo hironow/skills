@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# TBD commit-msg: issue 参照必須（Revert は免除）。AI エージェントのコミットは Assisted-by: を付け、
+# 人の判断を表すトレーラー（Reviewed-by / TBD-Large-Change）は付けられない。
+set -euo pipefail
+# shellcheck source=/dev/null
+. "$(git rev-parse --show-toplevel)/.tbd/bin/lib.sh"
+body=$(grep -v '^#' "$1" || true)
+
+if is_agent; then
+  case "$body" in Revert*) ;; *)   # 素早い revert を妨げない
+    has_trailer Assisted-by "$body" ||
+      die "エージェントのコミットには Assisted-by: <agent>:<model> トレーラーを付ける（例: Assisted-by: claude-code:claude-opus-5-5）" ;;
+  esac
+  ! has_trailer Reviewed-by "$body" ||
+    die "Reviewed-by: は人が確認して付ける。エージェントは付けない（付いたコミットを書き換えることもしない）"
+  ! has_trailer TBD-Large-Change "$body" ||
+    die "TBD-Large-Change: は人が判断して付ける。エージェントは変更を分割する"
+fi
+
+case "$body" in Revert*) exit 0 ;; esac
+grep -Eq "$TBD_ISSUE_PATTERN" <<<"$body" ||
+  die "コミットメッセージに issue 参照が必要です（例: 'Refs #123' / 'Closes #123'）"

@@ -1,0 +1,40 @@
+name: tbd-guard
+# trunk と queue 以外への push（野良ブランチ / release / v* タグ）を取り締まる。
+# PR は Settings で無効化し、残った open PR は tbd-audit が報告する（pull_request_target は使わない）。
+on:
+  push:
+    branches-ignore: [main, "queue/**"]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  issues: write
+  actions: read
+
+jobs:
+  refs:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # 野良ブランチ / 不正タグを削除するので checkout の認証情報を残す
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # 検査ロジックは常に trunk のものを使う
+          fetch-depth: 0
+      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
+        if: hashFiles('.tbd/config') != '' # trunk にまだ TBD が無いとき（導入 PR のブランチへの push）は ensure-gh.sh も無い
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/ensure-gh.sh
+      - name: Guard
+        if: hashFiles('.tbd/config') != '' # 導入 PR の途中など、trunk にまだ TBD が無いときは何もしない
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          PUSHER: ${{ github.actor }}
+          STRAY_ACTION: ${{ vars.TBD_STRAY_BRANCH_ACTION || 'delete' }}
+        run: bash .tbd/bin/guard.sh
