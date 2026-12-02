@@ -8,3 +8,7 @@ __pycache__/
 .pi/tasks/
 .pi/delegate/
 .pi/fusion/
+
+# Local-only working records (owner ruling 2026-12-02, #47)
+docs/intent.md
+docs/handover.md
