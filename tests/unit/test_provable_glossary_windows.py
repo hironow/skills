@@ -183,6 +183,19 @@ if args[:2] == ["verify", "--help"]:
     print('                         found (using this option may result in incompatibility)')
     print('                                                    [string] [default: "0.56.1"]')
     sys.exit(0)
+if args == ["--version"]:
+    print("0.32.0")
+    sys.exit(0)
+if args[:1] in (["typecheck"], ["test"]):
+    sys.exit(0)
+# The first N verifications end without a verdict, as a dropped connection does.
+budget = os.environ.get("FAKE_QUINT_NO_VERDICT_FILE")
+if budget and args[:1] == ["verify"]:
+    left = int(open(budget).read() or "0")
+    if left > 0:
+        open(budget, "w").write(str(left - 1))
+        print("error: the connection to the server was dropped")
+        sys.exit(1)
 # Quint's own default. The tests point this at the world's own port, so a server
 # the machine happens to run on 8822 cannot answer for the double.
 endpoint = os.environ.get("FAKE_QUINT_ENDPOINT", "localhost:8822")
@@ -375,6 +388,118 @@ def test_quint_verify_refuses_to_let_quint_fetch_a_missing_apalache(
     assert ran.returncode != 0
     assert "apalache.jar" in ran.stderr
     assert not world.java_log.exists()
+    assert world.verify_calls() == []
+
+
+# ── spec-check's verification attempts ──────────────────────────────────────
+
+FAKE_CLAIMS_LAKE = r'''#!/usr/bin/env python3
+"""A stand-in for `lake exe claims gate`: one claim that a model invariant holds."""
+import sys
+assert sys.argv[1:] == ["exe", "claims", "gate"], sys.argv
+print("holds\tinvariant\tSpec/model.qnt\tguarded\tSafety")
+'''
+
+
+FAKE_SLEEP = r"""#!/bin/sh
+# Records each wait, then waits as asked: the recipe's waits are read from the log, not the clock.
+echo "$1" >> "$FAKE_SLEEP_LOG"
+exec /bin/sleep "$1"
+"""
+
+
+class SpecWorld(World):
+    """A World with one model, no scripted runs and one claim, for `just spec-check`."""
+
+    def __init__(self, tmp: Path) -> None:
+        super().__init__(tmp)
+        write_script(tmp / "bin" / "sleep", FAKE_SLEEP)
+        self.sleep_log = tmp / "sleep.log"
+        self.env["FAKE_SLEEP_LOG"] = self.sleep_log.as_posix()
+        spec = self.project / "Spec"
+        spec.mkdir()
+        (spec / "model.qnt").write_text("module guarded {}\n", encoding="utf-8")
+        (spec / "tests.txt").write_text("", encoding="utf-8")
+        write_script(tmp / "bin" / "lake", FAKE_CLAIMS_LAKE)
+        self.no_verdict = tmp / "no-verdict"
+        self.env["FAKE_QUINT_NO_VERDICT_FILE"] = self.no_verdict.as_posix()
+
+    def waits(self) -> list[str]:
+        if not self.sleep_log.exists():
+            return []
+        return self.sleep_log.read_text(encoding="utf-8").split()
+
+    def spec_check(self, *, no_verdict: int, **env: str) -> subprocess.CompletedProcess:
+        self.no_verdict.write_text(str(no_verdict), encoding="utf-8")
+        just = shutil.which("just")
+        assert just is not None
+        return subprocess.run(
+            [just, "spec-check"],
+            cwd=self.project,
+            env={**self.env, **env},
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+
+needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="rg is not installed")
+# The recipe waits n * 3 s after attempt n that ends without a verdict.
+FIRST_WAIT_SECONDS = 3
+TWO_ATTEMPTS = 2
+
+
+@needs_just
+@needs_rg
+def test_spec_check_asks_once_when_told_to_and_returns_the_failure(
+    tmp_path: Path,
+) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(no_verdict=1, QUINT_VERIFY_ATTEMPTS="1")
+
+    assert ran.returncode != 0, world.explain(ran)
+    assert "FAIL holds guarded.Safety" in ran.stderr
+    assert len(world.verify_calls()) == 1
+    assert str(FIRST_WAIT_SECONDS) not in world.waits(), (
+        "no wait after the last attempt"
+    )
+
+
+@needs_just
+@needs_rg
+def test_spec_check_asks_again_while_attempts_are_left(tmp_path: Path) -> None:
+    world = SpecWorld(tmp_path)
+    # A server the test holds for both attempts: the recipe starts none, so no second
+    # server races the first one for the port.
+    with socket.socket() as theirs:
+        theirs.bind(("127.0.0.1", world.port))
+        theirs.listen()
+
+        ran = world.spec_check(no_verdict=1, QUINT_VERIFY_ATTEMPTS=str(TWO_ATTEMPTS))
+
+    assert ran.returncode == 0, world.explain(ran)
+    assert "ok  holds     guarded.Safety" in ran.stdout
+    assert len(world.verify_calls()) == TWO_ATTEMPTS
+    assert not world.java_log.exists()
+    assert world.waits() == [str(FIRST_WAIT_SECONDS)], (
+        "one wait, between the two attempts"
+    )
+
+
+@needs_just
+@needs_rg
+@pytest.mark.parametrize("attempts", ["0", "-1", "two", ""])
+def test_spec_check_refuses_an_attempt_count_that_is_not_a_positive_integer(
+    tmp_path: Path, attempts: str
+) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(no_verdict=0, QUINT_VERIFY_ATTEMPTS=attempts)
+
+    assert ran.returncode != 0
+    assert "QUINT_VERIFY_ATTEMPTS" in ran.stderr
     assert world.verify_calls() == []
 
 

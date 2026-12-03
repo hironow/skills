@@ -116,13 +116,19 @@ spec-check:
     set -euo pipefail
     # Run TLC through Quint. Another verification on this machine can still hold Apalache's port, and a run
     # can end without a verdict; wait and retry. A real error (a type error) still fails after the retries.
+    # QUINT_VERIFY_ATTEMPTS (default 5) sets how many times; CI, where nothing else holds the port, sets 1.
+    attempts="${QUINT_VERIFY_ATTEMPTS-5}"
+    if [[ ! "$attempts" =~ ^[1-9][0-9]*$ ]]; then
+      echo "spec-check: QUINT_VERIFY_ATTEMPTS must be a positive integer (got '$attempts')" >&2
+      exit 1
+    fi
     verify() {
       local out rc n
-      for n in 1 2 3 4 5; do
+      for ((n = 1; n <= attempts; n++)); do
         out="$({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}} quint-verify --backend tlc "$@" 2>&1)" && rc=0 || rc=$?
         # Finished with a verdict: done. No verdict (a busy port, a dropped connection): ask again.
         if rg -q '^\[(ok|violation)\]' <<<"$out" && ! rg -q 'Address already in use' <<<"$out"; then break; fi
-        sleep $((n * 3))
+        if ((n < attempts)); then sleep $((n * 3)); fi
       done
       printf '%s\n' "$out"
       return "$rc"
