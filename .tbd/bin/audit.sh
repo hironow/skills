@@ -86,12 +86,14 @@ auto_reverts=$(git log "$trunk" --since='7 days ago' --format=%s | grep -c '自�
 red=$(gh issue list --label trunk-red --state all --search "created:>=$week_ago" --limit 200 --json createdAt,closedAt \
   --jq '"\(length) 回 / 合計 \([.[] | select(.closedAt) | ((.closedAt | fromdateiso8601) - (.createdAt | fromdateiso8601))] | add // 0 | . / 60 | floor) 分"' \
   2>/dev/null || echo "取得できず")
+median_text="データなし"
+[ -z "$median" ] || median_text="$(( ${median%.*} / 60 )) 分"
 metrics=$(cat <<EOF
 ### 直近 7 日の推移（傾向を見るためのもので、目標にはしない）
 - trunk に入ったコミット: ${landed}（うちエージェント関与 ${assisted}）
 - revert: ${reverts}（うち自動 ${auto_reverts}）
 - trunk が赤: ${red}
-- queue の所要時間の中央値: ${median:+$(( ${median%.*} / 60 )) 分}${median:-データなし}
+- queue の所要時間の中央値: ${median_text}
 EOF
 )
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$metrics" >> "$GITHUB_STEP_SUMMARY"
