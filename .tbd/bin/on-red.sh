@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI（tbd-trunk の build が、1 回の再実行のあとも赤）: trunk-red issue を作者にアサイン → 原因コミットを自動 revert。
+# CI（tbd-trunk の build が赤）: trunk-red issue を作者にアサイン → 原因コミットを自動 revert。
 #   queue モード: revert を queue/revert-* に出して検証させる（trunk は検証済みコミットしか受け付けないため）
 #   direct モード: revert を trunk に直接 push し、再検証を起動する
 # env: GH_TOKEN GITHUB_REPOSITORY GITHUB_REF_NAME RED_SHA RUN_URL [BEFORE] [AUTO_REVERT=true]
@@ -16,7 +16,7 @@ gh label create trunk-red --color B60205 --description "trunk のビルドが赤
 login=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RED_SHA" --jq '.author.login // empty' 2>/dev/null || true)
 who=${login:+@$login}
 note="<!-- tbd-red-sha: $RED_SHA -->
-🔴 \`$GITHUB_REF_NAME\` が赤（1 回の再実行のあとも失敗）: \`${RED_SHA:0:7}\` $(git log -1 --format=%s "$RED_SHA")
+🔴 \`$GITHUB_REF_NAME\` が赤: \`${RED_SHA:0:7}\` $(git log -1 --format=%s "$RED_SHA")
 作者: ${who:-$(git log -1 --format=%an "$RED_SHA")} ／ ビルド: $RUN_URL
 修正か revert 以外は入れない（push も queue も止まる）。ローカル作業は \`last-green\` タグを基点にする。
 目標は 10 分以内に緑へ戻すこと。直すより先に戻す。"

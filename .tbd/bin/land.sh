@@ -28,7 +28,7 @@ for attempt in 1 2 3; do
     [ -z "$id" ] || break
     sleep 5
   done
-  [ -n "$id" ] || die "tbd-queue の実行が見つからない（Actions の状態を確認する）"
+  [ -n "$id" ] || die "tbd-queue の実行が 5 分たっても見つからない。$ref は queue に出してあるので、出し直さない。GitHub Actions が遅れているだけなら、land.sh をもう一度実行すると待ち直す（状態: gh run list --workflow tbd-queue.yaml --commit $sha）"
 
   if gh run watch "$id" --exit-status >/dev/null 2>&1; then
     git fetch --quiet origin "$TBD_TRUNK"

@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   requeue:
-    if: ${{ startsWith(github.event.comment.body, '/tbd approve') && github.event.comment.user.type == 'User' }}
+    if: ${{ contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User' }} # 書式の判定は lib.sh の approval_sha
     runs-on: ubuntu-latest
     timeout-minutes: 30 # 承認前の検証が終わるのを最大 25 分待つ
     steps:
@@ -29,7 +29,9 @@ jobs:
           BODY: ${{ github.event.comment.body }}
           QUEUE_PREFIX: queue/ # .tbd/config の TBD_QUEUE_PREFIX と合わせる
         run: |
-          short=$(sed -En '1s|^[[:space:]]*/tbd approve[[:space:]]+([0-9a-f]{7,40})\b.*|\1|p' <<<"$BODY")
+          # shellcheck source=/dev/null
+          . .tbd/bin/lib.sh
+          short=$(approval_sha "$BODY" || true)
           if [ -z "$short" ]; then echo "::notice::「/tbd approve <コミットの sha>」の形で書く"; exit 0; fi
           ref=""
           while read -r r head; do

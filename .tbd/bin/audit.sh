@@ -22,7 +22,7 @@ for b in $(git for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin);
   case "$b" in
     HEAD|"$TBD_TRUNK") ;;
     "$TBD_QUEUE_PREFIX"*)
-      [ "$age" -le 60 ] || add "- [ ] queue \`$b\` が ${age} 分残っている（人の承認待ちなら issue に /tbd approve <sha>、不要なら削除）" ;;
+      [ "$age" -le 60 ] || add "- [ ] queue \`$b\` が ${age} 分残っている（人の承認待ちなら issue に /tbd approve <sha>、検証が始まらないまま止まっているなら作り直して出し直す、不要なら削除）" ;;
     "$TBD_RELEASE_PREFIX"*)
       days=$(( (now - $(git log -1 --format=%ct "$(git merge-base "origin/$b" "$trunk")")) / day ))
       [ "$days" -le "${RELEASE_MAX_AGE_DAYS:-90}" ] ||

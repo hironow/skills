@@ -1,6 +1,6 @@
 name: tbd-trunk
 # trunk に入った後の検証。queue モードは land ジョブが起動し、事後ステージ（TBD_POSTLAND_CMD）を走らせる。
-# direct モードは trunk への全 push でフルビルドする。1 回の再実行のあとも赤なら作者に通知して自動 revert、
+# direct モードは trunk への全 push でフルビルドする。赤なら作者に通知して自動 revert、
 # 緑なら last-green を前進させる。
 on:
   push:

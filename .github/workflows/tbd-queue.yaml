@@ -50,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .tbd/bin/queue-verify.sh
-      - name: Build (1 回だけ再実行して flaky を切り分ける)
+      - name: Build
         id: build
         run: bash .tbd/bin/build.sh verify
 
