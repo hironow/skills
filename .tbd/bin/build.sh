@@ -3,21 +3,23 @@
 #   local    : pre-push 用（TBD_LOCAL_BUILD_CMD）
 #   verify   : queue の検証（TBD_BUILD_CMD）
 #   postland : trunk に入った後（queue モードは TBD_POSTLAND_CMD、direct モードは TBD_BUILD_CMD + TBD_POSTLAND_CMD）
-# verify / postland は失敗したら同じコミットで 1 回だけ再実行し、再実行で通れば flaky として報告する。
+# verify / postland の失敗はそのまま赤。.tbd/config が TBD_BUILD_RETRIES=1 のときだけ、同じコミットで 1 回だけ再実行し、
+# 再実行で通れば flaky として報告する。
 set -euo pipefail
 # git が hook に渡す「このリポジトリを指す変数」を消す（githooks(5)）。残すと、ビルドが別の場所で実行する git が
 # このリポジトリに作用する（worktree からの push では GIT_DIR が渡る）。呼び出し側の git 設定（GIT_CONFIG*）は残す
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars | grep -v '^GIT_CONFIG')
+TBD_BUILD_RETRIES=0   # 再実行を有効にできるのは .tbd/config だけ（環境変数では変えられない）
 # shellcheck source=/dev/null
 . "$(git rev-parse --show-toplevel)/.tbd/bin/lib.sh"
+case "$TBD_BUILD_RETRIES" in 0|1) ;; *) die "TBD_BUILD_RETRIES は 0 か 1（今は '$TBD_BUILD_RETRIES'）" ;; esac
 
 stage=${1:?usage: build.sh local|verify|postland}
 case "$stage" in
   local)    cmd=$TBD_LOCAL_BUILD_CMD; retry=0 ;;
-  # このリポジトリは CI で再実行しない（オーナーの規則「In CI, add no retries」）。失敗は 1 回で赤
-  verify)   cmd=$TBD_BUILD_CMD; retry=0 ;;
-  postland) cmd=$TBD_POSTLAND_CMD; retry=0
+  verify)   cmd=$TBD_BUILD_CMD; retry=$TBD_BUILD_RETRIES ;;
+  postland) cmd=$TBD_POSTLAND_CMD; retry=$TBD_BUILD_RETRIES
             [ "$TBD_MODE" != direct ] || cmd="$TBD_BUILD_CMD${TBD_POSTLAND_CMD:+ && $TBD_POSTLAND_CMD}" ;;
   *) die "unknown stage: $stage" ;;
 esac

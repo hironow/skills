@@ -22,6 +22,10 @@ TBD_LOCAL_BUILD_CHECK='command -v uv && command -v just'
 # trunk に入った後に起動する既存のワークフロー（例: "codeql.yaml deploy.yaml"）。workflow_dispatch が要る。
 # bot（GITHUB_TOKEN）の早送りは push イベントを起こさないので、main への push で動いていたものをここに並べる
 TBD_POSTLAND_WORKFLOWS=""
+# verify / postland のビルドが失敗したときに、同じコミットで再実行する回数。0 か 1
+# 0: 失敗はそのまま赤（queue は不合格、trunk は trunk-red と自動 revert）。再実行が要る検査は直す
+# 1: 1 回だけ再実行し、通れば flaky-test issue に報告して先へ進める。不安定なテストを直している間だけ使い、0 に戻す
+TBD_BUILD_RETRIES=0
 # feature flag の検証モード。ビルドには TBD_FLAGS として渡る。flag を入れたら "default all-off all-on"
 TBD_FLAG_MODES="default"
 
