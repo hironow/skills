@@ -28,6 +28,7 @@ jobs:
       flaky: ${{ steps.build.outputs.flaky }}
       awaiting: ${{ steps.policy.outputs.awaiting }}
       approve: ${{ steps.policy.outputs.approve }}
+      judged: ${{ steps.judged.outputs.judged }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +54,12 @@ jobs:
       - name: Build
         id: build
         run: bash .tbd/bin/build.sh verify
+      # 合格でも不合格でも、検証が結果を出したらここまで来る。ランナーが途中で落ちると来ない。
+      # reject は、これが無い失敗を「不合格」ではなく「結果が出なかった」として扱う
+      - name: Verdict reached
+        id: judged
+        if: always()
+        run: echo "judged=true" >> "$GITHUB_OUTPUT"
 
   land:
     needs: tbd-verify
@@ -93,7 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .tbd/bin/ensure-gh.sh
       - name: Drop the queue entry and tell the author
-        if: needs.tbd-verify.outputs.awaiting != 'true'
+        if: needs.tbd-verify.outputs.awaiting != 'true' && needs.tbd-verify.outputs.judged == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -101,6 +108,16 @@ jobs:
           git push --quiet origin --delete "refs/heads/$GITHUB_REF_NAME" || true
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
             -f body="✗ queue（\`$GITHUB_REF_NAME\`）で不合格のため trunk に入れなかった: $RUN_URL" > /dev/null || true
+      # 検証が結果を出す前に止まった（ランナーの喪失など）なら、不合格にせず queue を残す。やり直すかは人が決める
+      # （自動ではやり直さない: 資源を使い切ってランナーが落ちる不具合を隠さないため）
+      - name: Keep the queue entry when the check gave no result
+        if: needs.tbd-verify.outputs.judged != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
+            -f body="⚠ queue（\`$GITHUB_REF_NAME\`）の検証が結果を出す前に止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから \`gh run rerun $GITHUB_RUN_ID --failed\` で検証をやり直す: $RUN_URL" > /dev/null || true
       # 人の承認待ちだけなら queue を残し、コミットが参照する issue に承認の仕方を書く（同じコミットは 1 回だけ）
       - name: Keep the queue entry and ask for approval
         if: needs.tbd-verify.outputs.awaiting == 'true'

@@ -3,6 +3,7 @@
 #   trunk に rebase → queue/<sha> に push（pre-push が検査とローカルビルド）→ CI（tbd-queue）の判定を待つ
 #   → 通れば bot が trunk を早送りする。trunk に追い越されたら rebase して出し直す（最大 3 回）。
 # Usage: .tbd/bin/land.sh [--no-wait]   exit 3 = 人の承認待ち（queue に残っている）
+#                                       exit 4 = 検証が結果を出さなかった（queue に残っている。人が実行をやり直す）
 set -euo pipefail
 # shellcheck source=/dev/null
 . "$(git rev-parse --show-toplevel)/.tbd/bin/lib.sh"
@@ -49,6 +50,12 @@ for attempt in 1 2 3; do
   if grep -q 'TBD-STALE' <<<"$log"; then
     echo "… trunk が先に進んだので rebase して出し直す（$attempt/3）"
     continue
+  fi
+  # 検証が結果を出す前に止まった（ランナーの喪失など）: reject は queue を残す。不合格ではなく、直すものも無い
+  if git ls-remote --exit-code origin "refs/heads/$ref" >/dev/null 2>&1; then
+    warn "検証が結果を出す前に止まった（ランナーが落ちた、など）。不合格ではない。$ref は queue に残してある"
+    warn "人に知らせる。人が原因を確かめてから gh run rerun $id --failed で検証をやり直す（出し直さない）"
+    exit 4
   fi
   tail -n 40 <<<"$log" >&2
   # 反映の後の処理（事後ステージの起動など）だけが落ちたのなら、変更は trunk に入っている
