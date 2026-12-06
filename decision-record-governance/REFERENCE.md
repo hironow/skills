@@ -14,6 +14,7 @@ Detailed rules for decision-record governance: Nygard-style ADRs made strict (im
 8. [Posting to durable venues](#8-posting-to-durable-venues)
 9. [README updates](#9-readme-updates-on-settlement-and-supersede)
 10. [Cross-DR consistency check](#10-cross-dr-consistency-check--detection-is-mandatory-the-ruling-is-human)
+11. [When a decision needs a record](#11-when-a-decision-needs-a-record)
 
 ## 1. Terms
 
@@ -214,3 +215,23 @@ Consultation message template (Japanese, as posted):
 ■ 解消の選択肢: a) {…} b) {…} c) {…}
 裁定が出るまで {対象ID} の起票完了/確定/supersede は保留します。
 ```
+
+## 11. When a decision needs a record
+
+Judge the decision, not the size of the change. Do this before workflow A, in this order, and stop at the first step that answers.
+
+1. **It replaces, reverses, or contradicts an `Accepted` record: always file** (workflow C). Nothing below applies to it.
+2. **There was no choice: no record.** Only one realistic option existed, or an external requirement (law, regulation, contract) dictated the outcome and there was only one way to comply. Keeping what already exists, with no other option considered, is also no choice. When more than one realistic way to comply was considered, choosing the way is a decision: go on to step 3.
+3. **File a record when any of these is true:**
+   - Someone chose between two or more realistic options, and without a record the rejected ones would be proposed again.
+   - Undoing it later costs a migration, a change to a contract or data format, or a change in what users or customers get.
+   - It sets or changes a convention that later work must follow.
+   - It replaces or retires an existing approach.
+   - A later reader would ask "why was it done this way?" and neither the code nor the specification answers.
+4. **Otherwise: no record.** This is the usual answer for a routine version bump of a library or tool, a bug fix, a small refactor, cleanup, and a choice that can be undone with no migration cost.
+
+Typical ADRs: adopting a new technology, framework, or major library; build versus buy; choosing between competing architectures; choosing a communication protocol or a data format. Typical PDRs: changing a business rule, a price or plan limit, or a user-facing flow.
+
+When the user asks for a record that these steps say is not needed, say which step it matches and ask whether to file it anyway. The user decides, with one limit: RUBRIC R4 scores a single option 0, so a step-2 decision can be filed only when the user names a second realistic option that was considered. Never invent an option to pass the gate.
+
+When the steps do not settle it, ask the user. Do not decide silently in either direction.

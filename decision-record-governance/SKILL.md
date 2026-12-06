@@ -27,6 +27,7 @@ metadata:
 ## Workflow
 
 ### A. Create (file a record)
+File a record only for a decision that needs one: [REFERENCE.md](REFERENCE.md) §11 says which do. Then:
 1. Classify: technical or architectural decision → ADR (`docs/adr/`); product, UX, or business decision → PDR (`docs/pdr/`).
 2. Take the next number after the current maximum and create the record as `Proposed` from [templates/adr-template.md](templates/adr-template.md) or [templates/pdr-template.md](templates/pdr-template.md).
 3. Confirm the author's stable contact handle (absolute rule 2).
