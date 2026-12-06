@@ -49,7 +49,7 @@ git log --oneline -10
 cat CHANGELOG.md | head -100
 ```
 
-**Scope**: the submodules listed by `git submodule status` that are external libraries or specifications. Exclude the self-authored, non-library ones: `skills` / `knowledge-work-plugins` / `guardrails/**` / `tools/**`. Use `git submodule status` **only to enumerate** the targets; the version you record is each repository's latest tag or release (see "Important" above). Current layout: `protocols/` (protocol specifications), `payments/` (payment protocols), `gcloud/` (Google Cloud / ADK).
+**Scope**: the submodules listed by `git submodule status` that are external libraries or specifications. Exclude the ones that are neither libraries nor specifications: `tools/**` (tmux plugins). Use `git submodule status` **only to enumerate** the targets; the version you record is each repository's latest tag or release (see "Important" above). Current layout: `protocols/` (protocol specifications), `payments/` (payment protocols), `gcloud/` (Google Cloud / ADK).
 
 ### Step 3: Update changelogs.md
 
