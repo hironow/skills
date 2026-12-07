@@ -151,6 +151,7 @@ Quint は bunx がその版を取得して実行するので、導入は要ら�
 | `Spec/deadline.qnt` | 上映開始という期限と、窓口発券 |
 | `Spec/autonomy.qnt` | システムが自分で決めてよい範囲と、人に委ねる範囲 |
 | `Spec/outage_policy.qnt` | 販売が止まったときの規則の案 |
+| `Spec/reissue.qnt` | 返金と再販。終わった入場権が、あとで効かないか (設計 3 段階) |
 
 ### 実験の記録
 

@@ -70,6 +70,7 @@
 | 窓口発券 | `boxOfficeIssue` | ticketing | 販売経路を通さずに入場権を発行すること | 入場権, 販売経路 |  |
 | 方針で決まる判断 | `determinedDecision` | sales | 採用した方針のもとで、最善の割当てがどれも同じ顧客に席を渡す判断。システムが自分で実行できる | 公平性, 回復可能性 |  |
 | 人への委譲 | `escalation` | operations | 方針で決まらない判断を、権限を持つ人に渡すこと | 方針で決まる判断, 権限 |  |
+| 失効した入場権 | `voidedAdmission` | ticketing | 返金などで終わった入場権。持っていた印をすべて消してあり、二度と有効に戻らない | 入場権, 返金 |  |
 
 ### 主張
 
@@ -127,4 +128,8 @@
 | 反例あり | 案から「入場できなかった決済済みの客に申し出なしで返金する」を外しても、入場も返金もされない取引は残らない | 返金, 決済済み・発券保留取引 | Quint 反例: `Spec/outage_policy.qnt` `without_auto_refund.noLimbo` |
 | 証明済み | 流出した券をすべて無効にすれば、流出した情報だけで入場する人はいない | 入場権, 脆弱性 | Quint + TLC 全状態: `Spec/outage_policy.qnt` `invalidate_all.noImpostor` |
 | 反例あり | 流出した券をすべて無効にしても、決済済みで開始時刻に来た購入者は断られない | 入場権, 脆弱性 | Quint 反例: `Spec/outage_policy.qnt` `invalidate_all.noLockout` |
+| 反例あり | 有効かどうかを座席の販売済みの印で決め、返金ではその印だけを消す設計で、返金済みの入場権では入場できない | 入場権, 返金, 座席 | Quint 反例: `Spec/reissue.qnt` `r0_seat_marker.noRevival` |
+| 反例あり | 返金で券を失効にし、再販では同じ番号の記録を使い回して状態だけを有効に戻す設計で、返金済みの入場権では入場できない | 入場権, 返金 | Quint 反例: `Spec/reissue.qnt` `r1_reused_record.noRevival` |
+| 反例あり | 同じ設計で、発行したばかりの入場権は、前の持ち主が残した印を持たない | 入場権, 返金 | Quint 反例: `Spec/reissue.qnt` `r1_reused_record.cleanStart` |
+| 証明済み | 返金で記録の中身をすべて消して失効にし、失効した番号は二度と使わず、再販では新しい番号の記録にすべての欄を設定する設計で、返金済みの入場権では入場できず、発行したばかりの入場権は前の持ち主の印を持たない | 失効した入場権, 入場権, 返金, 座席 | Quint + TLC 全状態: `Spec/reissue.qnt` `r2_closed_for_good.Safety` |
 

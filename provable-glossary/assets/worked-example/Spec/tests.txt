@@ -13,3 +13,6 @@ Spec/autonomy.qnt short_auto
 Spec/autonomy.qnt short_escalate
 Spec/outage_policy.qnt draft
 Spec/outage_policy.qnt as_reported
+Spec/reissue.qnt r0_seat_marker
+Spec/reissue.qnt r1_reused_record
+Spec/reissue.qnt r2_closed_for_good

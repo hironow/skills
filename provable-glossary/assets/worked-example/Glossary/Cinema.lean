@@ -21,6 +21,8 @@ inductive Term where
   | fulfillmentDeadline | goalLoss | boxOfficeIssue
   -- Experiment 006 で見つけた概念
   | determinedDecision | escalation
+  -- 返金と再販のモデルで見つけた概念
+  | voidedAdmission
   deriving DecidableEq, Repr
 
 inductive Ctx where
@@ -130,8 +132,15 @@ def autonomyEntries : List (Entry Term Ctx) := [
     defDeps := [determinedDecision, authority] }
 ]
 
+/-- 返金と再販のモデルで見つけた概念。 -/
+def voidedAdmissionEntry : Entry Term Ctx :=
+  { id := voidedAdmission, label := "失効した入場権", context := .ticketing,
+    gloss := "返金などで終わった入場権。持っていた印をすべて消してあり、二度と有効に戻らない",
+    defDeps := [admission, refund] }
+
 def terms : List (Entry Term Ctx) :=
   baseTerms ++ [pendingIssuanceEntry] ++ rebookingEntries ++ obligationEntries ++ autonomyEntries
+    ++ [voidedAdmissionEntry]
 
 theorem baseTerms_check : check baseTerms = true := by decide
 
@@ -166,6 +175,9 @@ def auto (main invariant : String) : QuintRef :=
 
 def outage (main invariant : String) : QuintRef :=
   { file := "Spec/outage_policy.qnt", main, invariant }
+
+def reissue (main invariant : String) : QuintRef :=
+  { file := "Spec/reissue.qnt", main, invariant }
 
 open Fairness in
 def claims : List (Claim Term) := [
@@ -379,7 +391,20 @@ def claims : List (Claim Term) := [
     verdict := .proved, evidence := .holds (outage "invalidate_all" "noImpostor") },
   { about := [admission, vulnerability],
     statement := "流出した券をすべて無効にしても、決済済みで開始時刻に来た購入者は断られない",
-    verdict := .counterexample, evidence := .violated (outage "invalidate_all" "noLockout") }
+    verdict := .counterexample, evidence := .violated (outage "invalidate_all" "noLockout") },
+  -- 返金と再販: 終わった入場権が、あとで効いてしまわないか
+  { about := [admission, refund, seat],
+    statement := "有効かどうかを座席の販売済みの印で決め、返金ではその印だけを消す設計で、返金済みの入場権では入場できない",
+    verdict := .counterexample, evidence := .violated (reissue "r0_seat_marker" "noRevival") },
+  { about := [admission, refund],
+    statement := "返金で券を失効にし、再販では同じ番号の記録を使い回して状態だけを有効に戻す設計で、返金済みの入場権では入場できない",
+    verdict := .counterexample, evidence := .violated (reissue "r1_reused_record" "noRevival") },
+  { about := [admission, refund],
+    statement := "同じ設計で、発行したばかりの入場権は、前の持ち主が残した印を持たない",
+    verdict := .counterexample, evidence := .violated (reissue "r1_reused_record" "cleanStart") },
+  { about := [voidedAdmission, admission, refund, seat],
+    statement := "返金で記録の中身をすべて消して失効にし、失効した番号は二度と使わず、再販では新しい番号の記録にすべての欄を設定する設計で、返金済みの入場権では入場できず、発行したばかりの入場権は前の持ち主の印を持たない",
+    verdict := .proved, evidence := .holds (reissue "r2_closed_for_good" "Safety") }
 ]
 
 def book : Book Term Ctx := { title := "映画館のチケット販売", terms, claims, stopScene := .modelled }

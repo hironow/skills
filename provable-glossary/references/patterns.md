@@ -15,8 +15,9 @@ Use only the patterns whose roles exist in the domain. Each entry gives the ques
 9. Autonomy and the human boundary
 10. Timed guarantee
 11. Stop policy
+12. A thing that ends and comes back
 
-Which patterns a role leads to. Patterns 1-3 apply to every glossary; 9-11 follow from what the first ones found.
+Which patterns a role leads to. Patterns 1-3 apply to every glossary; 9-12 follow from what the first ones found.
 
 | Role tagged in the glossary | Patterns |
 |---|---|
@@ -28,6 +29,7 @@ Which patterns a role leads to. Patterns 1-3 apply to every glossary; 9-11 follo
 | The system chooses between parties on its own | 9 |
 | Holds and deadlines with durations that matter | 10 |
 | A gap the industry leaves open (Tier 3) | 11 |
+| A term that can be closed, cancelled, refunded or expired and then opened, issued or used again | 12 |
 
 Tier 1 needs pattern 4 only (or a waiver when nothing is in flight). The rest is depth: do them after Tier 1 is done.
 
@@ -73,6 +75,7 @@ The central pattern. Write it whenever anything is in flight when the system sto
   1. Naive: issuance looks only at "confirmation succeeded". After a hold expires, another party takes the resource and both get entitlements.
   2. Guard issuance on the hold. Double issuance disappears, but a transaction remains that is confirmed and has neither an entitlement nor the resource.
   3. Introduce a new concept, "confirmed, issuance pending". Once confirmation starts, the hold does not expire, and a refund can resolve it.
+- **Recovery is a return.** Say which holds, entitlements and pending work from before the stop are still valid after it, and model the closing of the ones that are not (pattern 12).
 - **The question that always appears**: When is the sale "complete": at the external confirmation or at issuance? The confirmation cannot be stopped, so choosing it means sales complete after the stop.
 - **Example**: `Spec/emergency_sale.qnt`. A minimal version in the shared roles is `assets/template/Spec/starter.qnt`.
 
@@ -134,3 +137,19 @@ For step 7: closing a gap the industry has not answered.
   6. Replay a real incident's timeline as a `run`, and tabulate what the draft would have settled at each moment.
 - **Limits to state**: the model is built to fit the rules, so "removing a rule breaks a property" partly follows from how it was built. About a real incident, say that the model simplifies the published wording and makes no claim about what happened on site.
 - **Example**: `Spec/outage_policy.qnt`
+
+## 12. A thing that ends and comes back
+
+Use it when something in the domain can end and then exist again: an account closed and reopened, an entitlement refunded and the resource sold again, an identifier reused, a stop followed by recovery.
+
+- **Question**: After the thing has ended, can anything from its earlier life still act? When it exists again, does it start from what the rules say, or from what was left behind?
+- **Properties**:
+  - No revival: what was closed never acts again (a refunded ticket does not admit, a closed account does not pay out).
+  - Clean start: a newly created thing holds only what its creation set.
+- **How**: Put the life in the model as states and actions: create, use, close, create again. Compare three designs.
+  1. Naive: "valid" or "new" is read from something else (a marker on the resource, a field being empty). Closing clears only that. After the next creation the old thing passes again.
+  2. Give the thing its own closed state, but create the next one over the old record or under the old identifier. The old holder is valid again, and what the old life left behind acts on the new one.
+  3. Closing clears everything the thing held, not only the marker, and closed is a final state of its own that is never reused. Creation sets every field, and never reads one it did not set.
+- **Write the assumption as a claim.** "A new record starts empty" and "an identifier is never reused" are assumptions about the world outside the model. Either the model allows the reuse and the creating action sets every field, or the claim says the assumption in words.
+- **Limits to state**: the model shows the life of the thing in the business's terms. How an implementation stores, clears and recognises a record is below the model; say so in the findings.
+- **Example**: `Spec/reissue.qnt`

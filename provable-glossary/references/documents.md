@@ -15,13 +15,15 @@ The examples are `README.md` and `docs/` under `assets/worked-example/`.
 7. Layout: glossaries and proofs, models, experiment records.
 8. Limits.
 
+In every document: do not write that the system is safe, correct or cannot be broken. Write which property holds, in which model, under which assumptions; the Limits section says what was left out.
+
 ## docs/findings.md
 
 1. Overall conclusions.
 2. One section per pattern used: what was found, as bullets. A table where designs were compared in stages.
 3. One section per control experiment, with one bolded conclusion each.
 4. The table of questions for the business: number, question, industry status.
-5. Limits: model sizes, properties not checked, bias of the comparisons, reliability of the research, no implementation.
+5. Limits: model sizes, properties not checked, what the models leave out (how an implementation stores and initialises records, the code between the model and the running system), bias of the comparisons, reliability of the research, no implementation.
 
 ## docs/business-gaps.md
 

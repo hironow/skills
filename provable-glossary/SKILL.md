@@ -84,7 +84,7 @@ The work behind this skill measured formal methods against tool-less models read
 - **A formal model only raises questions about what was written into it.** The largest business gap in the worked example was found by researching the industry, not by the model. So research the industry early (step 2) and again in depth (step 6).
 - The part that is cleanest mathematically is not always the part customers care about. The example proves fairness theorems about rebooking, and then finds that cinemas do not rebook at all.
 
-So do not promise discoveries. Promise two things: what has been decided is on record and machine-checked, and what has not been decided is on record as a question.
+So do not promise discoveries. Promise two things: what has been decided is on record and machine-checked, and what has not been decided is on record as a question. Do not promise safety either: a proof covers the properties and the model it names, and nothing outside them.
 
 ## Map the domain onto shared roles
 
