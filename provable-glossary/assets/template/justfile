@@ -73,6 +73,37 @@ control-check:
         found=1
       fi
     done
+    # A project copied into another repository as one commit carries its history as a bundle: the same rule,
+    # applied in that history, for experiments whose files are the bundle tip's, byte for byte.
+    bundle=experiments/source-history.bundle
+    if [[ $found == 0 && -f "$bundle" ]]; then
+      heads="$(git bundle list-heads "$bundle")" || { echo "control-check: $bundle is not a readable bundle" >&2; exit 1; }
+      [[ -n "$heads" && "$(wc -l <<<"$heads")" -eq 1 ]] || { echo "control-check: $bundle must name exactly one head" >&2; exit 1; }
+      git bundle verify -q "$bundle" >/dev/null 2>&1 || { echo "control-check: $bundle does not verify" >&2; exit 1; }
+      bare="$(mktemp -d)"
+      trap 'rm -rf "$bare"' EXIT
+      git init -q --bare "$bare"
+      git --git-dir="$bare" fetch -q "$PWD/$bundle" "${heads#* }:refs/tip"
+      tip="$(git --git-dir="$bare" rev-parse refs/tip)"
+      for protocol in experiments/*/protocol.md; do
+        [[ -f "$protocol" ]] || continue
+        result="${protocol%protocol.md}result.md"
+        [[ -f "$result" ]] || continue
+        same=1
+        for file in "$protocol" "$result"; do
+          at_tip="$(git --git-dir="$bare" rev-parse -q --verify "refs/tip:$file" || true)"
+          here="$(git hash-object "$file")"
+          [[ -n "$at_tip" && "$at_tip" == "$here" ]] || same=0
+        done
+        [[ $same == 1 ]] || continue
+        p="$(git --git-dir="$bare" log --diff-filter=A --format=%H refs/tip -- "$protocol" | tail -n 1)"
+        r="$(git --git-dir="$bare" log --diff-filter=A --format=%H refs/tip -- "$result" | tail -n 1)"
+        if [[ -n "$p" && -n "$r" && "$p" != "$r" ]] && git --git-dir="$bare" merge-base --is-ancestor "$p" "$r"; then
+          echo "control-check: $(dirname "$protocol"): protocol.md was committed before result.md in the history in $bundle (tip $tip)"
+          found=1
+        fi
+      done
+    fi
     [[ $found == 1 ]] || { echo "control-check: the control is declared .run, but no experiments/<name>/ has protocol.md committed before result.md" >&2; exit 1; }
 
 # `quint verify`, through the one entry every check uses. Quint starts the Apalache server it needs by
@@ -287,29 +318,27 @@ migration-check:
     [[ "$fail" -eq 0 ]] && echo "migration-check: $total legacy terms accounted for"
     exit "$fail"
 
-# Run generated-check in git's pre-commit hook
+# Run generated-check in git's pre-commit hook. Only at the top of the project's own repository: from a
+# folder inside a larger one, git would take the hooks of that repository from a folder that is not there.
 install-hooks:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "$(git rev-parse --show-toplevel)" -ef . ]] || { echo "install-hooks: run it at the top of the project's own git repository" >&2; exit 1; }
     git config core.hooksPath .githooks
 
 # Only where this repository holds the source of the provable-glossary skill: refresh the skill's copies
 skill-sync:
     #!/usr/bin/env bash
     set -euo pipefail
-    [[ -f skills/sync.py ]] || { echo "skill-sync: no skill source here"; exit 0; }
-    python3 -I skills/sync.py write
-
-# Only where this repository holds the source of the provable-glossary skill: copy it into a checkout of the skills repository
-skill-export repo:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    [[ -f skills/sync.py ]] || { echo "skill-export: no skill source here"; exit 0; }
-    python3 -I skills/sync.py export "{{repo}}"
+    [[ -f skill-tools/sync.py ]] || { echo "skill-sync: no skill source here"; exit 0; }
+    python3 -I skill-tools/sync.py write
 
 # Only where this repository holds the source of the provable-glossary skill: the copies are up to date
 skill-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    [[ -f skills/sync.py ]] || exit 0
-    python3 -I skills/sync.py check
-    python3 -I skills/tests/test_anchor_check.py
-    python3 -I skills/tests/test_windows.py
+    [[ -f skill-tools/sync.py ]] || exit 0
+    python3 -I skill-tools/sync.py check
+    python3 -I skill-tools/tests/test_anchor_check.py
+    python3 -I skill-tools/tests/test_control_check.py
+    python3 -I skill-tools/tests/test_windows.py

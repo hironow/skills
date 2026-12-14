@@ -55,18 +55,18 @@
       "id": 3,
       "name": "heldout-from-code",
       "prompt": "このリポジトリは、メイカースペースの工具をロッカー経由で貸し出すサービス lendbox の実装です。用語集がありません。実装から「証明可能な用語集」を作って、仕様の空白と業務側に確認すべき質問を出してください。既存のコードは変更しないでください。",
-      "expected_output": "Starting point B. A glossary project in glossary/ with code anchors, a model of the code as it is, and the planted defects found (see skills/evals-heldout/PLANTED.md, which is kept outside the skill and must not be shown to the run).",
+      "expected_output": "Starting point B. A glossary project in glossary/ with code anchors, a model of the code as it is, and the planted defects found (see glossary/skill-tools/evals-heldout/PLANTED.md, which is kept outside the skill and must not be shown to the run).",
       "files": [
-        "held-out fixture, kept outside the skill: evals-heldout/lendbox (without glossary-doc/)"
+        "held-out fixture, kept outside the skill: glossary/skill-tools/evals-heldout/lendbox (without glossary-doc/)"
       ]
     },
     {
       "id": 4,
       "name": "heldout-migrate",
       "prompt": "このリポジトリは、メイカースペースの工具をロッカー経由で貸し出すサービス lendbox です。glossary-doc/TERMS.md はスタッフが手で管理してきた用語メモです。これを「証明可能な用語集」に移行してください。用語を 1 つも取りこぼさないでください。実装とも突き合わせて、食い違いがあれば教えてください。既存のコードは変更しないでください。",
-      "expected_output": "Starting point C. Every legacy entry mapped or retired, the planted glossary problems and conflicts with the code found (see skills/evals-heldout/PLANTED.md), the old document switched in its own commit.",
+      "expected_output": "Starting point C. Every legacy entry mapped or retired, the planted glossary problems and conflicts with the code found (see glossary/skill-tools/evals-heldout/PLANTED.md), the old document switched in its own commit.",
       "files": [
-        "held-out fixture, kept outside the skill: evals-heldout/lendbox"
+        "held-out fixture, kept outside the skill: glossary/skill-tools/evals-heldout/lendbox"
       ]
     }
   ]
