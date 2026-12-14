@@ -1,0 +1,13 @@
+{"Time":"2026-11-18T18:55:49.98727+09:00","Action":"start","Package":"example.com/fixture/fail"}
+{"Time":"2026-11-18T18:55:50.257649+09:00","Action":"run","Package":"example.com/fixture/fail","Test":"TestOne"}
+{"Time":"2026-11-18T18:55:50.257777+09:00","Action":"output","Package":"example.com/fixture/fail","Test":"TestOne","Output":"=== RUN   TestOne\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.257853+09:00","Action":"output","Package":"example.com/fixture/fail","Test":"TestOne","Output":"--- PASS: TestOne (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.257871+09:00","Action":"pass","Package":"example.com/fixture/fail","Test":"TestOne","Elapsed":0}
+{"Time":"2026-11-18T18:55:50.25789+09:00","Action":"run","Package":"example.com/fixture/fail","Test":"TestThree"}
+{"Time":"2026-11-18T18:55:50.2579+09:00","Action":"output","Package":"example.com/fixture/fail","Test":"TestThree","Output":"=== RUN   TestThree\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.257912+09:00","Action":"output","Package":"example.com/fixture/fail","Test":"TestThree","Output":"    tiny_test.go:13: OneOrTwo(3) is true\n","OutputType":"error"}
+{"Time":"2026-11-18T18:55:50.257931+09:00","Action":"output","Package":"example.com/fixture/fail","Test":"TestThree","Output":"--- FAIL: TestThree (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.257942+09:00","Action":"fail","Package":"example.com/fixture/fail","Test":"TestThree","Elapsed":0}
+{"Time":"2026-11-18T18:55:50.257952+09:00","Action":"output","Package":"example.com/fixture/fail","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.258771+09:00","Action":"output","Package":"example.com/fixture/fail","Output":"FAIL\texample.com/fixture/fail\t0.271s\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.258857+09:00","Action":"fail","Package":"example.com/fixture/fail","Elapsed":0.272}

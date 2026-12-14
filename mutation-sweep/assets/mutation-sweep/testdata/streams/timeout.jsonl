@@ -1,0 +1,40 @@
+{"Time":"2026-11-18T18:55:51.555201+09:00","Action":"start","Package":"example.com/fixture/timeout"}
+{"Time":"2026-11-18T18:55:51.801924+09:00","Action":"run","Package":"example.com/fixture/timeout","Test":"TestOne"}
+{"Time":"2026-11-18T18:55:51.802+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"=== RUN   TestOne\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:53.807696+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"panic: test timed out after 2s\n"}
+{"Time":"2026-11-18T18:55:53.807875+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\trunning tests:\n"}
+{"Time":"2026-11-18T18:55:53.807942+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t\tTestOne (2s)\n"}
+{"Time":"2026-11-18T18:55:53.80798+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\n"}
+{"Time":"2026-11-18T18:55:53.808017+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"goroutine 5 [running]:\n"}
+{"Time":"2026-11-18T18:55:53.808053+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"testing.(*M).startAlarm.func1()\n"}
+{"Time":"2026-11-18T18:55:53.808089+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2961 +0x2c4\n"}
+{"Time":"2026-11-18T18:55:53.808155+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"created by time.goFunc\n"}
+{"Time":"2026-11-18T18:55:53.808192+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/time/sleep.go:182 +0x38\n"}
+{"Time":"2026-11-18T18:55:53.808228+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\n"}
+{"Time":"2026-11-18T18:55:53.808262+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"goroutine 1 [chan receive]:\n"}
+{"Time":"2026-11-18T18:55:53.808296+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"testing.(*T).Run(0x19a553d4c008, {0x102389785?, 0x19a553c58a88?}, 0x1024f3710)\n"}
+{"Time":"2026-11-18T18:55:53.808331+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2268 +0x3cc\n"}
+{"Time":"2026-11-18T18:55:53.808366+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"testing.runTests.func1(0x19a553d4c008)\n"}
+{"Time":"2026-11-18T18:55:53.8084+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2744 +0x38\n"}
+{"Time":"2026-11-18T18:55:53.808435+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"testing.tRunner(0x19a553d4c008, 0x19a553c58bb8)\n"}
+{"Time":"2026-11-18T18:55:53.80848+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2195 +0xc4\n"}
+{"Time":"2026-11-18T18:55:53.808544+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"testing.runTests({0x10238cc0e, 0x13}, {0x10238f0d8, 0x1b}, 0x19a553d04078, {0x102512610, 0x2, 0x2}, {0x19a553c58c58?, 0x19a553d18180?, ...})\n"}
+{"Time":"2026-11-18T18:55:53.808604+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2742 +0x400\n"}
+{"Time":"2026-11-18T18:55:53.80864+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"testing.(*M).Run(0x19a553d40140)\n"}
+{"Time":"2026-11-18T18:55:53.808675+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2602 +0x578\n"}
+{"Time":"2026-11-18T18:55:53.80881+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"main.main()\n"}
+{"Time":"2026-11-18T18:55:53.808841+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t_testmain.go:48 +0x80\n"}
+{"Time":"2026-11-18T18:55:53.808869+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\n"}
+{"Time":"2026-11-18T18:55:53.808897+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"goroutine 34 [sleep]:\n"}
+{"Time":"2026-11-18T18:55:53.808925+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"time.Sleep(0x34630b8a000)\n"}
+{"Time":"2026-11-18T18:55:53.808954+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/runtime/time.go:368 +0x150\n"}
+{"Time":"2026-11-18T18:55:53.808982+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"example.com/fixture/timeout.OneOrTwo(...)\n"}
+{"Time":"2026-11-18T18:55:53.809011+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/src/fixture/timeout/tiny.go:6\n"}
+{"Time":"2026-11-18T18:55:53.80904+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"example.com/fixture/timeout.TestOne(0x19a553d4c248?)\n"}
+{"Time":"2026-11-18T18:55:53.80907+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/src/fixture/timeout/tiny_test.go:6 +0x2c\n"}
+{"Time":"2026-11-18T18:55:53.809099+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"testing.tRunner(0x19a553d4c248, 0x1024f3710)\n"}
+{"Time":"2026-11-18T18:55:53.809144+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2195 +0xc4\n"}
+{"Time":"2026-11-18T18:55:53.809174+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-11-18T18:55:53.809203+09:00","Action":"output","Package":"example.com/fixture/timeout","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2260 +0x3b8\n"}
+{"Time":"2026-11-18T18:55:53.809967+09:00","Action":"output","Package":"example.com/fixture/timeout","Output":"FAIL\texample.com/fixture/timeout\t2.254s\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:53.810026+09:00","Action":"fail","Package":"example.com/fixture/timeout","Elapsed":2.255}

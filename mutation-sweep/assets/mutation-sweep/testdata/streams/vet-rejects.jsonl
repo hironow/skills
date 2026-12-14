@@ -1,0 +1,7 @@
+{"ImportPath":"example.com/fixture/vet [example.com/fixture/vet.test]","Action":"build-output","Output":"# example.com/fixture/vet\n"}
+{"ImportPath":"example.com/fixture/vet [example.com/fixture/vet.test]","Action":"build-output","Output":"# [example.com/fixture/vet]\n"}
+{"ImportPath":"example.com/fixture/vet [example.com/fixture/vet.test]","Action":"build-output","Output":"vet/tiny.go:3:36: suspect and: x == 1 \u0026\u0026 x == 2\n"}
+{"ImportPath":"example.com/fixture/vet [example.com/fixture/vet.test]","Action":"build-fail"}
+{"Time":"2026-11-18T18:55:50.47845+09:00","Action":"start","Package":"example.com/fixture/vet"}
+{"Time":"2026-11-18T18:55:50.478605+09:00","Action":"output","Package":"example.com/fixture/vet","Output":"FAIL\texample.com/fixture/vet [build failed]\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.478624+09:00","Action":"fail","Package":"example.com/fixture/vet","Elapsed":0,"FailedBuild":"example.com/fixture/vet [example.com/fixture/vet.test]"}

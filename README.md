@@ -77,6 +77,7 @@ Generated from each skill's frontmatter by `just readme-index`; do not edit by h
 | [`japanese-tech-writing`](japanese-tech-writing/SKILL.md) | 日本語の技術文書・書籍原稿の文章規範。 | fork of k16shikano (gist) |
 | [`jupyter-notebook`](jupyter-notebook/SKILL.md) | Use when the user asks to create, scaffold, or edit Jupyter notebooks (`.ipynb`) for experiments, explorations, or tutorials; prefer the… | fork of openai/skills |
 | [`manager-loop`](manager-loop/SKILL.md) | Run very long-horizon, multi-hour autonomous builds in Claude Code by splitting roles - a manager session that interviews the user, write… |  |
+| [`mutation-sweep`](mutation-sweep/SKILL.md) | Mutation testing for Go, TypeScript/JavaScript, and Python decision code, with the mutation sweep tool this skill ships: flip each compar… |  |
 | [`obsidian-vault`](obsidian-vault/SKILL.md) | Search, create, and manage notes in the Obsidian vault with wikilinks and index notes. | fork of mattpocock/skills |
 | [`openai-docs`](openai-docs/SKILL.md) | Use when the user asks how to build with OpenAI products or APIs and needs up-to-date official documentation with citations (for example:… | fork of openai/skills |
 | [`playwright-cli`](playwright-cli/SKILL.md) | Automates browser interactions for web testing, form filling, screenshots, and data extraction. | fork of microsoft/playwright-cli |
@@ -119,7 +120,7 @@ Skills that started from someone else's work keep that work's license file in th
 
 Origin not yet confirmed (no upstream found; confirm before publishing): none
 
-Original (confirmed): `agents-md-triage`, `brand-legal-review`, `core-shell-gate`, `decision-record-governance`, `fallacy-check`, `gcp-serverless-appdev`, `gcp-serverless-tf`, `intent-handover-governance`, `manager-loop`, `provable-glossary`, `update-submodule-changelog`, `verification-discipline`
+Original (confirmed): `agents-md-triage`, `brand-legal-review`, `core-shell-gate`, `decision-record-governance`, `fallacy-check`, `gcp-serverless-appdev`, `gcp-serverless-tf`, `intent-handover-governance`, `manager-loop`, `mutation-sweep`, `provable-glossary`, `update-submodule-changelog`, `verification-discipline`
 
 Inspired by (idea credit; the text here is original):
 

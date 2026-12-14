@@ -1,0 +1,4 @@
+Fixtures for the Go memory watcher. Each allocates at most 256 MB by itself,
+so a run is safe even when the watcher fails. They live under testdata, so
+`go test ./...` never runs them. Each is one run of every root test run, and
+the self-sweep runs the root tests once per mutant, so keep them few.

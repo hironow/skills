@@ -1,0 +1,6 @@
+{"ImportPath":"example.com/fixture/compile [example.com/fixture/compile.test]","Action":"build-output","Output":"# example.com/fixture/compile [example.com/fixture/compile.test]\n"}
+{"ImportPath":"example.com/fixture/compile [example.com/fixture/compile.test]","Action":"build-output","Output":"compile/tiny.go:3:36: invalid operation: x == 1 || \"2\" (mismatched types untyped bool and untyped string)\n"}
+{"ImportPath":"example.com/fixture/compile [example.com/fixture/compile.test]","Action":"build-fail"}
+{"Time":"2026-11-18T18:55:50.948292+09:00","Action":"start","Package":"example.com/fixture/compile"}
+{"Time":"2026-11-18T18:55:50.948369+09:00","Action":"output","Package":"example.com/fixture/compile","Output":"FAIL\texample.com/fixture/compile [build failed]\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.948392+09:00","Action":"fail","Package":"example.com/fixture/compile","Elapsed":0,"FailedBuild":"example.com/fixture/compile [example.com/fixture/compile.test]"}

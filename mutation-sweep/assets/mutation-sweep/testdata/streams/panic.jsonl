@@ -1,0 +1,24 @@
+{"Time":"2026-11-18T18:55:51.126597+09:00","Action":"start","Package":"example.com/fixture/panic"}
+{"Time":"2026-11-18T18:55:51.372762+09:00","Action":"run","Package":"example.com/fixture/panic","Test":"TestOne"}
+{"Time":"2026-11-18T18:55:51.372888+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"=== RUN   TestOne\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:51.372946+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"--- FAIL: TestOne (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:51.375808+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"panic: assignment to entry in nil map [recovered, repanicked]\n"}
+{"Time":"2026-11-18T18:55:51.375851+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\n"}
+{"Time":"2026-11-18T18:55:51.375858+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"goroutine 34 [running]:\n"}
+{"Time":"2026-11-18T18:55:51.37587+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"testing.tRunner.func1.2({0x102be6950, 0x102c20f30})\n"}
+{"Time":"2026-11-18T18:55:51.375876+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2125 +0x1a0\n"}
+{"Time":"2026-11-18T18:55:51.375886+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"testing.tRunner.func1()\n"}
+{"Time":"2026-11-18T18:55:51.375892+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2128 +0x2c8\n"}
+{"Time":"2026-11-18T18:55:51.375911+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"panic({0x102be6950?, 0x102c20f30?})\n"}
+{"Time":"2026-11-18T18:55:51.375918+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\t/goroot/src/runtime/panic.go:859 +0x120\n"}
+{"Time":"2026-11-18T18:55:51.375923+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"example.com/fixture/panic.OneOrTwo(...)\n"}
+{"Time":"2026-11-18T18:55:51.375931+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\t/src/fixture/panic/tiny.go:5\n"}
+{"Time":"2026-11-18T18:55:51.375936+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"example.com/fixture/panic.TestOne(0x479ce74cc248?)\n"}
+{"Time":"2026-11-18T18:55:51.375942+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\t/src/fixture/panic/tiny_test.go:6 +0x30\n"}
+{"Time":"2026-11-18T18:55:51.375951+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"testing.tRunner(0x479ce74cc248, 0x102c039a0)\n"}
+{"Time":"2026-11-18T18:55:51.375956+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2195 +0xc4\n"}
+{"Time":"2026-11-18T18:55:51.37596+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-11-18T18:55:51.375965+09:00","Action":"output","Package":"example.com/fixture/panic","Test":"TestOne","Output":"\t/goroot/src/testing/testing.go:2260 +0x3b8\n"}
+{"Time":"2026-11-18T18:55:51.376465+09:00","Action":"fail","Package":"example.com/fixture/panic","Test":"TestOne","Elapsed":0}
+{"Time":"2026-11-18T18:55:51.376494+09:00","Action":"output","Package":"example.com/fixture/panic","Output":"FAIL\texample.com/fixture/panic\t0.250s\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:51.376516+09:00","Action":"fail","Package":"example.com/fixture/panic","Elapsed":0.25}

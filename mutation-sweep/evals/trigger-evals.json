@@ -1,0 +1,20 @@
+[
+  {"query": "our lease package in tools/exe-reaper has 100% line coverage but honestly i dont trust the tests, half of them were written after the fact. is there a way to check they'd actually notice if a comparison was wrong?", "should_trigger": true},
+  {"query": "just mutation-sweep is red on my branch: 'PROBLEM: lease.go Renewable remaining <= window <= -> < survived and is not listed [lease.go:16]'. what do I do with this", "should_trigger": true},
+  {"query": "add a mutation testing gate for the Go package ./internal/quota in this repo. it's pure decision logic, no I/O. needs to run in CI from a just recipe", "should_trigger": true},
+  {"query": "the mutation sweep job takes 21 minutes on the CI pool and the limit is 30. we're adding more code to the core next week. how do we keep it under the limit?", "should_trigger": true},
+  {"query": "I got a survivor where flipping > to >= in ShortID makes no difference because hex[:12] of a 12 char string is the same string. can I just put it in mutation-survivors.txt and move on?", "should_trigger": true},
+  {"query": "can we run the mutation sweep on tofu/runners/function? it has the reconcile decisions but also the GitHub API calls in the same package and some tests sleep", "should_trigger": true},
+  {"query": "レビューで『このガード条件、テストで本当に守られてる?』と言われた。core/disposition.go の DisposeStart の境界条件をテストが検出できるか確かめたい。Go です", "should_trigger": true},
+  {"query": "sweep says a listed survivor 'is listed but the tests now catch it' after I added a test. is that a bug in the tool or do I need to change something", "should_trigger": true},
+  {"query": "our TypeScript pricing core in packages/billing/src/rules.ts runs on bun test in 30ms and has 100% coverage, can we run a mutation sweep gate on it to check boundary conditions?", "should_trigger": true},
+  {"query": "Python の src/policy/quota.py（uv + pytest、副作用なしの純粋関数）に mutation-sweep をかけて境界条件や in / is not None のテスト漏れを洗い出したい", "should_trigger": true},
+  {"query": "write table-driven unit tests for the new ParseDuration helper in internal/config/duration.go, cover the error cases", "should_trigger": false},
+  {"query": "set up Stryker mutation testing for our TypeScript frontend in apps/web, we use vitest", "should_trigger": false},
+  {"query": "go test ./... is failing on CI with a data race in the scheduler package, can you find it? here's the log", "should_trigger": false},
+  {"query": "our coverage dropped from 84% to 79% after the migration PR, add coverage reporting to the just check recipe and fail under 80", "should_trigger": false},
+  {"query": "I want property-based tests for the lease state machine using testing/quick or rapid, generate random sequences of acquire/renew/release", "should_trigger": false},
+  {"query": "the integration tests for the Cloud Run handler are flaky, they time out about 1 in 10 runs when hitting the emulator. help me make them deterministic", "should_trigger": false},
+  {"query": "explain what mutation testing is and how tools like PIT and mutmut differ, I'm writing a blog post comparing them", "should_trigger": false},
+  {"query": "add go fuzz tests for the JSON decoder in pkg/wire and wire them into the nightly job", "should_trigger": false}
+]

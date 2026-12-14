@@ -1,0 +1,9 @@
+{"Time":"2026-11-18T18:55:50.628358+09:00","Action":"start","Package":"example.com/fixture/vet"}
+{"Time":"2026-11-18T18:55:50.863179+09:00","Action":"run","Package":"example.com/fixture/vet","Test":"TestOne"}
+{"Time":"2026-11-18T18:55:50.863287+09:00","Action":"output","Package":"example.com/fixture/vet","Test":"TestOne","Output":"=== RUN   TestOne\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.863356+09:00","Action":"output","Package":"example.com/fixture/vet","Test":"TestOne","Output":"    tiny_test.go:7: OneOrTwo(1) is false\n","OutputType":"error"}
+{"Time":"2026-11-18T18:55:50.863379+09:00","Action":"output","Package":"example.com/fixture/vet","Test":"TestOne","Output":"--- FAIL: TestOne (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.863389+09:00","Action":"fail","Package":"example.com/fixture/vet","Test":"TestOne","Elapsed":0}
+{"Time":"2026-11-18T18:55:50.863402+09:00","Action":"output","Package":"example.com/fixture/vet","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.863782+09:00","Action":"output","Package":"example.com/fixture/vet","Output":"FAIL\texample.com/fixture/vet\t0.235s\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:50.863797+09:00","Action":"fail","Package":"example.com/fixture/vet","Elapsed":0.235}
