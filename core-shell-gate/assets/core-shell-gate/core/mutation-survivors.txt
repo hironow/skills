@@ -1,0 +1,3 @@
+# Mutants of the core package (./core) that no test can catch, each with the reason no input tells it apart.
+# file<TAB>declaration<TAB>expression<TAB>operator<TAB>reason
+# None today: every mutant of the core is caught (just gate-sweep).

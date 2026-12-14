@@ -58,6 +58,7 @@ Generated from each skill's frontmatter by `just readme-index`; do not edit by h
 | [`brand-legal-review`](brand-legal-review/SKILL.md) | This skill should be used when the user asks to "legal review", "policy review", "review AI policy", "法務レビュー", "ポリシーチェック", or needs brand… |  |
 | [`caveman`](caveman/SKILL.md) | Ultra-compressed communication mode: drops filler, articles, and pleasantries while keeping full technical accuracy. | fork of JuliusBrussee/caveman |
 | [`cloudflare-deploy`](cloudflare-deploy/SKILL.md) | Deploy applications and infrastructure to Cloudflare using Workers, Pages, and related platform services. | fork of openai/skills |
+| [`core-shell-gate`](core-shell-gate/SKILL.md) | Check the functional core / imperative shell boundary of Go, TypeScript, JavaScript, Python, and Rust code in CI, with the core-shell-gat… |  |
 | [`decision-mapping`](decision-mapping/SKILL.md) | Turn a loose idea into a sequenced map of investigation tickets, then drive them to resolution one at a time. | user-invoked, fork of mattpocock/skills |
 | [`decision-record-governance`](decision-record-governance/SKILL.md) | Create, update, and supersede (or reverse) decision records — ADRs for technical decisions and PDRs for product decisions — governed by d… |  |
 | [`design-an-interface`](design-an-interface/SKILL.md) | Generate multiple radically different interface designs for a module using parallel sub-agents. | fork of mattpocock/skills |
@@ -118,7 +119,7 @@ Skills that started from someone else's work keep that work's license file in th
 
 Origin not yet confirmed (no upstream found; confirm before publishing): none
 
-Original (confirmed): `agents-md-triage`, `brand-legal-review`, `decision-record-governance`, `fallacy-check`, `gcp-serverless-appdev`, `gcp-serverless-tf`, `intent-handover-governance`, `manager-loop`, `provable-glossary`, `update-submodule-changelog`, `verification-discipline`
+Original (confirmed): `agents-md-triage`, `brand-legal-review`, `core-shell-gate`, `decision-record-governance`, `fallacy-check`, `gcp-serverless-appdev`, `gcp-serverless-tf`, `intent-handover-governance`, `manager-loop`, `provable-glossary`, `update-submodule-changelog`, `verification-discipline`
 
 Inspired by (idea credit; the text here is original):
 

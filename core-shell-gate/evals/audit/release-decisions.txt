@@ -1,0 +1,2 @@
+quotes/fixed/quote.go	Quote	meter.Charge(units, rate)	pingpong	The first core result selects the rate card to read before the final charge.
+quotes/tiered/quote.go	Quote	meter.Charge(units, rate)	pingpong	The first core result selects the rate card to read before the final charge.

@@ -1,0 +1,45 @@
+# The decisions the gate's own shell makes, each with its reason. The gate
+# runs on itself in `just core-shell-gate`. Format: ../../references/tool-contract.md.
+golist.go	GoList.Load	exports[path] == ""	branch	adapter: go list gave no export file for an import, so the importer refuses it instead of opening an empty path
+golist.go	GoList.Load	if matchesAny(p, corePatterns)	nesting	adapter: Load returns each package in the role its go list Match came from, as the PackageLoader port promises
+golist.go	GoList.Load	if slices.Contains(shellPatterns, p)	nesting	loader contract: a pattern given as both -core and -shell is a tool error, refused before go list runs
+golist.go	GoList.Load	matchesAny(p, corePatterns)	branch	adapter: Load returns each package in the role its go list Match came from, as the PackageLoader port promises
+golist.go	GoList.Load	sizes == nil	branch	adapter: go/types knows no sizes for the GOARCH go env reports, so the gate cannot type-check; a tool error
+golist.go	GoList.Load	slices.Contains(shellPatterns, p)	branch	loader contract: a pattern given as both -core and -shell is a tool error, refused before go list runs
+golist.go	importMapped.Import	ok	branch	adapter: an import goes through go list's ImportMap (vendoring) when the map has an entry for it
+golist.go	matched	!seen[pattern]	branch	loader contract: a pattern no package matched (by go list's Match) is a tool error
+golist.go	matched	if !seen[pattern]	nesting	loader contract: a pattern no package matched (by go list's Match) is a tool error
+golist.go	matched	if isCore && isShell	nesting	loader contract: a package matched by both -core and -shell is a tool error
+golist.go	matched	if len(p.DepsErrors) > 0	nesting	adapter: a dependency go list could not load is a tool error
+golist.go	matched	if p.DepOnly	nesting	adapter: go list -deps reports dependencies too; only the packages the patterns matched are loaded
+golist.go	matched	if p.Error != nil	nesting	adapter: a package go list could not load is a tool error (its Error is go list's struct, not an error)
+golist.go	matched	isCore && isShell	branch	loader contract: a package matched by both -core and -shell is a tool error
+golist.go	matched	len(p.DepsErrors) > 0	branch	adapter: a dependency go list could not load is a tool error
+golist.go	matched	p.DepOnly	branch	adapter: go list -deps reports dependencies too; only the packages the patterns matched are loaded
+golist.go	matched	p.Error != nil	branch	adapter: a package go list could not load is a tool error (its Error is go list's struct, not an error)
+golist.go	matched	range p.Match	nesting	adapter: records every pattern go list matched, to find a pattern that matched nothing
+golist.go	refuseCgo	if len(p.CgoFiles) > 0	nesting	adapter: the gate does not read cgo files, and go list with cgo on names them in CgoFiles
+golist.go	refuseCgo	len(p.CgoFiles) > 0	branch	adapter: the gate does not read cgo files, and go list with cgo on names them in CgoFiles
+main.go	cleanPatterns	!dotSlash	branch	CLI input: each pattern is written as go list reports it in Match (./core/ is ./core); one without ./ is only cleaned
+main.go	cleanPatterns	c == "."	branch	CLI input: each pattern is written as go list reports it in Match; . stays . rather than becoming ./.
+main.go	cleanPatterns	switch	nesting	CLI input: each pattern is written as go list reports it in Match (./core/ is ./core)
+main.go	realMain	!f.set	branch	CLI usage: a required flag is missing, a tool error before anything is read
+main.go	realMain	*decisions != ""	branch	CLI usage: -decisions is required
+main.go	realMain	*goBin != ""	branch	CLI usage: -go is required
+main.go	realMain	*module != ""	branch	CLI usage: -module is required
+main.go	realMain	if !f.set	nesting	CLI usage: a required flag is missing, a tool error before anything is read
+main.go	realMain	len(corePatterns) > 0	branch	CLI usage: at least one -core is required
+main.go	realMain	len(shellPatterns) > 0	branch	CLI usage: at least one -shell is required
+main.go	cleanPatterns	filepath.IsAbs(p)	branch	CLI input: an absolute pattern is cleaned as a file path, as the go command does before it fills Match
+main.go	cleanPatterns	if filepath.IsAbs(p)	nesting	CLI input: an absolute pattern is cleaned as a file path, as the go command does before it fills Match
+main.go	realMain	fs.NArg() > 0	branch	CLI usage: an argument after the flags is a tool error, so a pattern is never dropped unchecked
+main.go	judge	switch lang	switch	CLI selects the package loader or source parser for the requested language
+main.go	realMain	*lang != "go"	branch	CLI requires a Go executable only for the Go package loader
+main.go	realMain	*lang != "go" || *goBin != ""	branch	CLI validates the Go loader executable before loading packages
+main.go	realMain	result.Summary()	pingpong	report: the decision list is parsed before anything else loads, so a malformed list fails fast; Summary only formats the verdict after its problems are printed
+main.go	realMain	result.Passed()	pingpong	report: Passed only reads the verdict already printed, to pick the exit code
+glossary.go	modulePrefix	filepath.Dir(dir) == dir	branch	filesystem adapter: reaching the volume root without a Git worktree selects module-relative anchors
+glossary.go	modulePrefix	if filepath.Dir(dir) == dir	nesting	filesystem adapter: stop worktree discovery at the volume root
+glossary.go	modulePrefix	if rel == "."	nesting	filesystem adapter: an anchor in a repository-root module already has a module-relative path
+glossary.go	modulePrefix	rel == "."	branch	filesystem adapter: omit the repository prefix for a root module
+glossary.go	readAnchors	file == ""	branch	CLI input: read the optional glossary only when its flag supplies a file

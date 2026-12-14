@@ -1,0 +1,1 @@
+adapter.rs	retry-budget	fn retryable(	anchor	Dispatch previously decided whether another attempt was allowed.

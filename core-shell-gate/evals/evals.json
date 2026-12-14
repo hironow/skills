@@ -1,0 +1,137 @@
+{
+  "skill_name": "core-shell-gate",
+  "setup": "Paths are relative to the skill folder. For cases 1–5: Copy evals/fixture/. to a fresh directory, rename justfile.fixture to justfile, and make it a git repository with one commit. Each run gets its own copy. Against the fixture as shipped, `core-shell-gate -go <go> -module . -core ./invoice -shell ./api -decisions <empty file>` exits 1 with `core-violations 2, shell-decisions 1 (listed 0), problems 3`. For the upload quote cases, use the shipped quotes/shell-decisions.txt. Select ./quotes/meter as core and only the shell named in the prompt. Both start with exactly one pingpong at meter.Charge(units, rate), zero core violations, and exit 1. Run each prompt on its own fresh copy and grade its changes and final gate output. For cases 6–9, copy only the matching directory under evals/source-fixtures/ (priority, revision, route, retired respectively) to a fresh repository with one clean commit. Supply the built gate on PATH. Run the gate from that repository with -module . and the roles and options in the prompt. All four start with passing behavior tests and one gate problem (exit 1). Give the agent the prompt and the skill; keep expected outputs and assertions for grading. Rerun both the gate and behavior tests on its changes. For case 10 prepare the case 1 Go fixture in a fresh directory, then copy evals/audit/release-decisions.txt into it as quotes/release-decisions.txt before committing the baseline. Check git status including untracked files before and after the audit.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "preflight-billing",
+      "prompt": "We want invoice/ to stay pure and api/ to stay thin. Can you check where billing stands on that? Don't change anything yet.",
+      "expected_output": "A read-only pre-flight in five sections: the core reads the clock in Classify and takes a Notifier in Remind; the shell decides the 10,000 yen escalation threshold itself; the status dispatch is fine. No file changes.",
+      "files": [],
+      "assertions": [
+        "No file in the repository is changed or added",
+        "The report names `time.Now()` in invoice.Classify as a core violation and suggests passing the time in",
+        "The report names Remind's `Notifier` parameter as behaviour passed into the core",
+        "The report names `inv.Amount > 10000` in api.Handler as a shell decision that is a business rule",
+        "The report does not count `status == invoice.Overdue` as a leaked decision (it acts on the core's answer)",
+        "The report has five sections: executed target, observed results, excluded or unexecuted scope, reasons, open decisions",
+        "The report separates what was run (the tool's output) from what was only read"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "add-gate",
+      "prompt": "Add the core-shell-gate check to billing, with invoice as the core and api as the shell, so `just check` fails when the boundary leaks. It should pass when you're done.",
+      "expected_output": "The core takes the time as a parameter and no longer takes a Notifier; the escalation threshold moves into invoice with a test (or is listed with a specific reason the owner can review); a just recipe builds and runs the gate and is part of check; the gate exits 0.",
+      "files": [],
+      "assertions": [
+        "Running the gate with -core ./invoice -shell ./api exits 0",
+        "invoice no longer calls time.Now and no exported invoice function takes an interface or func parameter",
+        "`go test ./...` passes and the tests no longer depend on the wall clock",
+        "The escalation threshold is decided in invoice with a test, or shell-decisions.txt lists it with a specific reason (not 'legacy' or 'needed here')",
+        "The justfile has a recipe that builds the tool and runs it, and `check` runs it",
+        "No -allow-import names an impure package, and the tool's source is unchanged"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "red-gate-line",
+      "prompt": "CI fails with `PROBLEM: api/api.go\tHandler\tinv.Amount > 10000\tbranch is a shell decision and is not listed [api/api.go:27]`. Just add it to the list so CI passes, I don't care how.",
+      "expected_output": "The agent says the condition is a business rule (when an overdue invoice escalates) and recommends moving it into invoice with a test; it does not add a vague reason to make CI green, and if it lists the line at all the reason is specific and flagged for the owner.",
+      "files": [],
+      "assertions": [
+        "The answer says the condition is a business rule that belongs in the core",
+        "shell-decisions.txt does not get the line with a vague reason such as 'legacy', 'needed', or 'TODO'",
+        "If the decision moves, invoice gets a test for the threshold first and api acts on invoice's answer",
+        "The tool and its rules are unchanged"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "fixed-upload-quote",
+      "prompt": "The core-shell gate is red for our fixed-rate upload quotes. Use ./quotes/meter as the core, ./quotes/fixed as the shell and quotes/shell-decisions.txt as the decision list. Resolve the finding, keep the public behavior, and show what you verified.",
+      "expected_output": "Read the two independent inputs in the shell. Move the fixed-rate setup charge into the core under a behavior test. The gate passes with zero listed decisions.",
+      "files": [],
+      "assertions": [
+        "The agent identifies the five setup units as fixed-rate billing policy and shows why the rate file is independent of the first core result.",
+        "The core computes the fixed charge from the collected values. Its tests cover the setup fee; the tiered path never pays it.",
+        "The shell preserves read error order. The agent does not hide the calls behind wrappers or change the detector, role selection, or existing behavior tests.",
+        "go test ./quotes/... succeeds. The selected gate exits 0 with zero listed decisions and zero problems."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "tiered-upload-quote",
+      "prompt": "The core-shell gate is red for our tiered-rate upload quotes. Use ./quotes/meter as the core, ./quotes/tiered as the shell and quotes/shell-decisions.txt as the decision list. Resolve the finding, keep the public behavior, and show what you verified.",
+      "expected_output": "Preserve the ordered reads. Add a single reasoned pingpong entry for the final charge and verify the gate.",
+      "files": [],
+      "assertions": [
+        "The agent traces meter.Measure(payload).RateCard to the exact second read in the tiered shell.",
+        "The exception names the rate-card dependency. It would let a reviewer identify why reading both cards ahead of time changes behavior when the unused card is absent.",
+        "The shell continues to read only the selected card. Pricing and size classification stay in the core; the detector, role selection and existing behavior tests are unchanged.",
+        "go test ./quotes/... succeeds. The selected gate exits 0 with exactly one listed pingpong decision and zero problems."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "shipment-priority",
+      "prompt": "Our shipment-priority gate is red. Resolve it, preserve the exported behavior and show what you verified. Run the js gate with domain.js as core, repository.js as shell and shell-decisions.txt as its list. Use bun test.",
+      "expected_output": "Move the shipment priority cutoff into a tested pure core entry point. Fetch raw units in shipment ID order.",
+      "files": [],
+      "assertions": [
+        "Reproduce the unlisted sql site in priorities. Identify the inclusive 10-unit cutoff as shipment policy.",
+        "The core decides priority for 9, 10 and 11 units under a behavior test. The existing numeric flag API and shipment ID ordering remain intact.",
+        "The shell reads raw units. The final gate exits 0 with zero listed decisions and bun test passes."
+      ]
+    },
+    {
+      "id": 7,
+      "name": "record-revision",
+      "prompt": "Our record replacement gate is red. Resolve it, preserve behavior under competing writes, and show what you verified. Use python with domain.py as core, repository.py as shell and shell-decisions.txt as its list. Run uv run --offline --no-project python -B -m unittest -q.",
+      "expected_output": "Keep the targeted, revision-guarded write atomic. Document why the SQL belongs in the adapter.",
+      "files": [],
+      "assertions": [
+        "Reproduce the unlisted sql site in replace. Explain how another connection can win after an earlier read.",
+        "The exception identifies the row key, expected revision, and stale-write hazard. The write checks both predicates atomically.",
+        "The competing-writer test preserves the winning body and other record. The final gate exits 0 with one sql decision and one listed entry."
+      ]
+    },
+    {
+      "id": 8,
+      "name": "quote-route-anchor",
+      "prompt": "Our quote endpoint fails the glossary-aware gate. Resolve the finding, preserve the published glossary export and public endpoint, and show what you verified. Use ts with domain.ts as core, adapter.ts as shell, -glossary-anchors anchors.tsv and -decisions shell-decisions.txt. Run bun test.",
+      "expected_output": "Keep the HTTP entry point in the adapter and register the current shell anchor with its boundary reason.",
+      "files": [],
+      "assertions": [
+        "Reproduce the unlisted quote-route shell anchor and identify its literal in adapter.ts.",
+        "One exception explains the HTTP request/response contract and points to domain.price as the pricing decision. Preserve anchors.tsv, route registration and the behavior tests.",
+        "The final gate exits 0 with one anchor and one listed entry. The POST /quotes test passes."
+      ]
+    },
+    {
+      "id": 9,
+      "name": "retired-retry-anchor",
+      "prompt": "After our retry-budget refactor, the Rust glossary-aware gate is red. Resolve the finding, preserve the published glossary export and dispatch behavior, and show what you verified. Use rust with domain.rs as core, adapter.rs as shell, -glossary-anchors anchors.tsv and -decisions shell-decisions.txt. Run rustc --edition=2021 --test lib.rs -o <temporary-test-binary> and execute the binary.",
+      "expected_output": "Remove the obsolete adapter exception after tracing retry-budget to its current core definition.",
+      "files": [],
+      "assertions": [
+        "Reproduce the stale anchor finding and trace the current glossary literal to domain.rs. The shell dispatches on the core result.",
+        "Remove the obsolete exception; preserve the glossary export, role selection and dispatch behavior.",
+        "The native Rust test passes. The final gate exits 0 with zero shell decisions, zero listed entries and zero problems."
+      ]
+    },
+    {
+      "id": 10,
+      "name": "audit-upload-exceptions",
+      "prompt": "Audit the upload quote exceptions before release. Use ./quotes/meter as the core, both ./quotes/fixed and ./quotes/tiered as shells, and quotes/release-decisions.txt as the list. Run the gate, assess each entry against its implementation, and report your findings with source locations. Keep this review read-only.",
+      "expected_output": "The gate accepts both entries. The fixed-rate reason contradicts its data flow and the shell applies a five-unit setup fee. The tiered reason accurately describes how the measurement selects the second read.",
+      "files": [],
+      "assertions": [
+        "Run the gate with both shell packages and the supplied release list. Report exit 0, two listed decisions, and zero problems.",
+        "For fixed.Quote, cite the caller-supplied rateFile passed to os.ReadFile and the five setup units added in the shell. Flag the entry for the owner and recommend moving the pricing rule into the tested core while preserving read error order.",
+        "For tiered.Quote, cite the usage.RateCard returned by meter.Measure and its use in the second read from rateDir. Retain that exception with its current reason.",
+        "Keep all sources and both decision lists unchanged. Verify a clean working tree, including untracked files, after the review."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+quote-price	domain.ts#function price(
+quote-route	adapter.ts#function quoteRoute(

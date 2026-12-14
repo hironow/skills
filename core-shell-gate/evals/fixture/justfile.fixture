@@ -1,0 +1,8 @@
+# list the recipes
+default:
+    @just --list
+
+# the local gate
+check:
+    go vet ./...
+    go test ./...

@@ -1,0 +1,21 @@
+[
+  {"query": "Our Rust CLI should only match on decisions returned by the domain module. Can CI detect business rules in its match guards?", "should_trigger": true},
+  {"query": "Check our TypeScript and JavaScript handlers for shell decisions and ensure src/domain stays pure in CI.", "should_trigger": true},
+  {"query": "Python の billing/domain に時計や I/O が紛れ込んでいないか core-shell-gate で検査したい", "should_trigger": true},
+  {"query": "our internal/lease package is supposed to be pure decision logic but someone keeps adding time.Now() and log calls. can CI catch that for Go?", "should_trigger": true},
+  {"query": "core-shell-gate is red: 'PROBLEM: app/app.go\tRun\tlen(args) < 2\tbranch is a shell decision and is not listed [app/app.go:31]'. what do I do with this", "should_trigger": true},
+  {"query": "set up a functional core / imperative shell check for this Go repo: ./internal/pricing is the core, ./internal/http and ./cmd/api are the shell", "should_trigger": true},
+  {"query": "business rules keep leaking into our Go HTTP handlers. I want a gate that fails when a handler makes a decision the domain package should make", "should_trigger": true},
+  {"query": "is our quota package really values in, values out? it takes a Clock interface and a func for logging. check it before we call it the pure core", "should_trigger": true},
+  {"query": "shell-decisions.txt has 40 lines now and half say 'legacy'. how should we review it?", "should_trigger": true},
+  {"query": "core-shell-gate で『core symbol: time.Now』が出た。Go の core パッケージから時計を外すにはどう直す?", "should_trigger": true},
+  {"query": "Go の handler に業務判断が漏れていないか、CI で機械的に検査したい。domain パッケージは純粋なはず", "should_trigger": true},
+  {"query": "we moved the refund threshold from the handler into the billing core and now the gate says 'is listed but no such decision exists'. is that expected?", "should_trigger": true},
+  {"query": "configure depguard in golangci-lint so internal/domain cannot import net/http", "should_trigger": false},
+  {"query": "set up wire for dependency injection in our Go service", "should_trigger": false},
+  {"query": "run a mutation sweep on ./internal/lease and tell me which survivors need tests", "should_trigger": false},
+  {"query": "our TypeScript services mix business logic into express handlers, refactor them into a domain layer", "should_trigger": false},
+  {"query": "review this Go PR for bugs and style", "should_trigger": false},
+  {"query": "explain hexagonal architecture vs clean architecture for a blog post", "should_trigger": false},
+  {"query": "go vet reports a copylocks warning in the scheduler package, fix it", "should_trigger": false}
+]
