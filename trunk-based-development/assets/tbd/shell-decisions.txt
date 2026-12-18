@@ -1,0 +1,465 @@
+# The decisions the tbd shell makes, each with its reason. Verified by `just core-shell-gate`.
+# Format: <file><TAB><declaration><TAB><expression><TAB><kind><TAB><reason>
+# Duplicate keys are listed once per occurrence (multiset matching).
+cmd_apply_github.go	runApplyGitHub	!info.HasIssues	branch	GitHub API adapter: patches has_issues=true only when GitHub reports Issues disabled
+cmd_apply_github.go	runApplyGitHub	cfg.Mode != "direct"	branch	report: appends manual-action warning when tbd-trunk ruleset fails and mode is not direct
+cmd_apply_github.go	runApplyGitHub	cfg.Mode == "queue"	branch	GitHub API payload: attaches required_status_checks (tbd-verify) to the tbd-trunk ruleset only in queue mode
+cmd_apply_github.go	runApplyGitHub	err == nil && !cur.HasPullRequests	branch	polling: stops polling once GitHub GET repo confirms has_pull_requests is false
+cmd_apply_github.go	runApplyGitHub	i < 4	branch	polling: sleeps 1s between up to 5 eventual-consistency polls after disabling pull requests
+cmd_apply_github.go	runApplyGitHub	if err == nil && !cur.HasPullRequests	nesting	polling: stops polling once GitHub GET repo confirms has_pull_requests is false
+cmd_apply_github.go	runApplyGitHub	if i < 4	nesting	polling: sleeps 1s between up to 5 eventual-consistency polls after disabling pull requests
+cmd_apply_github.go	runApplyGitHub	info.DefaultBranch != cfg.Trunk	branch	GitHub API guard: refuses to apply rulesets when the repository default branch does not match cfg.Trunk
+cmd_apply_github.go	runApplyGitHub	len(args) == 0	branch	CLI input: resolves the repository slug from origin/env when no positional slug is passed
+cmd_apply_github.go	runApplyGitHub	len(args) > 1	branch	CLI usage: accepts at most one optional owner/repo slug argument
+cmd_apply_github.go	runApplyGitHub	len(manual) > 0	branch	report: prints the manual follow-up section only when one or more API steps could not be applied
+cmd_apply_github.go	runApplyGitHub	prsOff	branch	report: selects success message versus manual-follow-up warning after PR-disable polling finishes
+cmd_apply_github.go	runApplyGitHub	range manual	nesting	report: prints each collected manual follow-up item to stdout
+cmd_approve_requeue.go	approveRequeueComment	core.ClassifyApproveRun(r.Status, r.Conclusion)	pingpong	pingpong: core.ApprovalSHA and core.MatchQueueRefByPrefix choose the ref whose run is fetched before ClassifyApproveRun decides the action
+cmd_approve_requeue.go	approveRequeueComment	gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	branch	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
+cmd_approve_requeue.go	approveRequeueComment	if gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	nesting	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
+cmd_approve_requeue.go	approveRequeueComment	len(runs) == 0	branch	orchestration: dispatches tbd-queue.yaml when no workflow run exists yet for the matched queue head SHA
+cmd_approve_requeue.go	approveRequeueComment	matchRef == ""	branch	report: exits cleanly with a ::notice:: when no matching queue ref remains on GitHub
+cmd_approve_requeue.go	approveRequeueComment	short == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no /tbd approve token in the comment
+cmd_approve_requeue.go	requeueIfApproved	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit in origin/<trunk>..head; IssuesOf extracts issue numbers needed to query GitHub approvals for that SHA
+cmd_approve_requeue.go	requeueIfApproved	cur.Status != "completed"	branch	GitHub API race check: treats rerun-failed-jobs error as benign when the run is already in progress
+cmd_approve_requeue.go	requeueIfApproved	err != nil || who == ""	branch	orchestration: skips commit when approval lookup fails or returns no approver
+cmd_approve_requeue.go	requeueIfApproved	err == nil && cur.Status != "completed"	branch	GitHub API race check: re-fetches the run after rerun failure and returns ExitOK if it is already non-completed
+cmd_approve_requeue.go	requeueIfApproved	if err != nil || who == ""	nesting	orchestration: skips commit when approval lookup fails or returns no approver
+cmd_approve_requeue.go	requeueIfApproved	if err == nil && cur.Status != "completed"	nesting	GitHub API race check: re-fetches the run after rerun failure and returns ExitOK if it is already non-completed
+cmd_approve_requeue.go	requeueIfApproved	who == ""	branch	orchestration: continues scanning commits when gh.isApproved returns no approving human login
+cmd_approve_requeue.go	runApproveRequeue	body == ""	branch	env/event: loads the Actions event file only when BODY env var is empty in comment mode
+cmd_approve_requeue.go	runApproveRequeue	err == nil && ev.Comment != nil	branch	env/event: reads comment.body only when loading the fallback event file succeeded and comment is non-nil
+cmd_approve_requeue.go	runApproveRequeue	ev.Comment != nil	branch	env/event: extracts comment.body from the default Actions event payload when present (line 42)
+cmd_approve_requeue.go	runApproveRequeue	ev.Comment != nil	branch	env/event: falls back to comment.body from the Actions event payload when BODY env is empty (line 51)
+cmd_approve_requeue.go	runApproveRequeue	ev.WorkflowRun != nil	branch	env/event: verifies workflow_run payload is present before dereferencing its ID and RunAttempt
+cmd_approve_requeue.go	runApproveRequeue	if body == ""	nesting	env/event: loads the Actions event file only when BODY env var is empty in comment mode
+cmd_approve_requeue.go	runApproveRequeue	if err == nil && ev.Comment != nil	nesting	env/event: reads comment.body only when loading the fallback event file succeeded and comment is non-nil
+cmd_approve_requeue.go	runApproveRequeue	if ev.Comment != nil	nesting	env/event: guards comment.body extraction inside the default no-arg event branch
+cmd_approve_requeue.go	runApproveRequeue	if len(args) != 3	nesting	CLI usage: completed subcommand requires exactly <run-id> and <attempt>
+cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil	nesting	env/event: dispatches to approveRequeueCompleted only when GITHUB_EVENT_NAME is workflow_run with a payload
+cmd_approve_requeue.go	runApproveRequeue	len(args) != 3	branch	CLI usage: completed subcommand requires exactly <run-id> and <attempt>
+cmd_approve_requeue.go	runApproveRequeue	len(args) == 0	branch	CLI dispatch: reads GITHUB_EVENT_NAME and the Actions event payload when no subcommand is given
+cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run"	branch	env/event: routes workflow_run events to approveRequeueCompleted and others to approveRequeueComment
+cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil	branch	env/event: dispatches to approveRequeueCompleted only when GITHUB_EVENT_NAME is workflow_run with a payload
+cmd_approve_requeue.go	runApproveRequeue	switch args[0]	switch	CLI dispatch: selects between comment and completed subcommands
+cmd_ask_approval.go	runAskApproval	commentID != 0	branch	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
+cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
+cmd_ask_approval.go	runAskApproval	core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)	pingpong	pingpong: os.Getenv("JUDGED") runs between core.FirstNonEmpty(GITHUB_SERVER_URL) and FormatApprovalNextHint
+cmd_ask_approval.go	runAskApproval	core.HasAwaitingMarker(comments, p.Marker)	pingpong	pingpong: fetches comments for each target issue and checks HasAwaitingMarker before deciding whether to check approval or post
+cmd_ask_approval.go	runAskApproval	err == nil && who != ""	branch	orchestration: skips posting and prints already-approved notice when pre-post approval lookup succeeds (line 45)
+cmd_ask_approval.go	runAskApproval	err == nil && who != ""	branch	orchestration: updates the posted comment when post-create race check finds an approval (line 57)
+cmd_ask_approval.go	runAskApproval	if commentID != 0	nesting	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
+cmd_ask_approval.go	runAskApproval	if err == nil && who != ""	nesting	orchestration: branches on pre-post approval lookup inside the per-issue loop (line 45)
+cmd_ask_approval.go	runAskApproval	if err == nil && who != ""	nesting	orchestration: branches on post-create race-check approval lookup after comment creation (line 57)
+cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
+cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
+cmd_ask_approval.go	runAskApproval	who != ""	branch	orchestration: skips posting a prompt when gh.isApproved finds a pre-existing human approval (line 45)
+cmd_ask_approval.go	runAskApproval	who != ""	branch	orchestration: edits the newly posted prompt to approved when a concurrent human approval landed (line 57)
+cmd_audit.go	auditBranches	!strings.HasPrefix(b, cfg.QueuePrefix)	branch	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
+cmd_audit.go	auditBranches	core.ClassifyAuditBranch(cfg, in)	pingpong	pingpong: FilterAuditBranchNames selects remote branches to inspect with git before ClassifyAuditBranch classifies the collected inputs
+cmd_audit.go	auditBranches	if !strings.HasPrefix(b, cfg.QueuePrefix)	nesting	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
+cmd_audit.go	auditBranches	if strings.HasPrefix(b, cfg.ReleasePrefix)	nesting	I/O guard: fetches git merge-base timestamp only for release branches before calling core.ClassifyAuditBranch
+cmd_audit.go	auditBranches	strings.HasPrefix(b, cfg.ReleasePrefix)	branch	I/O guard: fetches git merge-base timestamp only for release branches before calling core.ClassifyAuditBranch
+cmd_audit.go	auditInProgressIssues	core.FormatStaleInProgress(it.Number, logins)	pingpong	pingpong: formats the finding only after git log confirms zero commits referencing the stale issue
+cmd_audit.go	auditInProgressIssues	core.InProgressLabeledAt(recs)	pingpong	pingpong: fetches issue events per issue and calls InProgressLabeledAt/IsStaleInProgress to gate the git log check for that issue
+cmd_audit.go	auditInProgressIssues	if strings.TrimSpace(string(res.stdout)) == ""	nesting	git adapter: treats empty git log output since labeledAt as no trunk commit referencing the issue
+cmd_audit.go	auditInProgressIssues	range events	nesting	DTO mapping: converts paginated ghIssueEvent structs into core.IssueEventRecord slices per open in-progress issue
+cmd_audit.go	auditInProgressIssues	range it.Assignees	nesting	DTO mapping: collects assignee login strings for FormatStaleInProgress
+cmd_audit.go	auditInProgressIssues	strings.TrimSpace(string(res.stdout)) == ""	branch	git adapter: treats empty git log output since labeledAt as no trunk commit referencing the issue
+cmd_audit.go	buildAuditMetrics	range reds	nesting	DTO mapping: converts ghIssue slices into core.RedIssueRecord slices for core.SummarizeRedIssues
+cmd_audit.go	buildAuditMetrics	redOK	branch	DTO mapping: summarizes trunk-red issues only when gh.listIssues succeeded (otherwise passes redOK=false to FormatAuditMetrics)
+cmd_audit.go	runAudit	core.ParseDateDays(today)	pingpong	pingpong: time.Now().UTC() runs between ParseReleaseMaxAgeDays and ParseDateDays to compute today in UTC
+cmd_audit.go	runAudit	core.QueueMedianFinding(median, hasMedian)	pingpong	pingpong: auditQueueMedian queries GitHub workflow runs after ParseDateDays; QueueMedianFinding evaluates the collected median
+cmd_audit.go	runAudit	len(args) != 0	branch	CLI usage: audit takes no positional arguments
+cmd_audit.go	syncAuditIssue	len(openAudits) > 0	branch	DTO mapping: records whether an open tbd-audit issue already exists before calling core.PlanAuditIssueSync
+cmd_audit.go	syncAuditIssue	openExists	branch	DTO mapping: selects the first open tbd-audit issue as the existing title/body input for core.PlanAuditIssueSync
+cmd_badge.go	runBadge	len(args) == 0	branch	CLI input: attempts resolveRepoSlug when no positional slug is provided
+cmd_badge.go	runBadge	len(args) > 1	branch	CLI usage: accepts at most one optional owner/repo slug argument
+cmd_badge.go	writeBadge	slug == ""	branch	report: prints placeholder owner/repo in Markdown snippet when repository slug is unknown
+cmd_build.go	runBuild	len(args) != 1	branch	CLI usage: build requires exactly one stage argument
+cmd_build.go	runBuildStage	!needed.Needed	branch	orchestration: skips running the build command when evalBuildNeeded reports no matching changed paths
+cmd_build.go	runBuildStage	!runShellCheck(root, env, plan.LocalCheck)	branch	orchestration: aborts StageLocal build before plan.Cmd when local_check exits non-zero
+cmd_build.go	runBuildStage	if !needed.Needed	nesting	orchestration: skips running the build command when evalBuildNeeded reports no matching changed paths
+cmd_build.go	runBuildStage	if !runShellCheck(root, env, plan.LocalCheck)	nesting	orchestration: aborts StageLocal build before plan.Cmd when local_check exits non-zero
+cmd_build.go	runBuildStage	if needed.Message != ""	nesting	report: writes skip reason to stdout only when evalBuildNeeded supplies a message
+cmd_build.go	runBuildStage	if plan.Retries < 1	nesting	retry policy: stops immediately on first failure when the plan configures no retry; otherwise retries once
+cmd_build.go	runBuildStage	needed.Message != ""	branch	report: writes skip reason to stdout only when evalBuildNeeded supplies a message
+cmd_build.go	runBuildStage	plan.Retries < 1	branch	retry policy: stops immediately on first failure when the plan configures no retry; otherwise retries once
+cmd_build.go	runBuildStage	stage != core.StagePostland	branch	orchestration: postland builds always run; skips evalBuildNeeded git diff check for StagePostland
+cmd_build.go	runBuildStage	stage == core.StageLocal	branch	orchestration: runs local_check pre-command only during StageLocal
+cmd_build.go	runBuildStage	stage == core.StageLocal && strings.TrimSpace(plan.LocalCheck) != ""	branch	orchestration: gates running the optional local_check script to StageLocal when non-empty
+cmd_build.go	runBuildStage	strings.TrimSpace(plan.Cmd) == ""	branch	I/O guard: skips spawning a shell when the resolved stage plan has no command
+cmd_build.go	runBuildStage	strings.TrimSpace(plan.LocalCheck) != ""	branch	I/O guard: skips spawning local_check when none is configured
+cmd_build_needed.go	evalBuildNeeded	base == ""	branch	env/event: falls back to TBD_BUILD_BASE env var when caller provides no baseOverride (line 49)
+cmd_build_needed.go	evalBuildNeeded	base == ""	branch	git adapter: falls back to origin/<trunk> when both baseOverride and TBD_BUILD_BASE are empty (line 52)
+cmd_build_needed.go	evalBuildNeeded	len(cfg.IncludePathRes) == 0	branch	I/O guard: part of short-circuiting git diff when neither skip nor include path filters exist
+cmd_build_needed.go	evalBuildNeeded	len(cfg.SkipPathRes) == 0	branch	I/O guard: part of short-circuiting git diff when neither skip nor include path filters exist
+cmd_build_needed.go	evalBuildNeeded	len(cfg.SkipPathRes) == 0 && len(cfg.IncludePathRes) == 0	branch	I/O guard: returns Needed=true without running git diff when no path filters are configured
+cmd_build_needed.go	runBuildNeeded	len(args) > 0	branch	CLI input: overrides the default stage when a positional stage argument is given
+cmd_build_needed.go	runBuildNeeded	len(args) > 1	branch	CLI usage: build-needed accepts at most one optional stage argument
+cmd_build_needed.go	runBuildNeeded	res.Message != ""	branch	report: prints the core decision explanation to stdout only when non-empty
+cmd_called_checks.go	runCalledChecks	len(args) < 1	branch	CLI usage: called-checks requires at least one result argument
+cmd_check_commits.go	collectCommitRecord	core.HasTrailer("TBD-Test-Change", body)	pingpong	pingpong: RevertTargets runs before git numstat/changed-files; HasTrailer gates the subsequent git diff call on test files
+cmd_check_commits.go	collectCommitRecord	if rec.IsGenuineRevert	nesting	I/O guard: skips numstat/diff/config loads when gitGenuineRevert verified the commit is a genuine revert
+cmd_check_commits.go	collectCommitRecord	len(parents) > 1	branch	I/O guard: returns early without numstat/diff calls for merge commits (rejected in core.CheckCommits)
+cmd_check_commits.go	collectCommitRecord	len(targets) > 0	branch	I/O guard: invokes gitGenuineRevert worktree check only when core.RevertTargets found revert trailers
+cmd_check_commits.go	collectCommitRecord	len(testFiles) > 0	branch	I/O guard: calls gitCommitAddedLines only when core.FilterTestFiles matched at least one changed test file
+cmd_check_commits.go	collectCommitRecord	rec.IsGenuineRevert	branch	I/O guard: skips numstat/diff/config loads when gitGenuineRevert verified the commit is a genuine revert
+cmd_check_commits.go	collectCommitRecord	slices.Contains(allFiles, configRelPath)	branch	I/O guard: reads .tbd/config.yaml at the commit revision only when the commit touched that path
+cmd_check_commits.go	evalCheckCommitsWithConfig	!deferApproval && res.SoftFails > 0	branch	orchestration: queries GitHub approvals only when approvals are not deferred and soft failures remain
+cmd_check_commits.go	evalCheckCommitsWithConfig	core.CheckCommits(in)	pingpong	pingpong: first CheckCommits identifies SoftFails; only then resolveApprovals queries GitHub and CheckCommits re-evaluates with ApprovedBy
+cmd_check_commits.go	evalCheckCommitsWithConfig	err == nil && parent != ""	branch	git adapter: skips base config load for root commits where shas[0]^ does not resolve
+cmd_check_commits.go	evalCheckCommitsWithConfig	if err == nil && parent != ""	nesting	git adapter: skips base config load for root commits where shas[0]^ does not resolve
+cmd_check_commits.go	evalCheckCommitsWithConfig	if slug != ""	nesting	env/event: queries GitHub approvals only when GITHUB_REPOSITORY is set (local runs stay offline)
+cmd_check_commits.go	evalCheckCommitsWithConfig	len(shas) > 0	branch	git adapter: loads base config from the first commit parent only when the revision range is non-empty
+cmd_check_commits.go	evalCheckCommitsWithConfig	parent != ""	branch	git adapter: loads config at parent revision only when git rev-parse returned a non-empty SHA
+cmd_check_commits.go	evalCheckCommitsWithConfig	res.SoftFails > 0	branch	I/O guard: avoids calling GitHub API to resolve approvals when initial core.CheckCommits has zero soft fails
+cmd_check_commits.go	evalCheckCommitsWithConfig	slug != ""	branch	env/event: queries GitHub approvals only when GITHUB_REPOSITORY is set (local runs stay offline)
+cmd_check_commits.go	resolveApprovals	core.NeedsApprovalCheck(*c)	pingpong	pingpong: skips commits that do not need approval before calling IssuesOf and GitHub API inside the commit loop
+cmd_check_commits.go	resolveApprovals	err == nil && who != ""	branch	orchestration: records ApprovedBy only when GitHub approval lookup succeeded with a non-empty login
+cmd_check_commits.go	resolveApprovals	if err == nil && who != ""	nesting	orchestration: records ApprovedBy only when GitHub approval lookup succeeded with a non-empty login
+cmd_check_commits.go	resolveApprovals	if len(issues) == 0	nesting	I/O guard: skips GitHub approval lookup when a commit references no issue numbers
+cmd_check_commits.go	resolveApprovals	len(issues) == 0	branch	I/O guard: skips GitHub approval lookup when a commit references no issue numbers
+cmd_check_commits.go	resolveApprovals	who != ""	branch	orchestration: sets ApprovedBy only when gh.isApproved returns a non-empty human login
+cmd_check_commits.go	runCheckCommits	os.Getenv("TBD_APPROVAL") == "defer"	branch	env/event: translates TBD_APPROVAL=defer into the envDefer bool for core.ParseCheckCommitsArgs
+cmd_check_commits.go	writeCheckCommitsResult	range res.NeedsApproval	nesting	report: prints each TBD-NEEDS-APPROVAL marker line to stdout
+cmd_check_commits.go	writeCheckCommitsResult	range res.Reasons	nesting	report: prints each TBD-APPROVAL-REASON marker line to stdout
+cmd_check_commits.go	writeCheckCommitsResult	res.ExitCode == core.ExitAwaiting	branch	report: emits TBD-AWAITING-APPROVAL header, NeedsApproval, and Reasons lines only when core returns ExitAwaiting
+cmd_commit_msg.go	runCommitMsg	args[0] == ""	branch	CLI usage: rejects an empty message-file path argument
+cmd_commit_msg.go	runCommitMsg	len(args) != 1	branch	CLI usage: commit-msg requires exactly one message-file path argument
+cmd_commit_msg.go	runCommitMsg	len(args) != 1 || args[0] == ""	branch	CLI usage: validates commit-msg receives one non-empty message-file path
+cmd_detect.go	detectGitHub	!trunkNamed	branch	I/O guard: queries trunk branch protection/rules only when trunk was confirmed by origin/HEAD or GitHub API
+cmd_detect.go	detectHooks	!e.IsDir()	branch	filesystem adapter: reports only files (not subdirectories) inside existing .githooks
+cmd_detect.go	detectHooks	!filepath.IsAbs(common)	branch	filesystem adapter: resolves relative --git-common-dir against repository root before listing hooks
+cmd_detect.go	detectHooks	e.IsDir() || strings.HasSuffix(e.Name(), ".sample")	branch	filesystem adapter: ignores directories and git .sample files in <git-common-dir>/hooks
+cmd_detect.go	detectHooks	err == nil && info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: records hook-overlap only when stat succeeds and the hook file is executable
+cmd_detect.go	detectHooks	if !e.IsDir()	nesting	filesystem adapter: reports only files (not subdirectories) inside existing .githooks
+cmd_detect.go	detectHooks	if e.IsDir() || strings.HasSuffix(e.Name(), ".sample")	nesting	filesystem adapter: ignores directories and git .sample files in <git-common-dir>/hooks
+cmd_detect.go	detectHooks	if err == nil && info.Mode().Perm()&0o111 != 0	nesting	filesystem adapter: records hook-overlap only when stat succeeds and the hook file is executable
+cmd_detect.go	detectHooks	info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: checks executable permission bits to detect active hooks in <git-common-dir>/hooks
+cmd_detect.go	detectHooks	v != ""	branch	git adapter: reports hook-overlap only when local core.hooksPath is set to a non-empty string
+cmd_detect.go	detectPRBots	if s != ""	nesting	git adapter: skips blank lines in git grep -lE output when recording PR-bot references
+cmd_detect.go	detectPRBots	s != ""	branch	git adapter: skips blank lines in git grep -lE output when recording PR-bot references
+cmd_detect.go	detectWorkflows	!strings.HasSuffix(e.Name(), ".yaml") && !strings.HasSuffix(e.Name(), ".yml")	branch	filesystem adapter: ignores non-YAML files in .github/workflows before reading
+cmd_detect.go	detectWorkflows	e.IsDir() || (!strings.HasSuffix(e.Name(), ".yaml") && !strings.HasSuffix(e.Name(), ".yml"))	branch	filesystem adapter: skips directories and non-YAML entries in .github/workflows
+cmd_detect.go	detectWorkflows	if e.IsDir() || (!strings.HasSuffix(e.Name(), ".yaml") && !strings.HasSuffix(e.Name(), ".yml"))	nesting	filesystem adapter: skips directories and non-YAML entries in .github/workflows
+cmd_detect.go	inspectBranchRules	if r.Parameters != nil	nesting	DTO mapping: copies required_status_checks into core.BranchRule only when rule parameters are non-nil
+cmd_detect.go	inspectBranchRules	r.Parameters != nil	branch	DTO mapping: copies required_status_checks into core.BranchRule only when rule parameters are non-nil
+cmd_detect.go	inspectBranchRules	range r.Parameters.RequiredStatusChecks	nesting	DTO mapping: converts each ruleset status check DTO into core.BranchRuleCheck
+cmd_detect.go	inspectClassicProtection	p.LockBranch != nil	branch	DTO mapping: guards nullable GitHub lock_branch pointer before reading Enabled
+cmd_detect.go	inspectClassicProtection	p.LockBranch != nil && p.LockBranch.Enabled	branch	DTO mapping: maps nullable lock_branch.enabled into bool for core.ClassicProtection
+cmd_detect.go	inspectClassicProtection	p.RequiredPRReviews != nil	branch	DTO mapping: converts nullable GitHub required_pull_request_reviews object into bool for core.ClassicProtection
+cmd_detect.go	inspectClassicProtection	p.RequiredSignatures != nil	branch	DTO mapping: guards nullable GitHub required_signatures pointer before reading Enabled
+cmd_detect.go	inspectClassicProtection	p.RequiredSignatures != nil && p.RequiredSignatures.Enabled	branch	DTO mapping: maps nullable required_signatures.enabled into bool for core.ClassicProtection
+cmd_detect.go	inspectClassicProtection	p.RequiredStatusChecks != nil	branch	DTO mapping: copies contexts and checks into core.ClassicProtection only when required_status_checks is non-nil
+cmd_detect.go	inspectClassicProtection	p.Restrictions != nil	branch	DTO mapping: converts nullable GitHub restrictions object into bool for core.ClassicProtection
+cmd_detect.go	inspectClassicProtection	range p.RequiredStatusChecks.Checks	nesting	DTO mapping: converts each classic required check DTO into core.ClassicProtectionCheck
+cmd_detect.go	runDetect	core.ClassifyDetectStart(false, false, findings)	pingpong	pingpong: collects local and GitHub findings using the resolved trunk before ClassifyDetectStart produces the final verdict
+cmd_detect.go	runDetect	core.ClassifyDetectStart(true, lockErr == nil, nil)	pingpong	pingpong: ParseAdoptCatalog loads the catalog first; ClassifyDetectStart runs after os.Stat checks .tbd and .tbd/tbd.lock
+cmd_detect.go	runDetect	core.DetectTrunkFromSymbolicRef(symRefRaw, core.DefaultTrunk)	pingpong	pingpong: git symbolic-ref runs after ParseAdoptCatalog; DetectTrunkFromSymbolicRef resolves the fallback trunk name
+cmd_detect.go	runDetect	err == nil && info.DefaultBranch != ""	branch	GitHub API adapter: sets trunk and trunkNamed=true when gh.getRepo returns a non-empty default_branch
+cmd_detect.go	runDetect	err == nil && tbdInfo.IsDir()	branch	filesystem adapter: short-circuits to current/foreign classification when .tbd directory already exists
+cmd_detect.go	runDetect	info.DefaultBranch != ""	branch	GitHub API adapter: adopts GitHub default_branch over symbolic-ref fallback when non-empty
+cmd_detect.go	runDetect	len(args) != 0	branch	CLI usage: detect takes no positional arguments
+cmd_drift.go	collectExtraManagedPaths	!known[rel]	branch	filesystem adapter: collects untracked files in .tbd/bin and .githooks absent from managedTemplates (line 113)
+cmd_drift.go	collectExtraManagedPaths	!known[rel]	branch	filesystem adapter: collects extra .github/workflows/tbd-*.yaml files absent from managedTemplates (line 126)
+cmd_drift.go	collectExtraManagedPaths	e.IsDir() || !strings.HasPrefix(e.Name(), "tbd-")	branch	filesystem adapter: ignores directories and non-tbd- workflow files in .github/workflows
+cmd_drift.go	collectExtraManagedPaths	e.IsDir() || !strings.HasPrefix(e.Name(), "tbd-") || !strings.HasSuffix(e.Name(), ".yaml")	branch	filesystem adapter: filters .github/workflows entries to tbd-*.yaml files managed by tbd
+cmd_drift.go	collectExtraManagedPaths	err != nil || d.IsDir()	branch	filesystem adapter: skips walk errors and directories while scanning .tbd/bin and .githooks for extra files
+cmd_drift.go	collectExtraManagedPaths	if !known[rel]	nesting	filesystem adapter: appends unknown .github/workflows/tbd-*.yaml path inside ReadDir loop
+cmd_drift.go	collectExtraManagedPaths	if e.IsDir() || !strings.HasPrefix(e.Name(), "tbd-") || !strings.HasSuffix(e.Name(), ".yaml")	nesting	filesystem adapter: filters .github/workflows entries to tbd-*.yaml files managed by tbd
+cmd_drift.go	runDrift	core.ApplyRunsOn(want, *runsOnFlag)	pingpong	pingpong: reads each embedded template and rewrites runs-on before comparing bytes against the file on disk
+cmd_drift.go	runDrift	core.EvalDrift(in)	pingpong	pingpong: evaluates collected DriftInput after per-template ApplyRunsOn and filesystem/settings reads complete
+cmd_drift.go	runDrift	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for drift
+cmd_drift.go	runDrift	err == nil && !info.IsDir()	branch	filesystem adapter: marks a managed template as existing and reads it only when stat succeeds and it is not a directory
+cmd_drift.go	runDrift	fs.NArg() != 0	branch	CLI usage: drift accepts only flags and no positional arguments
+cmd_drift.go	runDrift	if err == nil && !info.IsDir()	nesting	filesystem adapter: marks a managed template as existing and reads it only when stat succeeds and it is not a directory
+cmd_drift.go	runDrift	if strings.HasPrefix(mt.dst, ".github/workflows/")	nesting	template adapter: substitutes runs-on only for workflow templates under .github/workflows/
+cmd_drift.go	runDrift	info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: inspects executable mode bits to populate ManagedFileState.Executable
+cmd_drift.go	runDrift	res.Problems == 0	branch	report: prints OK summary and returns ExitOK when core.EvalDrift reports zero problems
+cmd_drift.go	runDrift	strings.HasPrefix(mt.dst, ".github/workflows/")	branch	template adapter: substitutes runs-on only for workflow templates under .github/workflows/
+cmd_external_check.go	runExternalCheck	!needed.Needed	branch	orchestration: skips waiting on external check run when evalBuildNeeded reports no relevant changes
+cmd_external_check.go	runExternalCheck	*appID == 0	branch	CLI input: accepts positional <app-id> <name> [minutes] when -app-id flag is omitted (documented in SKILL.md)
+cmd_external_check.go	runExternalCheck	*appID == 0 && len(pos) >= 2	branch	CLI input: parses positional <app-id> and <name> when -app-id was not provided
+cmd_external_check.go	runExternalCheck	core.EvalExternalCheck(*appID, *name, runs)	pingpong	pingpong: polls GitHub check-runs repeatedly after ValidateExternalCheckArgs and re-evaluates the latest slice via EvalExternalCheck
+cmd_external_check.go	runExternalCheck	if !time.Now().Before(deadline)	nesting	polling: exits with ExitNoResult once the external-check deadline elapses
+cmd_external_check.go	runExternalCheck	if len(pos) >= 3	nesting	CLI input: parses optional third positional [minutes] timeout argument
+cmd_external_check.go	runExternalCheck	if pollSec > 0	nesting	polling: sleeps pollSec seconds between GitHub API requests (0 disables sleep for tests)
+cmd_external_check.go	runExternalCheck	len(pos) >= 2	branch	CLI input: checks positional argument count for <app-id> and <name>
+cmd_external_check.go	runExternalCheck	len(pos) >= 3	branch	CLI input: parses optional third positional [minutes] timeout argument
+cmd_external_check.go	runExternalCheck	pollSec > 0	branch	polling: sleeps pollSec seconds between GitHub API requests (0 disables sleep for tests)
+cmd_external_check.go	runExternalCheck	time.Now().Before(deadline)	branch	polling: compares wall clock against the configured timeout deadline
+cmd_external_check.go	runExternalCheck	v != ""	branch	env/event: parses optional TBD_POLL_SECONDS override when non-empty
+cmd_guard.go	findTagBranch	gitIsAncestor(root, sha, b)	branch	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
+cmd_guard.go	findTagBranch	if gitIsAncestor(root, sha, b)	nesting	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
+cmd_guard.go	guardReleaseBranch	!gitIsAncestor(root, after, trunk)	branch	git adapter: rejects a newly created release branch whose head is not reachable from origin/<trunk>
+cmd_guard.go	guardReleaseBranch	before == ""	branch	env/event: detects release branch creation event when BEFORE SHA is empty
+cmd_guard.go	guardReleaseBranch	before == "" || core.IsZeroSHA(before)	branch	env/event: treats empty or zero BEFORE SHA as new branch creation versus incremental push
+cmd_guard.go	guardReleaseBranch	core.ExtractCherryPickSource(body)	pingpong	pingpong: reads each commit body via gitCommitMeta and extracts the cherry-pick source SHA to verify ancestry in trunk
+cmd_guard.go	guardReleaseBranch	if !gitIsAncestor(root, after, trunk)	nesting	git adapter: rejects a newly created release branch whose head is not reachable from origin/<trunk>
+cmd_guard.go	guardReleaseBranch	if src == "" || !gitIsAncestor(root, src, trunk)	nesting	git adapter: rejects release-branch commit lacking a cherry-pick source or whose source is not on trunk
+cmd_guard.go	guardReleaseBranch	len(bad) > 0	branch	report: opens a violation issue when one or more release-branch commits failed the cherry-pick check
+cmd_guard.go	guardReleaseBranch	src == ""	branch	git adapter: marks release-branch commit invalid when it lacks a cherry-pick source line
+cmd_guard.go	guardReleaseBranch	src == "" || !gitIsAncestor(root, src, trunk)	branch	git adapter: rejects release-branch commit lacking a cherry-pick source or whose source is not on trunk
+cmd_guard.go	guardReleaseTag	green == 0	branch	GitHub API guard: treats a release tag as invalid when gh.greenRunsCount reports zero green runs
+cmd_guard.go	guardReleaseTag	if on == ""	nesting	report: fills in placeholder branch label inside the invalid-tag violation branch
+cmd_guard.go	guardReleaseTag	on == ""	branch	orchestration: treats a release tag as invalid when it lies on neither trunk nor any release branch (line 128)
+cmd_guard.go	guardReleaseTag	on == ""	branch	report: substitutes Japanese "なし" label in the violation issue body when no branch contains the tag (line 133)
+cmd_guard.go	guardReleaseTag	on == "" || green == 0	branch	orchestration: deletes/reports the release tag when it is off-branch or has zero green builds
+cmd_guard.go	guardStrayBranch	strayAction == "delete"	branch	orchestration: deletes the stray remote branch unless STRAY_ACTION is set to report
+cmd_guard.go	runGuard	after == ""	branch	env/event: part of verifying required AFTER input is present
+cmd_guard.go	runGuard	core.ClassifyGuardRef(refType, refName, cfg.QueuePrefix, cfg.ReleasePrefix)	pingpong	pingpong: fetches remote refs after FirstNonEmpty env resolution before ClassifyGuardRef selects the guard handler
+cmd_guard.go	runGuard	core.FirstNonEmpty(os.Getenv("AFTER"), ev.After, os.Getenv("GITHUB_SHA"))	pingpong	pingpong: os.Getenv calls sit inline between consecutive core.FirstNonEmpty fallbacks for event env vars
+cmd_guard.go	runGuard	core.FirstNonEmpty(os.Getenv("BEFORE"), ev.Before)	pingpong	pingpong: os.Getenv calls sit inline between consecutive core.FirstNonEmpty fallbacks for event env vars
+cmd_guard.go	runGuard	core.FirstNonEmpty(os.Getenv("PUSHER"), os.Getenv("GITHUB_ACTOR"))	pingpong	pingpong: os.Getenv calls sit inline between consecutive core.FirstNonEmpty fallbacks for event env vars
+cmd_guard.go	runGuard	core.FirstNonEmpty(os.Getenv("REF_NAME"), os.Getenv("GITHUB_REF_NAME"))	pingpong	pingpong: os.Getenv calls sit inline between consecutive core.FirstNonEmpty fallbacks for event env vars
+cmd_guard.go	runGuard	core.FirstNonEmpty(os.Getenv("STRAY_ACTION"), "delete")	pingpong	pingpong: os.Getenv calls sit inline between consecutive core.FirstNonEmpty fallbacks for event env vars
+cmd_guard.go	runGuard	len(args) != 0	branch	CLI usage: guard takes no positional arguments
+cmd_guard.go	runGuard	pusher != ""	branch	GitHub API payload: includes assignees only when PUSHER/GITHUB_ACTOR is non-empty
+cmd_guard.go	runGuard	refName == ""	branch	env/event: part of verifying required REF_NAME input is present
+cmd_guard.go	runGuard	refType == ""	branch	env/event: part of verifying required REF_TYPE input is present
+cmd_guard.go	runGuard	refType == "" || refName == ""	branch	env/event: combines missing REF_TYPE and REF_NAME checks
+cmd_guard.go	runGuard	refType == "" || refName == "" || after == ""	branch	env/event: fails with ExitConfigError when REF_TYPE, REF_NAME, or AFTER is missing
+cmd_guard_tool.go	probeRemoteBranches	if ref != ""	nesting	git adapter: stores lookup result in the map only when a matching remote-only branch was found
+cmd_guard_tool.go	probeRemoteBranches	len(keys) == 0	branch	I/O guard: skips spawning git commands when core.ResolveGuardLookups requested no remote-branch probes
+cmd_guard_tool.go	probeRemoteBranches	ref != ""	branch	git adapter: stores lookup result in the map only when a matching remote-only branch was found
+cmd_guard_tool.go	runGuardTool	core.DecideGuard(in)	pingpong	pingpong: ResolveGuardLookups tells the shell which .git dirs and remote branches to probe before DecideGuard renders the verdict
+cmd_guard_tool.go	runGuardTool	len(payload.ToolInput) > 0	branch	JSON adapter: unmarshals tool_input only when the hook JSON payload includes a non-empty field
+cmd_guard_tool.go	runGuardTool	payload.ToolName == "Bash"	branch	I/O/parse dispatch: parses fields.Command as a bash AST only for Bash tool invocations
+cmd_guard_tool.go	writeGuardDecision	d.Checkpoint != ""	branch	report: appends checkpoint metadata to the formatted message only when set on the decision
+cmd_guard_tool.go	writeGuardDecision	switch d.Kind	switch	CLI output: translates core.GuardDecision.Kind into allow/block/ask exit code and JSON hook response
+cmd_init.go	installManagedTemplates	if mt.mustExec	nesting	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644
+cmd_init.go	installManagedTemplates	if strings.HasPrefix(mt.dst, ".github/workflows/")	nesting	template adapter: rewrites runs-on only on workflow templates under .github/workflows/
+cmd_init.go	installManagedTemplates	mt.mustExec	branch	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644
+cmd_init.go	installManagedTemplates	strings.HasPrefix(mt.dst, ".github/workflows/")	branch	template adapter: rewrites runs-on only on workflow templates under .github/workflows/
+cmd_init.go	loadOptionalLock	lockPath == ""	branch	CLI input: skips reading a lockfile when -lock is not supplied
+cmd_init.go	printInitSummary	!hasLock	branch	report: prints a reminder to supply .tbd/tbd.lock when init ran without one
+cmd_init.go	printInitSummary	label == ""	branch	report: falls back to repository directory basename when slug is unavailable
+cmd_init.go	resolveInitMode	mode != ""	branch	CLI input: honors explicit -mode flag without querying GitHub ruleset API
+cmd_init.go	resolveInitMode	slug != ""	branch	I/O guard: probes GitHub ruleset API for auto-mode detection only when a repository slug is known
+cmd_init.go	runInit	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for init
+cmd_init.go	runInit	fs.NArg() != 0	branch	CLI usage: init accepts only flags and no positional arguments
+cmd_init.go	runInit	mode != ""	branch	CLI input: skips mode validation when -mode is omitted (auto-detected later)
+cmd_init.go	runInit	mode != "" && mode != "queue"	branch	CLI input: checks non-empty -mode is not "queue"
+cmd_init.go	runInit	mode != "" && mode != "queue" && mode != "direct"	branch	CLI input: rejects unsupported -mode values before writing files
+cmd_init.go	runInit	mode != "direct"	branch	CLI input: checks -mode against allowed value "direct"
+cmd_init.go	runInit	mode != "queue"	branch	CLI input: checks -mode against allowed value "queue"
+cmd_init.go	runInit	runsOn == ""	branch	CLI input: defaults -runs-on to core.DefaultRunsOn when omitted or blank
+cmd_init.go	writeInitConfigAndLock	hasLock	branch	filesystem adapter: writes .tbd/tbd.lock only when a lockfile was loaded via -lock
+cmd_land.go	runLand	*noWait	branch	orchestration: returns immediately after pushing the queue ref when --no-wait is set
+cmd_land.go	runLand	attempt <= 3	branch	retry policy: bounds stale-trunk rebase-and-repush attempts to 3
+cmd_land.go	runLand	cfg.Mode != "queue"	branch	orchestration: rejects tbd land in direct mode and instructs the user to push directly
+cmd_land.go	runLand	core.ClassifyLandFailure(logText, queueExists, onTrunk)	pingpong	pingpong: ParsePollSeconds runs before git/gh push-and-poll loop; ClassifyLandFailure classifies failure using fetched logs and refs
+cmd_land.go	runLand	err != nil && !*noWait	branch	I/O guard: requires a GitHub slug only when waiting for CI (--no-wait skips GitHub API calls)
+cmd_land.go	runLand	err != nil || !clean	branch	git adapter: refuses to fetch/rebase when the working tree is dirty or status check fails
+cmd_land.go	runLand	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for land
+cmd_land.go	runLand	fs.NArg() != 0	branch	CLI usage: land accepts only --no-wait and no positional arguments
+cmd_land.go	runLand	gitIsAncestor(root, sha, "origin/"+cfg.Trunk)	branch	git adapter: confirms pushed SHA landed on origin/<trunk> before rebasing local branch and returning ExitOK
+cmd_land.go	runLand	if *noWait	nesting	orchestration: returns immediately after pushing the queue ref when --no-wait is set
+cmd_land.go	runLand	if gitIsAncestor(root, sha, "origin/"+cfg.Trunk)	nesting	git adapter: confirms pushed SHA landed on origin/<trunk> before rebasing local branch and returning ExitOK
+cmd_land.go	runLand	if len(res.stderr) > 0	nesting	report: forwards git push stderr to stderr only when non-empty on push failure
+cmd_land.go	runLand	if len(shas) == 0	nesting	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
+cmd_land.go	runLand	if runID == 0	nesting	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
+cmd_land.go	runLand	if runInfo.Conclusion == "success"	nesting	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
+cmd_land.go	runLand	len(res.stderr) > 0	branch	report: forwards git push stderr to stderr only when non-empty on push failure
+cmd_land.go	runLand	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
+cmd_land.go	runLand	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
+cmd_land.go	runLand	runInfo.Conclusion == "success"	branch	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
+cmd_land.go	waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
+cmd_land.go	waitForQueueRun	if err == nil && len(runs) > 0	nesting	polling: stops waiting when listWorkflowRuns succeeds with at least one run
+cmd_land.go	waitForQueueRun	if pollSec > 0	nesting	polling: sleeps pollSec seconds between run-discovery polls (0 disables sleep in tests)
+cmd_land.go	waitForQueueRun	len(runs) > 0	branch	polling: returns the first matching workflow run ID once GitHub lists one
+cmd_land.go	waitForQueueRun	pollSec > 0	branch	polling: sleeps pollSec seconds between run-discovery polls (0 disables sleep in tests)
+cmd_land.go	waitForRunCompletion	err == nil && r.Status == "completed"	branch	polling: stops waiting when getWorkflowRun succeeds and status is completed
+cmd_land.go	waitForRunCompletion	if err == nil && r.Status == "completed"	nesting	polling: stops waiting when getWorkflowRun succeeds and status is completed
+cmd_land.go	waitForRunCompletion	if pollSec > 0	nesting	polling: sleeps pollSec seconds between status polls; returns immediately when pollSec is 0 (tests)
+cmd_land.go	waitForRunCompletion	pollSec > 0	branch	polling: sleeps pollSec seconds between status polls; returns immediately when pollSec is 0 (tests)
+cmd_land.go	waitForRunCompletion	r.Status == "completed"	branch	polling: returns the workflow run once GitHub reports status completed
+cmd_on_green.go	runOnGreen	core.ExtractLastRedSHA(texts)	pingpong	pingpong: fetches comments per open trunk-red issue and extracts the last red SHA to gate git ancestry verification
+cmd_on_green.go	runOnGreen	cur != ""	branch	git adapter: checks ancestry against existing refs/tbd/last-green only when it resolves to a non-empty SHA
+cmd_on_green.go	runOnGreen	err == nil && cur != ""	branch	git adapter: guards ancestry check on successful rev-parse of refs/tbd/last-green
+cmd_on_green.go	runOnGreen	err == nil && cur != "" && gitIsAncestor(root, greenSHA, cur)	branch	git adapter: avoids moving refs/tbd/last-green backward when greenSHA is already an ancestor of it
+cmd_on_green.go	runOnGreen	err == nil && gitIsAncestor(root, red, greenSHA)	branch	git adapter: closes a trunk-red issue only when its marked red commit exists and is an ancestor of greenSHA
+cmd_on_green.go	runOnGreen	greenSHA == ""	branch	env/event: falls back to GITHUB_SHA when GREEN_SHA env var is empty (line 27)
+cmd_on_green.go	runOnGreen	greenSHA == ""	branch	env/event: exits with ExitConfigError when both GREEN_SHA and GITHUB_SHA are empty (line 30)
+cmd_on_green.go	runOnGreen	if err == nil && gitIsAncestor(root, red, greenSHA)	nesting	git adapter: closes a trunk-red issue only when its marked red commit exists and is an ancestor of greenSHA
+cmd_on_green.go	runOnGreen	if red == ""	nesting	git adapter: skips closing a trunk-red issue that contains no tbd-red-sha marker
+cmd_on_green.go	runOnGreen	len(args) != 0	branch	CLI usage: on-green takes no positional arguments
+cmd_on_green.go	runOnGreen	range comments	nesting	DTO mapping: appends each trunk-red issue comment body before calling core.ExtractLastRedSHA
+cmd_on_green.go	runOnGreen	red == ""	branch	git adapter: skips closing a trunk-red issue that contains no tbd-red-sha marker
+cmd_on_red.go	ensureRedIssue	len(openNums) > 0	branch	orchestration: comments on the existing open trunk-red issue instead of creating a duplicate
+cmd_on_red.go	ensureRedIssue	login != ""	branch	GitHub API payload: assigns the commit author only when their GitHub login is known
+cmd_on_red.go	publishAutoRevert	!pushed	branch	retry policy: comments failure and returns ExitViolation after 5 direct-mode push/rebase retries fail
+cmd_on_red.go	publishAutoRevert	cfg.Mode == "queue"	branch	orchestration: pushes auto-revert to a queue branch and dispatches tbd-queue.yaml in queue mode, or pushes trunk in direct mode
+cmd_on_red.go	resolveRevertBase	!redInGreen && before != ""	branch	I/O guard: skips beforeInGreen probe when redSHA is already in green or before is empty
+cmd_on_red.go	resolveRevertBase	!redInGreen && before != "" && before != core.ZeroSHA	branch	I/O guard: skips beforeInGreen probe when before is SHA-1 zero SHA
+cmd_on_red.go	resolveRevertBase	!redInGreen && before != "" && before != core.ZeroSHA && before != core.ZeroSHA256	branch	I/O guard: checks before ancestry only when red is not in green and before is a real SHA
+cmd_on_red.go	resolveRevertBase	before != ""	branch	I/O guard: avoids calling gitIsAncestor on an empty BEFORE SHA
+cmd_on_red.go	resolveRevertBase	before != core.ZeroSHA	branch	I/O guard: avoids calling gitIsAncestor on a 40-char zero SHA before delegating to core.DecideRevertBase
+cmd_on_red.go	resolveRevertBase	before != core.ZeroSHA256	branch	I/O guard: avoids calling gitIsAncestor on a 64-char zero SHA before delegating to core.DecideRevertBase
+cmd_on_red.go	resolveRevertBase	err == nil && green != ""	branch	git adapter: detects whether refs/tbd/last-green exists before running ancestry checks
+cmd_on_red.go	resolveRevertBase	green != ""	branch	git adapter: marks hasGreen true only when rev-parse returned a non-empty SHA
+cmd_on_red.go	resolveRevertBase	hasGreen	branch	I/O guard: runs gitIsAncestor against last-green only when last-green exists
+cmd_on_red.go	resolveRevertBase	if !redInGreen && before != "" && before != core.ZeroSHA && before != core.ZeroSHA256	nesting	I/O guard: checks before ancestry only when red is not in green and before is a real SHA
+cmd_on_red.go	runOnRed	!ok	branch	orchestration: returns ExitOK when resolveRevertBase already commented why auto-revert cannot proceed
+cmd_on_red.go	runOnRed	core.FirstNonEmpty(os.Getenv("BEFORE"), ev.Before)	pingpong	pingpong: os.Getenv("GITHUB_REF_NAME"/"BEFORE") runs between the two core.FirstNonEmpty env fallbacks
+cmd_on_red.go	runOnRed	core.ParseNonEmptyLines(string(candRes.stdout))	pingpong	pingpong: runs git rev-list using the resolved base after ShouldAutoRevert before parsing candidate SHAs
+cmd_on_red.go	runOnRed	core.ShouldAutoRevert(refName, cfg.Trunk, autoRevert, authorEmail, redSubject)	pingpong	pingpong: opens/comments on the trunk-red issue and reads commit metadata before ShouldAutoRevert decides whether to revert
+cmd_on_red.go	runOnRed	len(args) != 0	branch	CLI usage: on-red takes no positional arguments
+cmd_on_red.go	runOnRed	len(pending) == 0	branch	report: comments already-reverted and exits cleanly when core.PendingReverts returns empty
+cmd_on_red.go	runOnRed	login != ""	branch	report: prefers @<login> over raw git author name when GitHub returns the commit author login
+cmd_on_red.go	runOnRed	os.Getenv("AUTO_REVERT") != "false"	branch	env/event: defaults auto-revert enabled unless AUTO_REVERT is explicitly "false"
+cmd_on_red.go	runOnRed	redSHA == ""	branch	env/event: part of verifying RED_SHA/GITHUB_SHA is present
+cmd_on_red.go	runOnRed	redSHA == "" || refName == ""	branch	env/event: exits with ExitConfigError when RED_SHA/GITHUB_SHA or GITHUB_REF_NAME is missing
+cmd_on_red.go	runOnRed	refName == ""	branch	env/event: part of verifying GITHUB_REF_NAME is present
+cmd_on_red.go	runOnRed	rev == ""	branch	orchestration: returns createAutoRevertCommit exit code when no revert commit was created
+cmd_pre_push.go	runPrePush	!gitIsAncestor(root, upstream, ref.LocalSHA)	branch	git adapter: rejects push when local SHA has not yet rebased onto remote trunk
+cmd_pre_push.go	runPrePush	adminEnv == "1"	branch	env/event: translates TBD_ADMIN_LAND=1 into bool for core.ClassifyPrePushRefs
+cmd_pre_push.go	runPrePush	args[0] == ""	branch	CLI usage: rejects an empty <remote> argument
+cmd_pre_push.go	runPrePush	checkedAny	branch	orchestration: runs StageLocal build once at the end only when at least one ref had new commits checked
+cmd_pre_push.go	runPrePush	code != core.ExitOK	branch	orchestration: aborts pre-push and propagates non-OK exit code from runCheckCommitsWithConfig (line 84)
+cmd_pre_push.go	runPrePush	code != core.ExitOK	branch	orchestration: aborts pre-push and propagates non-OK exit code from runRedGateWithConfig (line 87)
+cmd_pre_push.go	runPrePush	core.ParsePrePushStdin(string(raw))	pingpong	pingpong: IsAgentPrivileged fails fast before reading stdin; ParsePrePushStdin parses the ref lines once read
+cmd_pre_push.go	runPrePush	err != nil || !clean	branch	git adapter: refuses to push when the working tree has uncommitted changes
+cmd_pre_push.go	runPrePush	err != nil || ref.LocalSHA != headSHA	branch	git adapter: ensures HEAD resolves and matches the pushed local SHA
+cmd_pre_push.go	runPrePush	if !gitIsAncestor(root, upstream, ref.LocalSHA)	nesting	git adapter: rejects push when local SHA has not yet rebased onto remote trunk
+cmd_pre_push.go	runPrePush	if code != core.ExitOK	nesting	orchestration: early-returns on runCheckCommitsWithConfig failure inside ref loop (line 84)
+cmd_pre_push.go	runPrePush	if code != core.ExitOK	nesting	orchestration: early-returns on runRedGateWithConfig failure inside ref loop (line 87)
+cmd_pre_push.go	runPrePush	if err != nil || !clean	nesting	git adapter: refuses to push when the working tree has uncommitted changes
+cmd_pre_push.go	runPrePush	if err != nil || ref.LocalSHA != headSHA	nesting	git adapter: ensures HEAD resolves and matches the pushed local SHA
+cmd_pre_push.go	runPrePush	if upstream == ""	nesting	I/O guard: fetches origin/<trunk> lazily once across multiple refs in a single pre-push invocation
+cmd_pre_push.go	runPrePush	if upstream == ref.LocalSHA	nesting	I/O guard: skips commit/red-gate checks when the push adds zero commits beyond remote trunk
+cmd_pre_push.go	runPrePush	len(args) < 1	branch	CLI usage: pre-push hook requires the <remote> argument
+cmd_pre_push.go	runPrePush	len(args) < 1 || args[0] == ""	branch	CLI usage: validates pre-push receives a non-empty <remote> argument
+cmd_pre_push.go	runPrePush	ref.LocalSHA != headSHA	branch	git adapter: rejects pushing a commit other than the currently checked-out HEAD
+cmd_pre_push.go	runPrePush	releaseEnv == "1"	branch	env/event: translates TBD_RELEASE_MANAGER=1 into bool for core.ClassifyPrePushRefs
+cmd_pre_push.go	runPrePush	upstream == ""	branch	I/O guard: fetches origin/<trunk> lazily once across multiple refs in a single pre-push invocation
+cmd_pre_push.go	runPrePush	upstream == ref.LocalSHA	branch	I/O guard: skips commit/red-gate checks when the push adds zero commits beyond remote trunk
+cmd_pre_push.go	warnUnintegratedAge	err != nil || len(shas) == 0	branch	I/O guard: skips unintegrated-age warning on rev-list error or empty commit range
+cmd_pre_push.go	warnUnintegratedAge	len(shas) == 0	branch	I/O guard: skips oldest-commit timestamp lookup when rev-list is empty
+cmd_queue_land.go	runQueueLand	!gitIsAncestor(root, "origin/"+cfg.Trunk, landSHA)	branch	git adapter: marks queue stale before pushing when trunk has already advanced past landSHA (line 49)
+cmd_queue_land.go	runQueueLand	!gitIsAncestor(root, "origin/"+cfg.Trunk, landSHA)	branch	git adapter: re-fetches after push failure and marks queue stale if trunk advanced concurrently (line 59)
+cmd_queue_land.go	runQueueLand	landSHA == ""	branch	env/event: falls back to GITHUB_SHA when LAND_SHA env var is empty (line 28)
+cmd_queue_land.go	runQueueLand	landSHA == ""	branch	env/event: exits with ExitConfigError when both LAND_SHA and GITHUB_SHA are empty (line 32)
+cmd_queue_land.go	runQueueLand	landSHA == "" || refName == ""	branch	env/event: rejects queue-land when LAND_SHA/GITHUB_SHA or GITHUB_REF_NAME is missing
+cmd_queue_land.go	runQueueLand	len(args) != 0	branch	CLI usage: queue-land takes no positional arguments
+cmd_queue_land.go	runQueueLand	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is present so stale/landed queue ref can be deleted
+cmd_queue_land.go	runQueueLand	strings.Contains(out, "Required status check")	branch	git/GitHub adapter: inspects push rejection text to distinguish a failed required status check from other ruleset blocks
+cmd_queue_reject.go	currentRunURL	server == ""	branch	env/event: defaults GITHUB_SERVER_URL to https://github.com when empty
+cmd_queue_reject.go	currentRunURL	u != ""	branch	env/event: returns explicit RUN_URL override when set
+cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks action argument against "drop"
+cmd_queue_reject.go	runQueueReject	args[0] != "drop" && args[0] != "no-result"	branch	CLI usage: rejects actions other than drop or no-result
+cmd_queue_reject.go	runQueueReject	args[0] != "no-result"	branch	CLI usage: checks action argument against "no-result"
+cmd_queue_reject.go	runQueueReject	args[0] == "drop"	branch	orchestration: deletes the remote queue branch for drop, or leaves it intact for no-result
+cmd_queue_reject.go	runQueueReject	len(args) != 1	branch	CLI usage: queue-reject requires exactly one action argument (drop or no-result)
+cmd_queue_reject.go	runQueueReject	len(args) != 1 || (args[0] != "drop" && args[0] != "no-result")	branch	CLI usage: validates queue-reject receives exactly drop or no-result
+cmd_queue_reject.go	runQueueReject	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is set
+cmd_queue_reject.go	runQueueReject	refName == "" || sha == ""	branch	env/event: exits with ExitConfigError when queue ref or SHA is missing
+cmd_queue_reject.go	runQueueReject	sha == ""	branch	env/event: verifies GITHUB_SHA/SHA is set
+cmd_queue_verify.go	runQueueVerify	!gitIsAncestor(root, trunk, sha)	branch	git adapter: fails fast as stale when origin/<trunk> is not an ancestor of the queue HEAD
+cmd_queue_verify.go	runQueueVerify	err != nil || len(shas) == 0	branch	git adapter: returns error when rev-list fails or contains no commits to verify
+cmd_queue_verify.go	runQueueVerify	len(args) != 0	branch	CLI usage: queue-verify takes no positional arguments
+cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an empty commit range between origin/<trunk> and HEAD
+cmd_queue_verify.go	runQueueVerify	res.ExitCode != core.ExitOK	branch	orchestration: propagates non-OK exit code from evalCheckCommitsWithConfig
+cmd_queue_verify.go	runQueueVerify	res.ExitCode == core.ExitAwaiting	branch	orchestration: writes GITHUB_OUTPUT needs-approval fields only when check-commits returns ExitAwaiting
+cmd_red_gate.go	runRedGate	len(revArgs) == 0	branch	CLI input: defaults revision range to origin/<trunk>..HEAD when no range is provided
+cmd_red_gate.go	runRedGateWithConfig	len(openIssues) == 0	branch	I/O guard: skips git rev-list and metadata reads when there are zero open trunk-red issues
+cmd_release.go	gitPushReleaseManager	had	branch	env adapter: restores prior TBD_RELEASE_MANAGER value instead of unsetting it after git push
+cmd_release.go	releaseCut	!gitIsAncestor(root, sha, trunk)	branch	git adapter: refuses to cut a release branch from a commit not on origin/<trunk>
+cmd_release.go	releaseCut	gh.greenRunsCount(slug, sha) == 0	branch	GitHub API guard: refuses to cut a release branch from a commit with zero green runs
+cmd_release.go	releaseCut	len(args) < 1	branch	CLI usage: release cut requires at least <name>
+cmd_release.go	releaseCut	len(args) < 1 || len(args) > 2	branch	CLI usage: validates 1 or 2 arguments for release cut
+cmd_release.go	releaseCut	len(args) == 2	branch	CLI input: uses optional second argument as base ref instead of default
+cmd_release.go	releaseCut	len(args) > 2	branch	CLI usage: release cut accepts at most <name> [ref]
+cmd_release.go	releaseCut	slug == ""	branch	GitHub API guard: refuses to cut a release branch when slug is unknown so green builds cannot be verified
+cmd_release.go	releaseCut	slug == "" || gh.greenRunsCount(slug, sha) == 0	branch	orchestration: gates branch cut on a known slug and at least one green workflow run
+cmd_release.go	releasePick	!gitIsAncestor(root, c, core.LastGreenRef)	branch	git adapter: rejects cherry-picking a commit not yet verified in refs/tbd/last-green
+cmd_release.go	releasePick	!gitIsAncestor(root, c, trunk)	branch	git adapter: rejects cherry-picking a commit not yet on origin/<trunk>
+cmd_release.go	releasePick	!strings.HasPrefix(branch, cfg.ReleasePrefix)	branch	CLI input: rejects target branch outside cfg.ReleasePrefix before touching git state
+cmd_release.go	releasePick	err != nil || !clean	branch	git adapter: refuses to detach HEAD and cherry-pick on a dirty working tree
+cmd_release.go	releasePick	if !gitIsAncestor(root, c, core.LastGreenRef)	nesting	git adapter: rejects cherry-picking a commit not yet verified in refs/tbd/last-green
+cmd_release.go	releasePick	if !gitIsAncestor(root, c, trunk)	nesting	git adapter: rejects cherry-picking a commit not yet on origin/<trunk>
+cmd_release.go	releasePick	len(args) < 2	branch	CLI usage: release pick requires <branch> and at least one <commit>
+cmd_release.go	releaseRetire	err != nil || strings.TrimSpace(string(res.stdout)) == ""	branch	git adapter: gates release branch deletion on a verified v* tag at head
+cmd_release.go	releaseRetire	len(args) != 1	branch	CLI usage: release retire requires exactly one <branch> argument
+cmd_release.go	releaseRetire	strings.TrimSpace(string(res.stdout)) == ""	branch	git adapter: refuses to delete a release branch whose head has no v* tag pointing at it
+cmd_release.go	releaseTag	!gitIsAncestor(root, sha, trunk) && !onRelease	branch	git adapter: refuses to tag a commit reachable from neither trunk nor a release branch
+cmd_release.go	releaseTag	err == nil && strings.TrimSpace(string(res.stdout)) != ""	branch	git adapter: sets onRelease=true when the commit is contained in any origin/<release>* branch
+cmd_release.go	releaseTag	gh.greenRunsCount(slug, sha) == 0	branch	GitHub API guard: refuses to tag a commit with zero green workflow runs
+cmd_release.go	releaseTag	len(args) < 1	branch	CLI usage: release tag requires at least <version>
+cmd_release.go	releaseTag	len(args) < 1 || len(args) > 2	branch	CLI usage: validates 1 or 2 arguments for release tag
+cmd_release.go	releaseTag	len(args) == 2	branch	CLI input: uses optional second argument as target ref instead of default
+cmd_release.go	releaseTag	len(args) > 2	branch	CLI usage: release tag accepts at most <version> [ref]
+cmd_release.go	releaseTag	slug == ""	branch	GitHub API guard: refuses to tag when repository slug is unknown so green builds cannot be verified
+cmd_release.go	releaseTag	slug == "" || gh.greenRunsCount(slug, sha) == 0	branch	orchestration: gates tag creation on a known slug and at least one green workflow run
+cmd_release.go	releaseTag	strings.TrimSpace(string(res.stdout)) != ""	branch	git adapter: treats non-empty git branch -r --contains output as the commit residing on a release branch
+cmd_release.go	runRelease	len(args) == 0	branch	CLI usage: release requires a subcommand (tag, cut, pick, retire)
+cmd_release.go	runRelease	switch args[0]	switch	CLI dispatch: routes to releaseTag, releaseCut, releasePick, or releaseRetire
+cmd_report_flaky.go	runReportFlaky	len(args) != 0	branch	CLI usage: report-flaky takes no positional arguments
+cmd_report_flaky.go	runReportFlaky	len(openNums) > 0	branch	orchestration: appends a comment to the existing open flaky-test issue instead of creating a duplicate
+cmd_report_flaky.go	runReportFlaky	sha == ""	branch	env/event: falls back to GITHUB_SHA when SHA env var is empty (line 27)
+cmd_report_flaky.go	runReportFlaky	sha == ""	branch	env/event: exits with ExitConfigError when both SHA and GITHUB_SHA are empty (line 32)
+cmd_report_flaky.go	runReportFlaky	sha == "" || stage == ""	branch	env/event: exits with ExitConfigError when SHA/GITHUB_SHA or STAGE is missing
+cmd_report_flaky.go	runReportFlaky	stage == ""	branch	env/event: verifies required STAGE env var is present
+cmd_setup.go	runSetup	len(args) != 0	branch	CLI usage: setup takes no positional arguments
+cmd_setup.go	runSetupWithConfig	cfg.Mode == "queue"	branch	git adapter: installs the git land alias only when cfg.Mode is queue (line 58)
+cmd_setup.go	runSetupWithConfig	cfg.Mode == "queue"	branch	report: prints the git land usage hint only when cfg.Mode is queue (line 84)
+cmd_setup.go	runSetupWithConfig	current != "(detached)"	branch	report: excludes detached HEAD (used by parallel worktrees) from the wrong-branch warning
+cmd_setup.go	runSetupWithConfig	current != cfg.Trunk	branch	report: checks whether HEAD is on a branch other than cfg.Trunk
+cmd_setup.go	runSetupWithConfig	current != cfg.Trunk && current != "(detached)"	branch	report: prints switch-to-trunk hint when checked out on a non-trunk local branch
+cmd_setup.go	runSetupWithConfig	e.IsDir()	branch	filesystem adapter: skips subdirectories while chmod-ing scripts under .githooks and .tbd/bin
+cmd_setup.go	runSetupWithConfig	if e.IsDir()	nesting	filesystem adapter: skips subdirectories while chmod-ing scripts under .githooks and .tbd/bin
+cmd_setup.go	runSetupWithConfig	len(others) > 0	branch	report: prints the extra-local-branches warning only when at least one exists
+cmd_setup.go	runSetupWithConfig	range entries	nesting	filesystem adapter: iterates directory entries of .githooks and .tbd/bin to mark them executable
+cmd_setup.go	runSetupWithConfig	s != ""	branch	git adapter: keeps "(detached)" sentinel when git symbolic-ref returns empty output
+cmd_trunk_policy.go	runTrunkPolicy	!exists	branch	git adapter: skips policy check on the push that first introduces .tbd/config.yaml
+cmd_trunk_policy.go	runTrunkPolicy	after == ""	branch	env/event: falls back to GITHUB_SHA when push event after SHA is empty (line 34)
+cmd_trunk_policy.go	runTrunkPolicy	after == ""	branch	env/event: exits with ExitConfigError when both event.after and GITHUB_SHA are empty (line 37)
+cmd_trunk_policy.go	runTrunkPolicy	before == ""	branch	env/event: treats empty push before SHA as initial push checking only after -n 1
+cmd_trunk_policy.go	runTrunkPolicy	before == "" || core.IsZeroSHA(before)	branch	env/event: handles initial/branch-creation push without a parent range
+cmd_trunk_policy.go	runTrunkPolicy	ev.Forced	branch	env/event: logs/flags force-push from the GitHub push event payload
+cmd_trunk_policy.go	runTrunkPolicy	if !exists	nesting	git adapter: skips policy check on the push that first introduces .tbd/config.yaml
+cmd_trunk_policy.go	runTrunkPolicy	len(args) != 0	branch	CLI usage: trunk-policy takes no positional arguments
+cmd_trunk_policy.go	runTrunkPolicy	rc != core.ExitOK	branch	orchestration: posts commit comment on trunk when policy check returned a non-OK exit code
+config.go	loadConfigAtRev	!exists	branch	git adapter: returns (nil, false) when .tbd/config.yaml did not exist at the requested revision
+exec.go	limitedBuffer.Write	if len(p) > rem	nesting	I/O guard: truncates the slice written into the buffer to the remaining capacity
+exec.go	limitedBuffer.Write	len(p) > rem	branch	I/O guard: truncates the slice written into the buffer to the remaining capacity
+exec.go	limitedBuffer.Write	rem > 0	branch	I/O guard: drops bytes once the captured output buffer reaches its max byte cap while still reporting full write
+exec.go	runExec	dir != ""	branch	process adapter: sets cmd.Dir only when caller specified a working directory
+exec.go	writeGitHubStepSummary	path == ""	branch	env/event: skips writing step summary when GITHUB_STEP_SUMMARY is unset
+exec.go	writeGitHubStepSummary	path == "" || text == ""	branch	I/O guard: no-op when GITHUB_STEP_SUMMARY is unset or summary text is empty
+exec.go	writeGitHubStepSummary	text == ""	branch	I/O guard: skips opening GITHUB_STEP_SUMMARY when summary text is empty
+gh.go	ghClient.api	body != nil	branch	gh adapter: marshals JSON request body and passes --input - only when a body is provided
+gh.go	ghClient.api	paginate	branch	gh adapter: passes --paginate to gh api only when caller requested all pages
+gh.go	ghClient.createIssue	len(assignees) > 0	branch	gh adapter: omits assignees from the POST /issues JSON payload when empty
+gh.go	ghClient.failedRunLogs	core.IsFailedJobConclusion(j.Conclusion)	pingpong	pingpong: fetches job list then filters with IsFailedJobConclusion so job logs are downloaded only for failed/cancelled jobs
+gh.go	ghClient.failedRunLogs	core.JoinStrippedJobLogs(rawLogs)	pingpong	pingpong: joins and strips prefixes from all downloaded failed-job logs once the fetch loop completes
+gh.go	ghClient.greenRunsCount	range runs	nesting	DTO mapping: collects run conclusions across tbd-queue.yaml and tbd-trunk.yaml for core.CountSuccessRuns
+gh.go	ghClient.isApproved	core.CanApprovePermission(perm)	pingpong	pingpong: fetches collaboratorPermission for a candidate login and checks CanApprovePermission to stop on the first valid approver
+gh.go	ghClient.isApproved	core.IsApprovalCandidate(cm, fullSHA, since, agentLogins)	pingpong	pingpong: fetches comments for each issue and filters with IsApprovalCandidate so collaboratorPermission is queried only for candidates
+gh.go	ghClient.isApproved	range comments	nesting	orchestration: scans each issue comment to find the first eligible human approval
+gh.go	ghClient.listAttemptJobs	range j.Steps	nesting	DTO mapping: copies each job step into core.JobStep
+gh.go	ghClient.listAttemptJobs	range p.Jobs	nesting	DTO mapping: flattens paginated ghJob entries into core.WorkflowJob
+gh.go	ghClient.listIssues	label != ""	branch	gh adapter: omits the labels query parameter when caller requested all labels
+gh.go	ghClient.listWorkflowRuns	len(params) > 0	branch	gh adapter: appends encoded query string only when caller passed query parameters
+gh.go	resolveRepoSlug	env != ""	branch	env/event: prefers GITHUB_REPOSITORY over parsing the local origin remote URL
+gh.go	resolveRepoSlug	slug != ""	branch	git adapter: returns the parsed origin remote slug when non-empty
+gh.go	writeGitHubOutput	len(pairs) == 0	branch	I/O guard: skips opening GITHUB_OUTPUT when there are no key/value pairs to emit
+gh.go	writeGitHubOutput	path == ""	branch	env/event: skips writing outputs when GITHUB_OUTPUT is unset
+gh.go	writeGitHubOutput	path == "" || len(pairs) == 0	branch	I/O guard: no-op when GITHUB_OUTPUT is unset or pairs is empty
+git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
+git.go	gitGenuineRevert	len(targets) == 0	branch	I/O guard: returns false without creating a temporary worktree when no target SHAs are passed
+git.go	gitGenuineRevert	strings.TrimSpace(string(res.stdout)) == wantTree	branch	git adapter: verifies the replayed revert worktree produces the exact same tree hash as the commit
+git.go	gitIsClean	res.exitCode == 1	branch	git adapter: interprets git diff --quiet exit code 1 as unstaged working-tree changes (line 189)
+git.go	gitIsClean	res.exitCode == 1	branch	git adapter: interprets git diff --cached --quiet exit code 1 as staged index changes (line 197)
+git.go	gitRevListReverse	len(revArgs) == 0	branch	I/O guard: returns nil without invoking git rev-list when no revision arguments are given
+git.go	gitRun	dir != ""	branch	git adapter: prepends -C <dir> only when caller specifies a repository directory
+git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exit code 1 (missing path) as exists=false
+git.go	gitShowFile	res.exitCode == 128	branch	git adapter: interprets git show exit code 128 (missing object/path) as exists=false
+github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
+github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
+main.go	run	len(args) == 0	branch	CLI usage: prints usage and returns ExitConfigError when invoked with no subcommand
+main.go	run	ok	branch	CLI dispatch: returns immediately when runCICommand handled the subcommand
+main.go	run	switch cmd	switch	CLI dispatch: routes top-level subcommands to their handler functions
+main.go	runCICommand	switch cmd	switch	CLI dispatch: routes CI-only subcommands to their handler functions
+settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template

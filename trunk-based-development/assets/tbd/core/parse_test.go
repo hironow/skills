@@ -1,0 +1,449 @@
+package core
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseBashScript(t *testing.T) {
+	t.Run("basic command and fd dup", func(t *testing.T) {
+		facts := ParseBashScript("echo hi 2>&1 >out.txt")
+		if facts.TooLarge || facts.HasUnseenCode || facts.UnclosedQuote {
+			t.Fatalf("unexpected flags: %+v", facts)
+		}
+		if len(facts.Events) != 1 || facts.Events[0].Kind != EventCommand {
+			t.Fatalf("events = %+v", facts.Events)
+		}
+		if len(facts.Events[0].Redirects) != 1 || facts.Events[0].Redirects[0].Target.Value != "out.txt" {
+			t.Fatalf("redirects = %+v", facts.Events[0].Redirects)
+		}
+	})
+
+	t.Run("nul byte fails closed", func(t *testing.T) {
+		if !ParseBashScript("echo a\x00b").HasUnseenCode {
+			t.Fatal("expected HasUnseenCode for NUL byte")
+		}
+	})
+
+	t.Run("size limit", func(t *testing.T) {
+		if !ParseBashScript(strings.Repeat("a", maxGuardLineBytes+1)).TooLarge {
+			t.Fatal("expected TooLarge for oversized line")
+		}
+		line := strings.Repeat("a", 1000) + "\n"
+		if !ParseBashScript(strings.Repeat(line, 70)).TooLarge {
+			t.Fatal("expected TooLarge for oversized total")
+		}
+	})
+
+	t.Run("unclosed quote", func(t *testing.T) {
+		facts := ParseBashScript("echo 'unterminated")
+		if !facts.HasUnseenCode || !facts.UnclosedQuote {
+			t.Fatalf("expected unclosed quote: %+v", facts)
+		}
+	})
+
+	t.Run("command substitution and code lines", func(t *testing.T) {
+		facts := ParseBashScript(`echo "$(date)" 'secret'`)
+		if len(facts.Substitutions) != 1 || facts.Substitutions[0] != "date" {
+			t.Fatalf("substitutions = %v", facts.Substitutions)
+		}
+		if len(facts.CodeLines) != 1 || strings.Contains(facts.CodeLines[0], "secret") {
+			t.Fatalf("code lines = %v", facts.CodeLines)
+		}
+	})
+
+	t.Run("heredoc unclosed and cmd subst", func(t *testing.T) {
+		if !ParseBashScript("cat <<EOF\n$(id)\nEOF\n").HasUnseenCode {
+			t.Fatal("expected HasUnseenCode for unquoted heredoc with cmd subst")
+		}
+		if ParseBashScript("cat <<'EOF'\n$(id)\nEOF\n").HasUnseenCode {
+			t.Fatal("expected quoted heredoc to stay clean")
+		}
+	})
+}
+
+func TestParseStringAndEnvHelpers(t *testing.T) {
+	if got := FirstNonEmpty("", "  ", "ok", "later"); got != "ok" {
+		t.Errorf("FirstNonEmpty = %q", got)
+	}
+	if got := FirstNonEmpty("", " "); got != "" {
+		t.Errorf("FirstNonEmpty empty = %q", got)
+	}
+	if got := ParseNonEmptyLines(" a \n\n  b\n"); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("ParseNonEmptyLines = %v", got)
+	}
+	if got := ParseNULStrings([]byte("a\x00\x00b\x00")); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("ParseNULStrings = %v", got)
+	}
+
+	env := []string{"PATH=/bin", "GIT_DIR=.git", "GIT_CONFIG_COUNT=1"}
+	if got := WithoutGitEnv(env, false); !slices.Equal(got, []string{"PATH=/bin"}) {
+		t.Errorf("WithoutGitEnv(false) = %v", got)
+	}
+	if got := WithoutGitEnv(env, true); !slices.Equal(got, []string{"PATH=/bin", "GIT_CONFIG_COUNT=1"}) {
+		t.Errorf("WithoutGitEnv(true) = %v", got)
+	}
+	if got := SetEnvVar([]string{"A=1"}, "A", "2"); !slices.Equal(got, []string{"A=2"}) {
+		t.Errorf("SetEnvVar replace = %v", got)
+	}
+	if got := SetEnvVar([]string{"A=1"}, "B", "2"); !slices.Equal(got, []string{"A=1", "B=2"}) {
+		t.Errorf("SetEnvVar append = %v", got)
+	}
+
+	ghOut := FormatGitHubOutput(map[string]string{"b": "line1\nline2", "a": "ok"})
+	wantOut := "a=ok\nb<<TBD_EOF_8f3a9c2e\nline1\nline2\nTBD_EOF_8f3a9c2e\n"
+	if ghOut != wantOut {
+		t.Errorf("FormatGitHubOutput = %q, want %q", ghOut, wantOut)
+	}
+	filtered := FilterGHEnv([]string{"PATH=/bin", "SECRET=x", "GH_TOKEN=t", "NOEQ"})
+	if !slices.Equal(filtered, []string{"PATH=/bin", "GH_TOKEN=t"}) {
+		t.Errorf("FilterGHEnv = %v", filtered)
+	}
+}
+
+func TestParseGHHelpers(t *testing.T) {
+	o, r, err := SplitRepoSlug("org/repo")
+	if err != nil || o != "org" || r != "repo" {
+		t.Errorf("SplitRepoSlug = (%q, %q, %v)", o, r, err)
+	}
+	if _, _, err := SplitRepoSlug("bad/slug/extra"); err == nil {
+		t.Error("SplitRepoSlug should reject 3 segments")
+	}
+	esc, err := EscapeRefSegments("tbd/queue/a b/")
+	if err != nil || esc != "tbd/queue/a%20b/" {
+		t.Errorf("EscapeRefSegments = (%q, %v)", esc, err)
+	}
+	if _, err := EscapeRefSegments("a/../b"); err == nil {
+		t.Error("EscapeRefSegments should reject ..")
+	}
+	if IsPullRequestMarker(nil) || IsPullRequestMarker([]byte(" null ")) || !IsPullRequestMarker([]byte(`{"url":"x"}`)) {
+		t.Error("IsPullRequestMarker mismatch")
+	}
+	if !IsFailedJobConclusion("failure") || !IsFailedJobConclusion("cancelled") || IsFailedJobConclusion("success") {
+		t.Error("IsFailedJobConclusion mismatch")
+	}
+	if got := CountSuccessRuns([]string{"success", "failure", "success"}); got != 2 {
+		t.Errorf("CountSuccessRuns = %d", got)
+	}
+	id, ok := FindRepoRulesetID([]RulesetSummary{
+		{ID: 1, Name: "r", SourceType: "Organization"},
+		{ID: 2, Name: "r", SourceType: "Repository"},
+	}, "r")
+	if !ok || id != 2 {
+		t.Errorf("FindRepoRulesetID = (%d, %v)", id, ok)
+	}
+}
+
+func TestParseGitAndLogHelpers(t *testing.T) {
+	parents, email, subj, body, err := ParseGitCommitMeta([]byte("p1 p2\x00a@b\x00subj\x00body"))
+	if err != nil || !slices.Equal(parents, []string{"p1", "p2"}) || email != "a@b" || subj != "subj" || body != "body" {
+		t.Errorf("ParseGitCommitMeta = (%v, %q, %q, %q, %v)", parents, email, subj, body, err)
+	}
+	if _, _, _, _, err := ParseGitCommitMeta([]byte("short")); err == nil {
+		t.Error("ParseGitCommitMeta should reject short input")
+	}
+	ns := ParseGitNumstatZ([]byte("3\t1\ta.go\x00-\t-\timg.png\x00"))
+	if len(ns) != 2 || ns[0].Added != 3 || ns[0].Deleted != 1 || !ns[1].Binary {
+		t.Errorf("ParseGitNumstatZ = %+v", ns)
+	}
+	all, del := ParseGitChangedFilesZ([]byte("M\x00a.go\x00D\x00b.go\x00"))
+	if !slices.Equal(all, []string{"a.go", "b.go"}) || !slices.Equal(del, []string{"b.go"}) {
+		t.Errorf("ParseGitChangedFilesZ = (%v, %v)", all, del)
+	}
+	if got := FindRemoteOnlyBranch("origin/dev\norigin/main\n", "main"); got != "origin/main" {
+		t.Errorf("FindRemoteOnlyBranch = %q", got)
+	}
+	if got := string(ApplyRunsOn([]byte("runs-on: ubuntu-latest"), "self-hosted")); got != "runs-on: self-hosted" {
+		t.Errorf("ApplyRunsOn = %q", got)
+	}
+	if got := TailNonEmptyLines("a\n\nb\nc\n", 2); !slices.Equal(got, []string{"b", "c"}) {
+		t.Errorf("TailNonEmptyLines = %v", got)
+	}
+	if got := JoinStrippedJobLogs([]string{"2026-01-01T00:00:00Z hi"}); !strings.Contains(got, "hi") {
+		t.Errorf("JoinStrippedJobLogs = %q", got)
+	}
+}
+
+func TestDetectHelpers(t *testing.T) {
+	if got := DetectTrunkFromSymbolicRef("origin/main\n", "master"); got != "main" {
+		t.Errorf("DetectTrunkFromSymbolicRef = %q", got)
+	}
+	if got := DetectTrunkFromSymbolicRef("origin/", "main"); got != "main" {
+		t.Errorf("DetectTrunkFromSymbolicRef fallback = %q", got)
+	}
+
+	wf := DetectWorkflowFindings([]WorkflowFile{
+		{
+			Rel: ".github/workflows/ci.yaml",
+			Doc: map[string]any{
+				"on":          map[string]any{"push": nil, "workflow_dispatch": nil},
+				"concurrency": "${{ github.workflow }}-${{ github.ref }}",
+			},
+		},
+		{
+			Rel: ".github/workflows/other.yaml",
+			Doc: map[string]any{
+				"true": []any{"schedule"},
+				"jobs": map[string]any{
+					"j": map[string]any{"concurrency": map[string]any{"group": "${{ github.workflow }}"}},
+				},
+			},
+		},
+	})
+	if len(wf) != 4 || wf[0].Detail != ".github/workflows/ci.yaml on=push dispatch=yes" || wf[1].ID != "concurrency-workflow-name" {
+		t.Errorf("DetectWorkflowFindings = %+v", wf)
+	}
+
+	bf := DetectBranchFindings(
+		"main",
+		"main\nfeat\n",
+		"abc\trefs/heads/main\ndef\trefs/heads/q\n",
+		true,
+		"refs/remotes/origin/stale\nrefs/remotes/upstream/dev\nrefs/remotes/upstream/HEAD\n",
+		"worktree /tmp/wt\nbranch refs/heads/wt-b\n",
+	)
+	if len(bf) != 4 {
+		t.Errorf("DetectBranchFindings = %+v", bf)
+	}
+
+	otherApp := int64(999)
+	ghApp := int64(GitHubActionsAppID)
+	cp := DetectClassicProtectionFindings(ClassicProtection{
+		Contexts: []string{VerifyCheckContext, "legacy"},
+		Checks: []ClassicProtectionCheck{
+			{Context: VerifyCheckContext, AppID: &ghApp},
+			{Context: "ext", AppID: &otherApp},
+		},
+		HasRequiredPRReviews:  true,
+		HasRestrictions:       true,
+		HasRequiredSignatures: true,
+		HasLockBranch:         true,
+	})
+	if len(cp) != 6 {
+		t.Errorf("DetectClassicProtectionFindings = %+v", cp)
+	}
+
+	br := DetectBranchRuleFindings([]BranchRule{
+		{Type: "pull_request", RulesetID: 1},
+		{Type: "required_status_checks", RulesetID: 2},
+		{Type: "required_status_checks", RulesetID: 3, RequiredStatusChecks: []BranchRuleCheck{{Context: VerifyCheckContext, IntegrationID: &ghApp}}},
+		{Type: "required_status_checks", RulesetID: 4, RequiredStatusChecks: []BranchRuleCheck{{Context: "lint"}}},
+	})
+	if len(br) != 3 {
+		t.Errorf("DetectBranchRuleFindings = %+v", br)
+	}
+}
+
+func TestDriftHelpers(t *testing.T) {
+	lines := FormatDriftLines([]DriftItem{{Kind: "MISSING", Target: " a "}})
+	if !slices.Equal(lines, []string{"TBD-DRIFT-MISSING a"}) {
+		t.Errorf("FormatDriftLines = %v", lines)
+	}
+	merged := MergeClaudeSettingsMap(nil,
+		ClaudeSettings{
+			Deny:       []string{"Bash(b)"},
+			PreToolUse: []HookMatcher{{Matcher: "Bash", Hooks: []HookCommand{{Type: "command", Command: "x"}}}},
+		},
+		ClaudeSettings{
+			Env:        map[string]string{"K": "V"},
+			Deny:       []string{"Bash(a)", "Bash(b)"},
+			PreToolUse: []HookMatcher{{Matcher: "Bash", Hooks: []HookCommand{{Type: "command", Command: "x"}}}},
+		},
+	)
+	perm := merged["permissions"].(map[string]any)
+	if !slices.Equal(perm["deny"].([]string), []string{"Bash(a)", "Bash(b)"}) {
+		t.Errorf("deny = %v", perm["deny"])
+	}
+	hooks := merged["hooks"].(map[string]any)
+	if len(hooks["PreToolUse"].([]HookMatcher)) != 1 {
+		t.Errorf("PreToolUse = %v", hooks["PreToolUse"])
+	}
+}
+
+func TestTrunkAuditBranchHelpers(t *testing.T) {
+	if got := ParseReleaseMaxAgeDays("30"); got != 30 {
+		t.Errorf("ParseReleaseMaxAgeDays = %d", got)
+	}
+	if got := ParseReleaseMaxAgeDays("-1"); got != 90 {
+		t.Errorf("ParseReleaseMaxAgeDays default = %d", got)
+	}
+	if _, ok := QueueMedianFinding(600, true); ok {
+		t.Error("QueueMedianFinding should ignore <= 600")
+	}
+	if msg, ok := QueueMedianFinding(660, true); !ok || !strings.Contains(msg, "11 分") {
+		t.Errorf("QueueMedianFinding = (%q, %v)", msg, ok)
+	}
+	if got := FilterAuditBranchNames("HEAD\nmain\nfeat\n", "main"); !slices.Equal(got, []string{"feat"}) {
+		t.Errorf("FilterAuditBranchNames = %v", got)
+	}
+
+	cfg := &Config{QueuePrefix: "tbd/q/", ReleasePrefix: "release/"}
+	if _, ok := ClassifyAuditBranch(cfg, AuditBranchInput{Name: "tbd/q/1", NowUnix: 7200, CommitTS: 0}); !ok {
+		t.Error("expected stale queue finding")
+	}
+	if _, ok := ClassifyAuditBranch(cfg, AuditBranchInput{Name: "release/v1", NowUnix: 100 * 86400, HasMergeBase: true, MergeBaseTS: 0, ReleaseMaxAge: 90}); !ok {
+		t.Error("expected stale release finding")
+	}
+	if _, ok := ClassifyAuditBranch(cfg, AuditBranchInput{Name: "stray", RelativeAge: "2 days"}); !ok {
+		t.Error("expected stray branch finding")
+	}
+	if got := AuditFlagsAndQuarantine([]byte("bad"), true, []byte("bad"), true, 20000, 90); len(got) != 2 {
+		t.Errorf("AuditFlagsAndQuarantine = %v", got)
+	}
+}
+
+func TestTrunkAuditMetricsHelpers(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	weekAgo := now.Add(-7 * 24 * time.Hour)
+	reds := []RedIssueRecord{
+		{Number: 1, CreatedAt: now.Add(-20 * time.Minute).Format(time.RFC3339), ClosedAt: now.Add(-5 * time.Minute).Format(time.RFC3339)},
+		{Number: 2, CreatedAt: now.Add(-10 * 24 * time.Hour).Format(time.RFC3339)},
+	}
+	if got := OpenRedFindings(reds[:1], now); len(got) != 1 {
+		t.Errorf("OpenRedFindings = %v", got)
+	}
+	if cnt, mins := SummarizeRedIssues(reds, weekAgo); cnt != 1 || mins != 15 {
+		t.Errorf("SummarizeRedIssues = (%d, %d)", cnt, mins)
+	}
+	durs := ParseQueueRunDurations([]RunTimestamps{
+		{Conclusion: "success", CreatedAt: now.Add(-2 * time.Minute).Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339)},
+		{Conclusion: "failure", CreatedAt: now.Add(-2 * time.Minute).Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339)},
+	})
+	if !slices.Equal(durs, []int64{120}) {
+		t.Errorf("ParseQueueRunDurations = %v", durs)
+	}
+
+	tsOld := now.Add(-25 * time.Hour).Format(time.RFC3339)
+	gotAt := InProgressLabeledAt([]IssueEventRecord{{Event: "labeled", LabelName: "in-progress", CreatedAt: tsOld}})
+	if gotAt != tsOld || !IsStaleInProgress(gotAt, now) {
+		t.Errorf("InProgressLabeledAt/IsStaleInProgress = %q", gotAt)
+	}
+	if msg := FormatStaleInProgress(7, []string{"alice"}); !strings.Contains(msg, "#7") || !strings.Contains(msg, "@alice") {
+		t.Errorf("FormatStaleInProgress = %q", msg)
+	}
+	bodies := RecentClosedAuditBodies([]ClosedIssueBody{
+		{ClosedAt: now.Add(-time.Hour).Format(time.RFC3339), Body: "keep"},
+		{ClosedAt: now.Add(-10 * 24 * time.Hour).Format(time.RFC3339), Body: "drop"},
+	}, weekAgo)
+	if !slices.Equal(bodies, []string{"keep"}) {
+		t.Errorf("RecentClosedAuditBodies = %v", bodies)
+	}
+	exc := FilterExceptionTrailerLines("abcdef1234567 abcdef1 msg\n1111111222222 1111111 msg2\n", []string{"abcdef1"})
+	if len(exc) != 1 || !strings.Contains(exc[0], "1111111") {
+		t.Errorf("FilterExceptionTrailerLines = %v", exc)
+	}
+	a, rv, ar := SummarizeAuditGitMetrics("Assisted-by: x\n", "Revert a\nRevert b: 自動 revert\n")
+	if a != 1 || rv != 2 || ar != 1 {
+		t.Errorf("SummarizeAuditGitMetrics = (%d, %d, %d)", a, rv, ar)
+	}
+}
+
+func TestTrunkAuditSyncAndRevertBase(t *testing.T) {
+	metrics := auditMetricsHeading + "\n- ok"
+	if p := PlanAuditIssueSync(false, "", "", "2026-12-18", metrics, nil); p.Action != AuditSyncNone {
+		t.Errorf("PlanAuditIssueSync none = %+v", p)
+	}
+	if p := PlanAuditIssueSync(true, "", "", "2026-12-18", metrics, nil); p.Action != AuditSyncClose || !p.AddComment {
+		t.Errorf("PlanAuditIssueSync close = %+v", p)
+	}
+	created := PlanAuditIssueSync(false, "", "", "2026-12-18", metrics, []string{"- [ ] x"})
+	if created.Action != AuditSyncCreate {
+		t.Errorf("PlanAuditIssueSync create = %+v", created)
+	}
+	updated := PlanAuditIssueSync(true, "old title", created.Body, "2026-12-18", metrics, []string{"- [ ] x"})
+	if updated.Action != AuditSyncUpdate || !updated.Patch || updated.AddComment {
+		t.Errorf("PlanAuditIssueSync title sync = %+v", updated)
+	}
+
+	if _, _, ok := DecideRevertBase("", "abcdef1234", true, true, false); ok {
+		t.Error("expected skip when redInGreen")
+	}
+	if base, _, ok := DecideRevertBase("1111111", "abcdef1234", true, false, true); !ok || base != "abcdef1234" {
+		t.Errorf("DecideRevertBase = (%q, %v)", base, ok)
+	}
+	if _, _, ok := DecideRevertBase("1111111", "abcdef1234", true, false, false); ok {
+		t.Error("expected skip when already red")
+	}
+	if _, _, ok := DecideRevertBase(ZeroSHA, "", false, false, false); ok {
+		t.Error("expected skip when no green and zero before")
+	}
+	if base, _, ok := DecideRevertBase("1111111", "", false, false, false); !ok || base != "1111111" {
+		t.Errorf("DecideRevertBase before = (%q, %v)", base, ok)
+	}
+}
+
+func TestQueueHelpers(t *testing.T) {
+	if ParsePollSeconds("0") != 0 || ParsePollSeconds("-2") != 5 || ParsePollSeconds("") != 5 {
+		t.Error("ParsePollSeconds mismatch")
+	}
+	errs, markers := ExtractAwaitingSummary("✗ err\nTBD-NEEDS-APPROVAL b\nTBD-NEEDS-APPROVAL a\nTBD-NEEDS-APPROVAL a\n")
+	if !slices.Equal(errs, []string{"✗ err"}) || !slices.Equal(markers, []string{"TBD-NEEDS-APPROVAL a", "TBD-NEEDS-APPROVAL b"}) {
+		t.Errorf("ExtractAwaitingSummary = (%v, %v)", errs, markers)
+	}
+	if ClassifyApproveRun("completed", "failure") != ApproveRunRequeue ||
+		ClassifyApproveRun("completed", "cancelled") != ApproveRunRequeue ||
+		ClassifyApproveRun("completed", "success") != ApproveRunSucceeded ||
+		ClassifyApproveRun("in_progress", "") != ApproveRunPending {
+		t.Error("ClassifyApproveRun mismatch")
+	}
+	if !IsStaleRunAttempt("queued", 1, 1) || !IsStaleRunAttempt("completed", 2, 1) || IsStaleRunAttempt("completed", 1, 1) {
+		t.Error("IsStaleRunAttempt mismatch")
+	}
+	if m, ok := MatchQueueRefByPrefix([]RefHead{{Ref: "refs/heads/q", SHA: "abcdef123"}}, "abcdef1"); !ok || m.Ref != "refs/heads/q" {
+		t.Errorf("MatchQueueRefByPrefix = (%+v, %v)", m, ok)
+	}
+	if !HasAwaitingMarker([]IssueComment{{Body: "x M y"}}, "M") || HasAwaitingMarker(nil, "M") {
+		t.Error("HasAwaitingMarker mismatch")
+	}
+	if !strings.Contains(FormatApprovalNextHint("true", "9"), "やり直す") || !strings.Contains(FormatApprovalNextHint("false", "9"), "rerun 9") {
+		t.Error("FormatApprovalNextHint mismatch")
+	}
+	plans := BuildApprovalPlans("bbbbbbb 2\naaaaaaa 1\n", "aaaaaaa reason1\n")
+	if len(plans) != 2 || plans[0].SHA != "aaaaaaa" || plans[0].Why != "TBD-APPROVAL-REASON aaaaaaa reason1" {
+		t.Errorf("BuildApprovalPlans = %+v", plans)
+	}
+	rev, def, ok := ParseCheckCommitsArgs([]string{"--defer", "a", "b"}, false)
+	if !ok || !def || !slices.Equal(rev, []string{"a..b"}) {
+		t.Errorf("ParseCheckCommitsArgs = (%v, %v, %v)", rev, def, ok)
+	}
+	if _, _, ok := ParseCheckCommitsArgs([]string{"--defer"}, false); ok {
+		t.Error("ParseCheckCommitsArgs should reject empty revArgs")
+	}
+}
+
+func TestPolicyExtractedHelpers(t *testing.T) {
+	tf := FilterTestFiles([]string{"a_test.go", "b.go"}, []*regexp.Regexp{regexp.MustCompile(`_test\.go$`)})
+	if !slices.Equal(tf, []string{"a_test.go"}) {
+		t.Errorf("FilterTestFiles = %v", tf)
+	}
+	if !NeedsApprovalCheck(CommitRecord{SHA: "a"}) || NeedsApprovalCheck(CommitRecord{IsGenuineRevert: true}) || NeedsApprovalCheck(CommitRecord{ApprovedBy: "u"}) {
+		t.Error("NeedsApprovalCheck mismatch")
+	}
+	if !IsAgentPrivileged("1", "", "1", "") || IsAgentPrivileged("", "", "1", "") || IsAgentPrivileged("1", "", "", "") {
+		t.Error("IsAgentPrivileged mismatch")
+	}
+	cfg := &Config{Trunk: "main", Mode: "queue", QueuePrefix: "tbd/q/", ReleasePrefix: "release/"}
+	decs := ClassifyPrePushRefs(cfg, []PrePushRef{
+		{LocalSHA: "abc", RemoteRef: "refs/heads/tbd/q/1"},
+		{LocalSHA: "abc", RemoteRef: "refs/heads/main"},
+	}, false, false)
+	if len(decs) != 2 || decs[0].Action != PrePushCheck || decs[1].Action != PrePushReject {
+		t.Errorf("ClassifyPrePushRefs = %+v", decs)
+	}
+	if msg, ok := UnintegratedAgeWarning(7200, 0, 2); !ok || !strings.Contains(msg, "2 時間") {
+		t.Errorf("UnintegratedAgeWarning = (%q, %v)", msg, ok)
+	}
+	if _, ok := UnintegratedAgeWarning(3599, 0, 2); ok {
+		t.Error("UnintegratedAgeWarning should be false below threshold")
+	}
+	if ClassifyGuardRef("branch", "q/1", "q/", "r/") != GuardRefQueue ||
+		ClassifyGuardRef("branch", "r/1", "q/", "r/") != GuardRefReleaseBranch ||
+		ClassifyGuardRef("branch", "feat", "q/", "r/") != GuardRefStrayBranch ||
+		ClassifyGuardRef("tag", "v1.0.0", "q/", "r/") != GuardRefReleaseTag ||
+		ClassifyGuardRef("tag", "foo", "q/", "r/") != GuardRefIgnore {
+		t.Error("ClassifyGuardRef mismatch")
+	}
+}

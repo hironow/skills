@@ -1,0 +1,123 @@
+name: release-tbd
+
+on:
+  push:
+    tags:
+      - "tbd/v*"
+
+permissions: {}
+
+concurrency:
+  group: release-tbd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build-and-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tag and extract version
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^tbd/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || [[ "$TAG" == *..* ]]; then
+            echo "invalid tag: $TAG (expected tbd/vX.Y.Z)" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "tagged commit $SHA is not reachable from origin/main" >&2
+            exit 1
+          fi
+          ver="${TAG#tbd/v}"
+          {
+            echo "tag=$TAG"
+            echo "version=$ver"
+            echo "repo=$REPO"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: trunk-based-development/assets/tbd/go.mod
+          cache: false
+
+      - name: Test and build binaries
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REPO: ${{ steps.meta.outputs.repo }}
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          dist="$root/dist"
+          rm -rf "$dist"
+          mkdir -p "$dist"
+          cd trunk-based-development/assets/tbd
+          GOWORK=off go test ./...
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            ext=""
+            if [ "$goos" = windows ]; then
+              ext=".exe"
+            fi
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOWORK=off \
+              go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+              -o "$dist/tbd-${goos}-${goarch}${ext}" .
+          done
+          built_ver="$("$dist/tbd-linux-amd64" version)"
+          echo "built: $built_ver"
+          if [[ "$built_ver" != *"$VERSION"* ]]; then
+            echo "unexpected version output: $built_ver (expected $VERSION)" >&2
+            exit 1
+          fi
+          cd "$dist"
+          LC_ALL=C sha256sum \
+            tbd-linux-amd64 \
+            tbd-linux-arm64 \
+            tbd-darwin-arm64 \
+            tbd-windows-amd64.exe > checksums.txt
+          sha_linux_amd64="$(awk '$2 == "tbd-linux-amd64" { print $1 }' checksums.txt)"
+          sha_linux_arm64="$(awk '$2 == "tbd-linux-arm64" { print $1 }' checksums.txt)"
+          sha_darwin_arm64="$(awk '$2 == "tbd-darwin-arm64" { print $1 }' checksums.txt)"
+          sha_windows_amd64="$(awk '$2 == "tbd-windows-amd64.exe" { print $1 }' checksums.txt)"
+          cat > tbd.lock <<EOF
+          # Managed by tbd. Do not edit manually.
+          version=${VERSION}
+          release_repo=${REPO}
+          tag_prefix=tbd/v
+          sha256_linux_amd64=${sha_linux_amd64}
+          sha256_linux_arm64=${sha_linux_arm64}
+          sha256_darwin_arm64=${sha_darwin_arm64}
+          sha256_windows_amd64=${sha_windows_amd64}
+          EOF
+          ls -la "$dist"
+          cat checksums.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          args=(--verify-tag --title "$TAG" --generate-notes)
+          if [[ "$TAG" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$TAG" "${args[@]}" \
+            dist/tbd-linux-amd64 \
+            dist/tbd-linux-arm64 \
+            dist/tbd-darwin-arm64 \
+            dist/tbd-windows-amd64.exe \
+            dist/checksums.txt \
+            dist/tbd.lock

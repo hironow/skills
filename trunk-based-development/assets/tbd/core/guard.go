@@ -1,0 +1,740 @@
+package core
+
+import (
+	"path"
+	"regexp"
+	"strings"
+)
+
+type GuardDecisionKind string
+
+const (
+	DecisionAllow GuardDecisionKind = "allow"
+	DecisionBlock GuardDecisionKind = "block"
+	DecisionAsk   GuardDecisionKind = "ask"
+)
+
+const guardrailChangeReason = "TBD のガードレール（hooks / .tbd / workflows / .claude）を変更しようとしている。人が確認する"
+
+type GuardDecision struct {
+	Kind       GuardDecisionKind
+	Checkpoint string
+	Reason     string
+}
+
+type Word struct {
+	Value        string
+	HasExpansion bool
+	HasCmdSubst  bool
+}
+
+type Redirect struct {
+	Target  Word
+	IsWrite bool
+}
+
+type EventKind int
+
+const (
+	EventCommand EventKind = iota
+	EventSubshellEnter
+	EventSubshellExit
+	EventBranchEnter
+	EventBranchExit
+)
+
+type ScriptEvent struct {
+	Kind      EventKind
+	Words     []Word
+	Redirects []Redirect
+}
+
+type ScriptFacts struct {
+	CodeLines     []string
+	Substitutions []string
+	Events        []ScriptEvent
+	SubstEvents   [][]ScriptEvent
+	HasUnseenCode bool
+	UnclosedQuote bool
+	TooLarge      bool
+}
+
+type RemoteBranchKey struct {
+	Dir  string
+	Name string
+}
+
+type GuardInput struct {
+	ToolName       string
+	RawInput       string
+	Command        string
+	CWD            string
+	FilePath       string
+	Script         ScriptFacts
+	DotGitDirs     map[string]bool
+	RemoteBranches map[RemoteBranchKey]string
+}
+
+type GuardLookups struct {
+	Dirs           []string
+	RemoteBranches []RemoteBranchKey
+}
+
+const (
+	patAssignment      = `^[A-Za-z_][A-Za-z0-9_]*\+?=`
+	patDataCommand     = `^(cat|tee|echo|printf|mkdir|ls|wc|head|tail|cd|pwd|true)$`
+	patBranchKeeps     = `^(-[a-zA-Z]*[dDmMlaru]|--(delete|move|list|all|remotes|show-current|set-upstream-to|unset-upstream|edit-description|contains|no-contains|merged|no-merged|points-at)(=|$))`
+	patCheckoutCreates = `^(-[a-zA-Z]*[bBt]|--(orphan|track)(=|$))`
+	patSwitchCreates   = `^(-[a-zA-Z]*[cCt]|--(force-)?create(=|$)|--(orphan|track)(=|$))`
+)
+
+func hasNUL(values ...string) bool {
+	for _, v := range values {
+		if strings.IndexByte(v, 0) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func ResolveGuardLookups(in GuardInput) GuardLookups {
+	if hasNUL(in.Command, in.FilePath, in.CWD) {
+		return GuardLookups{}
+	}
+	s := newEvalState(in, true)
+	switch {
+	case in.ToolName == "Bash":
+		s.initCWD(in.CWD)
+		s.walkEvents(in.Script.Events)
+		s.walkSubstitutions(in.Script.SubstEvents)
+	case isEditTool(in.ToolName):
+		addAncestorDirs(s.seenDirs, resolvePath("", in.FilePath))
+	}
+	dirs := make([]string, 0, len(s.seenDirs))
+	for d := range s.seenDirs {
+		dirs = append(dirs, d)
+	}
+	return GuardLookups{Dirs: dirs, RemoteBranches: s.wantRemotes}
+}
+
+func DecideGuard(in GuardInput) GuardDecision {
+	if hasNUL(in.Command, in.FilePath, in.CWD) {
+		return blockDecision("入力に NUL バイトが含まれている")
+	}
+	switch {
+	case in.ToolName == "Bash":
+		return decideBash(in)
+	case strings.HasPrefix(in.ToolName, "mcp__"):
+		if regexp.MustCompile(patTbdApprove).MatchString(in.RawInput) {
+			return humanBlock("guard-approve", "/tbd approve は人が GitHub で付ける承認。エージェントは書かない")
+		}
+		return GuardDecision{Kind: DecisionAllow}
+	case isEditTool(in.ToolName):
+		resolved := resolvePath("", in.FilePath)
+		if isGuardPath(resolved, in.DotGitDirs) {
+			return askDecision("guard-guardrail-change", "TBD のガードレール（"+in.FilePath+"）を変更しようとしている。人が確認し、コミットには人が Reviewed-by: を付ける")
+		}
+		return GuardDecision{Kind: DecisionAllow}
+	default:
+		return GuardDecision{Kind: DecisionAllow}
+	}
+}
+
+func isEditTool(name string) bool {
+	switch name {
+	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+		return true
+	default:
+		return false
+	}
+}
+
+func decideBash(in GuardInput) GuardDecision {
+	s := newEvalState(in, false)
+	s.initCWD(in.CWD)
+	s.walkEvents(in.Script.Events)
+	s.walkSubstitutions(in.Script.SubstEvents)
+
+	lines := strings.Split(stripLineContinuations(in.Command), "\n")
+	lines = append(lines, in.Script.Substitutions...)
+	if s.onlyDataCommands(in.Script) {
+		lines = in.Script.CodeLines
+	}
+	if d, matched := checkLinePolicies(lines, s.createsBranch, s.remoteBranch); matched {
+		return d
+	}
+	if s.writesGuardrail {
+		return askDecision("guard-guardrail-change", guardrailChangeReason)
+	}
+	if s.runsUnseenCode || s.targetUnresolved || in.Script.TooLarge {
+		if s.visitsGuardrail || mentionsGuardPath(in.Command) {
+			return askDecision("guard-guardrail-change", guardrailChangeReason)
+		}
+	}
+	return GuardDecision{Kind: DecisionAllow}
+}
+
+type cwdFrame struct {
+	cwd        string
+	unresolved bool
+	cdCount    int
+}
+
+type evalState struct {
+	dotGitDirs       map[string]bool
+	remoteBranches   map[RemoteBranchKey]string
+	collectOnly      bool
+	seenDirs         map[string]bool
+	seenRemotes      map[RemoteBranchKey]bool
+	wantRemotes      []RemoteBranchKey
+	cwd              string
+	cwdUnresolved    bool
+	cdCount          int
+	runsUnseenCode   bool
+	targetUnresolved bool
+	visitsGuardrail  bool
+	writesGuardrail  bool
+	writesNonData    bool
+	createsBranch    bool
+	remoteBranch     string
+	commands         []string
+}
+
+func newEvalState(in GuardInput, collectOnly bool) *evalState {
+	return &evalState{
+		dotGitDirs:     in.DotGitDirs,
+		remoteBranches: in.RemoteBranches,
+		collectOnly:    collectOnly,
+		seenDirs:       make(map[string]bool),
+		seenRemotes:    make(map[RemoteBranchKey]bool),
+		runsUnseenCode: in.Script.HasUnseenCode,
+	}
+}
+
+func (s *evalState) initCWD(cwd string) {
+	if cwd == "" {
+		return
+	}
+	s.cwd = resolvePath("", cwd)
+	if s.collectOnly {
+		addAncestorDirs(s.seenDirs, s.cwd+"/")
+		return
+	}
+	if isGuardPath(s.cwd+"/", s.dotGitDirs) {
+		s.visitsGuardrail = true
+	}
+}
+
+func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
+	if len(s.commands) == 0 || s.runsUnseenCode || sc.TooLarge || sc.UnclosedQuote || s.cwdUnresolved || s.targetUnresolved || s.writesNonData {
+		return false
+	}
+	reDataCommand := regexp.MustCompile(patDataCommand)
+	for _, name := range s.commands {
+		if !reDataCommand.MatchString(name) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *evalState) walkEvents(events []ScriptEvent) {
+	var subshells []cwdFrame
+	var branches []cwdFrame
+	for _, ev := range events {
+		switch ev.Kind {
+		case EventCommand:
+			s.judgeCommand(ev)
+		case EventSubshellEnter:
+			subshells = append(subshells, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
+		case EventSubshellExit:
+			if len(subshells) > 0 {
+				top := subshells[len(subshells)-1]
+				subshells = subshells[:len(subshells)-1]
+				s.cwd = top.cwd
+				s.cwdUnresolved = top.unresolved
+			}
+		case EventBranchEnter:
+			branches = append(branches, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
+		case EventBranchExit:
+			if len(branches) > 0 {
+				top := branches[len(branches)-1]
+				branches = branches[:len(branches)-1]
+				if s.cdCount != top.cdCount {
+					s.cwdUnresolved = true
+				}
+			}
+		}
+	}
+}
+
+func (s *evalState) walkSubstitutions(subs [][]ScriptEvent) {
+	outerCWD := s.cwd
+	outerUnresolved := s.cwdUnresolved || s.cdCount > 0
+	for _, evs := range subs {
+		s.cwd = outerCWD
+		s.cwdUnresolved = outerUnresolved
+		s.walkEvents(evs)
+	}
+}
+
+func (s *evalState) writeTarget(w Word) {
+	if w.HasExpansion || hasExpansionText(w.Value) {
+		s.targetUnresolved = true
+		return
+	}
+	if !isAbsOrTilde(w.Value) && s.cwdUnresolved {
+		s.targetUnresolved = true
+		return
+	}
+	resolved := resolvePath(s.cwd, w.Value)
+	if s.collectOnly {
+		addAncestorDirs(s.seenDirs, resolved)
+		return
+	}
+	if isGuardPath(resolved, s.dotGitDirs) {
+		s.writesGuardrail = true
+	}
+	if isNonDataPath(resolved) {
+		s.writesNonData = true
+	}
+}
+
+func (s *evalState) enterDirectory(w Word) {
+	if w.HasExpansion || hasExpansionText(w.Value) {
+		s.cwdUnresolved = true
+		return
+	}
+	if isAbsOrTilde(w.Value) {
+		s.cwdUnresolved = false
+	} else if s.cwdUnresolved {
+		return
+	}
+	s.cwd = resolvePath(s.cwd, w.Value)
+	if s.collectOnly {
+		addAncestorDirs(s.seenDirs, s.cwd+"/")
+		return
+	}
+	if isGuardPath(s.cwd+"/", s.dotGitDirs) {
+		s.visitsGuardrail = true
+	}
+}
+
+func (s *evalState) judgeCommand(ev ScriptEvent) {
+	for _, r := range ev.Redirects {
+		if r.IsWrite {
+			s.writeTarget(r.Target)
+		}
+	}
+	idx, wrappers := findCommand(ev.Words)
+	s.commands = append(s.commands, wrappers...)
+	if idx >= len(ev.Words) {
+		return
+	}
+	cmd := ev.Words[idx]
+	s.commands = append(s.commands, cmd.Value)
+	if cmd.HasCmdSubst {
+		s.runsUnseenCode = true
+	}
+	args := ev.Words[idx+1:]
+	switch path.Base(cmd.Value) {
+	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
+		s.writeAllOperands(args)
+	case "cp", "install", "ln":
+		s.writeDestination(args)
+	case "sed":
+		s.writeInPlaceFiles(args, "ef")
+	case "perl":
+		s.writeInPlaceFiles(args, "eE")
+	case "git":
+		s.judgeGit(args, false)
+	case "sh", "bash", "zsh", "fish", "dash", "ksh":
+		s.judgeShell(args)
+	case "find":
+		s.judgeFind(args)
+	case "eval":
+		s.runsUnseenCode = true
+	case "xargs":
+		s.runsUnseenCode = true
+		s.judgeXargs(args)
+	case "cd", "pushd":
+		s.changeDirectory(args)
+	case "popd":
+		s.cwdUnresolved = true
+		s.cdCount++
+	}
+}
+
+func findCommand(words []Word) (int, []string) {
+	var wrappers []string
+	wrapper := ""
+	reAssignment := regexp.MustCompile(patAssignment)
+	i := 0
+	for i < len(words) {
+		w := words[i].Value
+		if reAssignment.MatchString(w) {
+			i++
+			continue
+		}
+		if isWrapper(w) {
+			wrapper = w
+			wrappers = append(wrappers, w)
+			i++
+			continue
+		}
+		if isShellKeyword(w) {
+			i++
+			continue
+		}
+		if wrapper != "" && (strings.HasPrefix(w, "-") || (len(w) > 0 && w[0] >= '0' && w[0] <= '9')) {
+			if wrapperTakesValue(wrapper, w) {
+				i += 2
+				continue
+			}
+			i++
+			continue
+		}
+		break
+	}
+	return i, wrappers
+}
+
+func isWrapper(w string) bool {
+	switch w {
+	case "env", "command", "builtin", "exec", "nohup", "sudo", "doas", "time", "nice", "timeout", "stdbuf":
+		return true
+	default:
+		return false
+	}
+}
+
+func isShellKeyword(w string) bool {
+	switch w {
+	case "then", "do", "else", "elif", "if", "while", "until", "!", "{", "and", "or", "not", "begin":
+		return true
+	default:
+		return false
+	}
+}
+
+func wrapperTakesValue(wrapper, flag string) bool {
+	switch wrapper {
+	case "sudo":
+		return len(flag) == 2 && flag[0] == '-' && strings.ContainsRune("ughpCDrtUT", rune(flag[1]))
+	case "doas":
+		return flag == "-u" || flag == "-C"
+	case "env":
+		return flag == "-u" || flag == "-C" || flag == "-S"
+	case "nice":
+		return flag == "-n"
+	case "timeout":
+		return flag == "-s" || flag == "-k"
+	case "stdbuf":
+		return flag == "-i" || flag == "-o" || flag == "-e"
+	default:
+		return false
+	}
+}
+
+func operands(args []Word) []Word {
+	var ops []Word
+	inOpts := true
+	for _, a := range args {
+		if inOpts {
+			if a.Value == "--" {
+				inOpts = false
+				continue
+			}
+			if len(a.Value) >= 2 && a.Value[0] == '-' {
+				continue
+			}
+		}
+		ops = append(ops, a)
+	}
+	return ops
+}
+
+func (s *evalState) writeAllOperands(args []Word) {
+	for _, o := range operands(args) {
+		s.writeTarget(o)
+	}
+}
+
+func (s *evalState) writeDestination(args []Word) {
+	take := false
+	for _, a := range args {
+		if take {
+			s.writeTarget(a)
+			return
+		}
+		v := a.Value
+		switch {
+		case v == "-t" || v == "--target-directory":
+			take = true
+		case strings.HasPrefix(v, "--target-directory="):
+			s.writeTarget(Word{Value: strings.TrimPrefix(v, "--target-directory="), HasExpansion: a.HasExpansion})
+			return
+		case strings.HasPrefix(v, "--"):
+		case strings.HasPrefix(v, "-t") && len(v) > 2:
+			s.writeTarget(Word{Value: strings.TrimPrefix(v, "-t"), HasExpansion: a.HasExpansion})
+			return
+		case strings.HasPrefix(v, "-") && strings.HasSuffix(v, "t"):
+			take = true
+		}
+	}
+	ops := operands(args)
+	if len(ops) > 0 {
+		s.writeTarget(ops[len(ops)-1])
+	}
+}
+
+func (s *evalState) writeInPlaceFiles(args []Word, scriptFlags string) {
+	skip := false
+	inPlace := false
+	scriptGiven := false
+	var files []Word
+	for _, a := range args {
+		if skip {
+			skip = false
+			continue
+		}
+		v := a.Value
+		switch {
+		case strings.HasPrefix(v, "--in-place"):
+			inPlace = true
+		case strings.HasPrefix(v, "--expression=") || strings.HasPrefix(v, "--file="):
+			scriptGiven = true
+		case strings.HasPrefix(v, "--"):
+		case len(v) >= 2 && v[0] == '-':
+			if strings.ContainsRune(v[1:], 'i') {
+				inPlace = true
+			}
+			if strings.ContainsAny(v[1:], scriptFlags) {
+				scriptGiven = true
+				skip = true
+			}
+		default:
+			files = append(files, a)
+		}
+	}
+	if !inPlace {
+		return
+	}
+	if !scriptGiven && len(files) > 0 {
+		files = files[1:]
+	}
+	for _, f := range files {
+		s.writeTarget(f)
+	}
+}
+
+func (s *evalState) judgeGit(args []Word, xargsAppends bool) {
+	outerCWD := s.cwd
+	outerUnresolved := s.cwdUnresolved
+	defer func() {
+		s.cwd = outerCWD
+		s.cwdUnresolved = outerUnresolved
+	}()
+	i := 0
+	for i < len(args) {
+		v := args[i].Value
+		switch v {
+		case "-C":
+			if i+1 < len(args) {
+				s.enterDirectory(args[i+1])
+			} else {
+				s.enterDirectory(Word{Value: "."})
+			}
+			i += 2
+		case "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source", "--shallow-file":
+			i += 2
+		case "rm", "mv":
+			s.writeAllOperands(args[i+1:])
+			return
+		case "branch", "checkout", "switch":
+			s.judgeBranchCreation(v, args[i+1:], xargsAppends)
+			return
+		default:
+			if strings.HasPrefix(v, "-") {
+				i++
+				continue
+			}
+			return
+		}
+	}
+}
+
+func (s *evalState) judgeBranchCreation(sub string, args []Word, xargsAppends bool) {
+	inOpts := true
+	valueNext := false
+	named := xargsAppends
+	guess := true
+	var names []Word
+	reBranchKeeps := regexp.MustCompile(patBranchKeeps)
+	reCheckoutCreates := regexp.MustCompile(patCheckoutCreates)
+	reSwitchCreates := regexp.MustCompile(patSwitchCreates)
+	for _, a := range args {
+		if valueNext {
+			valueNext = false
+			continue
+		}
+		if !inOpts {
+			named = true
+			names = append(names, a)
+			continue
+		}
+		v := a.Value
+		switch sub {
+		case "branch":
+			switch {
+			case v == "--":
+				inOpts = false
+			case v == "--sort" || v == "--format":
+				valueNext = true
+			case strings.HasPrefix(v, "-"):
+				if reBranchKeeps.MatchString(v) {
+					return
+				}
+			default:
+				named = true
+			}
+		case "checkout":
+			switch {
+			case v == "--":
+				goto done
+			case v == "--no-guess" || v == "--detach" || v == "-p" || v == "--patch":
+				guess = false
+			case strings.HasPrefix(v, "-"):
+				if reCheckoutCreates.MatchString(v) {
+					s.createsBranch = true
+					return
+				}
+			default:
+				names = append(names, a)
+			}
+		case "switch":
+			switch {
+			case v == "--":
+				inOpts = false
+			case v == "--no-guess" || v == "--detach" || v == "-d":
+				guess = false
+			case strings.HasPrefix(v, "-"):
+				if reSwitchCreates.MatchString(v) {
+					s.createsBranch = true
+					return
+				}
+			default:
+				names = append(names, a)
+			}
+		}
+	}
+done:
+	if sub == "branch" {
+		if named {
+			s.createsBranch = true
+		}
+		return
+	}
+	if guess && !xargsAppends && len(names) == 1 {
+		s.checkRemoteOnlyName(names[0])
+	}
+}
+
+func (s *evalState) checkRemoteOnlyName(name Word) {
+	if s.cwdUnresolved || name.HasExpansion || hasExpansionText(name.Value) {
+		return
+	}
+	dir := s.cwd
+	if dir == "" {
+		dir = "."
+	}
+	key := RemoteBranchKey{Dir: dir, Name: name.Value}
+	if s.collectOnly {
+		if !s.seenRemotes[key] {
+			s.seenRemotes[key] = true
+			s.wantRemotes = append(s.wantRemotes, key)
+		}
+		return
+	}
+	if ref := s.remoteBranches[key]; ref != "" {
+		s.remoteBranch = ref
+	}
+}
+
+func (s *evalState) judgeXargs(args []Word) {
+	i := 0
+	for i < len(args) {
+		v := args[i].Value
+		switch v {
+		case "-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-R", "-s", "-S",
+			"--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var":
+			i += 2
+		default:
+			if strings.HasPrefix(v, "-") {
+				i++
+				continue
+			}
+			goto found
+		}
+	}
+	return
+found:
+	seg := args[i:]
+	idx, _ := findCommand(seg)
+	if idx >= len(seg) || path.Base(seg[idx].Value) != "git" {
+		return
+	}
+	s.judgeGit(seg[idx+1:], true)
+}
+
+func (s *evalState) judgeShell(args []Word) {
+	valueNext := false
+	for _, a := range args {
+		if valueNext {
+			valueNext = false
+			continue
+		}
+		v := a.Value
+		switch {
+		case strings.HasPrefix(v, "--command") || strings.HasPrefix(v, "--init-command"):
+			s.runsUnseenCode = true
+			return
+		case v == "--rcfile" || v == "--init-file":
+			valueNext = true
+		case strings.HasPrefix(v, "--"):
+		case len(v) >= 2 && v[0] == '-' && strings.ContainsAny(v[1:], "cs"):
+			s.runsUnseenCode = true
+			return
+		case len(v) >= 2 && (v[0] == '-' || v[0] == '+') && (v[len(v)-1] == 'o' || v[len(v)-1] == 'O'):
+			valueNext = true
+		case len(v) >= 1 && (v[0] == '-' || v[0] == '+'):
+		default:
+			return
+		}
+	}
+	s.runsUnseenCode = true
+}
+
+func (s *evalState) judgeFind(args []Word) {
+	for _, a := range args {
+		switch a.Value {
+		case "-exec", "-execdir", "-ok", "-okdir", "-delete":
+			s.runsUnseenCode = true
+			return
+		}
+	}
+}
+
+func (s *evalState) changeDirectory(args []Word) {
+	ops := operands(args)
+	target := Word{Value: "~"}
+	if len(ops) > 0 {
+		target = ops[0]
+	}
+	if !target.HasExpansion && target.Value == "-" {
+		s.cwdUnresolved = true
+	} else {
+		s.enterDirectory(target)
+	}
+	s.cdCount++
+}

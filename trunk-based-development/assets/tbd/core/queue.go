@@ -1,0 +1,355 @@
+package core
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type CalledChecksResult struct {
+	Judged bool
+	Passed bool
+	Lines  []string
+}
+
+func EvalCalledChecks(build string, results []string) CalledChecksResult {
+	res := CalledChecksResult{Judged: true, Passed: true}
+	label := build
+	if label == "" {
+		label = "なし"
+	}
+	for _, r := range results {
+		switch r {
+		case "success":
+		case "failure":
+			res.Passed = false
+		case "skipped":
+			if build != "false" {
+				res.Judged = false
+				res.Passed = false
+			}
+		default:
+			res.Judged = false
+			res.Passed = false
+		}
+		res.Lines = append(res.Lines, fmt.Sprintf("呼んだ workflow: %s（build=%s）", r, label))
+	}
+	return res
+}
+
+type CheckRun struct {
+	ID         int64
+	AppID      int64
+	Status     string
+	Conclusion string
+}
+
+type ExternalCheckResult struct {
+	Done     bool
+	Judged   bool
+	ExitCode int
+	State    string
+	Message  string
+}
+
+func ValidateExternalCheckArgs(appID int64, name string, minutes, pollSeconds int) error {
+	if appID <= 0 {
+		return fmt.Errorf("app id must be a positive GitHub App id, got %d", appID)
+	}
+	if appID == GitHubActionsAppID {
+		return fmt.Errorf("app id %d is GitHub Actions and cannot be used for external-check", GitHubActionsAppID)
+	}
+	if strings.TrimSpace(name) == "" {
+		return errors.New("check name is required")
+	}
+	if minutes < 0 || pollSeconds < 0 {
+		return errors.New("minutes and poll seconds must be >= 0")
+	}
+	return nil
+}
+
+func EvalExternalCheck(appID int64, name string, runs []CheckRun) ExternalCheckResult {
+	var newest *CheckRun
+	for i := range runs {
+		r := &runs[i]
+		if r.AppID != appID {
+			continue
+		}
+		if newest == nil || r.ID > newest.ID {
+			newest = r
+		}
+	}
+	if newest == nil {
+		return ExternalCheckResult{State: "none"}
+	}
+	if newest.Status != "completed" {
+		return ExternalCheckResult{State: newest.Status}
+	}
+	switch newest.Conclusion {
+	case "success":
+		return ExternalCheckResult{Done: true, Judged: true, ExitCode: ExitOK, State: "completed success", Message: "✓ " + name + ": success"}
+	case "failure", "timed_out":
+		return ExternalCheckResult{Done: true, Judged: true, ExitCode: ExitViolation, State: "completed " + newest.Conclusion, Message: "✗ " + name + ": " + newest.Conclusion}
+	default:
+		return ExternalCheckResult{Done: true, Judged: false, ExitCode: ExitNoResult, State: "completed " + newest.Conclusion, Message: "✗ " + name + ": " + newest.Conclusion + "（結果が出ていないとして扱う）"}
+	}
+}
+
+type JobStep struct {
+	Name       string
+	Conclusion string
+}
+
+type WorkflowJob struct {
+	Name  string
+	Steps []JobStep
+}
+
+func IsAwaitingOnly(jobs []WorkflowJob) bool {
+	for _, j := range jobs {
+		if j.Name != RejectJobName {
+			continue
+		}
+		askOK := false
+		noResultSkipped := false
+		for _, s := range j.Steps {
+			if s.Name == AskStepName && s.Conclusion == "success" {
+				askOK = true
+			}
+			if s.Name == NoResultStepName && s.Conclusion == "skipped" {
+				noResultSkipped = true
+			}
+		}
+		return askOK && noResultSkipped
+	}
+	return false
+}
+
+func StripJobLogPrefix(raw string) string {
+	var b strings.Builder
+	for line := range strings.SplitSeq(raw, "\n") {
+		if idx := strings.LastIndexByte(line, '\t'); idx >= 0 {
+			line = line[idx+1:]
+		}
+		line = strings.TrimPrefix(line, "\xef\xbb\xbf")
+		if _, after, ok := strings.Cut(line, " "); ok && len(line) > 20 && strings.Contains(line[:20], "T") && strings.Contains(line[:20], "-") {
+			line = after
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+type LandOutcome int
+
+const (
+	LandSuccess LandOutcome = iota
+	LandAwaiting
+	LandStale
+	LandNoResult
+	LandPostWarn
+	LandFailed
+)
+
+func ClassifyLandFailure(logText string, queueExists, onTrunk bool) LandOutcome {
+	if strings.Contains(logText, "TBD-AWAITING-APPROVAL") {
+		return LandAwaiting
+	}
+	if strings.Contains(logText, "TBD-STALE") {
+		return LandStale
+	}
+	if queueExists {
+		return LandNoResult
+	}
+	if onTrunk {
+		return LandPostWarn
+	}
+	return LandFailed
+}
+
+func FormatNeedsApprovalLines(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, strings.TrimPrefix(l, "TBD-NEEDS-APPROVAL "))
+	}
+	return out
+}
+
+func FormatReasonLines(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, strings.TrimPrefix(l, "TBD-APPROVAL-REASON "))
+	}
+	return out
+}
+
+func ReasonsForSHA(reasonsText, sha string) string {
+	var out []string
+	for line := range strings.SplitSeq(reasonsText, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if s, _, ok := strings.Cut(line, " "); ok && s == sha {
+			out = append(out, "TBD-APPROVAL-REASON "+line)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func ParseApproveLines(approveText string) map[string][]int {
+	out := make(map[string][]int)
+	for line := range strings.SplitSeq(approveText, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 1 {
+			continue
+		}
+		sha := fields[0]
+		for _, tok := range fields[1:] {
+			if n, err := strconv.Atoi(tok); err == nil {
+				out[sha] = append(out[sha], n)
+			}
+		}
+	}
+	return out
+}
+
+func ParsePollSeconds(raw string) int {
+	if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+		return n
+	}
+	return 5
+}
+
+func ExtractAwaitingSummary(logText string) (errLines, markers []string) {
+	seen := make(map[string]bool)
+	for line := range strings.SplitSeq(logText, "\n") {
+		if strings.Contains(line, "✗") {
+			errLines = append(errLines, line)
+		}
+		if (strings.HasPrefix(line, "TBD-NEEDS-APPROVAL ") || strings.HasPrefix(line, "TBD-APPROVAL-REASON ")) && !seen[line] {
+			seen[line] = true
+			markers = append(markers, line)
+		}
+	}
+	slices.Sort(markers)
+	return errLines, markers
+}
+
+type ApproveRunAction int
+
+const (
+	ApproveRunPending ApproveRunAction = iota
+	ApproveRunRequeue
+	ApproveRunSucceeded
+)
+
+func ClassifyApproveRun(status, conclusion string) ApproveRunAction {
+	if status == "completed" && (conclusion == "failure" || conclusion == "cancelled") {
+		return ApproveRunRequeue
+	}
+	if status == "completed" && conclusion == "success" {
+		return ApproveRunSucceeded
+	}
+	return ApproveRunPending
+}
+
+func IsStaleRunAttempt(status string, curAttempt, wantAttempt int) bool {
+	return status != "completed" || curAttempt != wantAttempt
+}
+
+type RefHead struct {
+	Ref string
+	SHA string
+}
+
+func MatchQueueRefByPrefix(refs []RefHead, short string) (RefHead, bool) {
+	for _, r := range refs {
+		if strings.HasPrefix(r.SHA, short) {
+			return r, true
+		}
+	}
+	return RefHead{}, false
+}
+
+func HasAwaitingMarker(comments []IssueComment, marker string) bool {
+	for _, cm := range comments {
+		if strings.Contains(cm.Body, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func FormatApprovalNextHint(judged, runID string) string {
+	if judged == "true" {
+		return "検証の終わりに tbd-approve がやり直す。もう一度承認しなくてよい"
+	}
+	return fmt.Sprintf("ただし検証が結果を出さずに止まった。人が原因を確かめて `gh run rerun %s --failed` でやり直す", runID)
+}
+
+type ApprovalPlan struct {
+	SHA    string
+	Short  string
+	Marker string
+	Why    string
+	Issues []int
+}
+
+func BuildApprovalPlans(approveText, reasonsText string) []ApprovalPlan {
+	approveMap := ParseApproveLines(approveText)
+	shas := make([]string, 0, len(approveMap))
+	for sha := range approveMap {
+		shas = append(shas, sha)
+	}
+	slices.Sort(shas)
+	out := make([]ApprovalPlan, 0, len(shas))
+	for _, sha := range shas {
+		short := shortSHA(sha)
+		out = append(out, ApprovalPlan{
+			SHA:    sha,
+			Short:  short,
+			Marker: "TBD-AWAITING-APPROVAL " + short,
+			Why:    ReasonsForSHA(reasonsText, sha),
+			Issues: approveMap[sha],
+		})
+	}
+	return out
+}
+
+func ParseCheckCommitsArgs(args []string, envDefer bool) (revArgs []string, deferApproval, ok bool) {
+	deferApproval = envDefer
+	for _, a := range args {
+		if a == "--defer" {
+			deferApproval = true
+			continue
+		}
+		revArgs = append(revArgs, a)
+	}
+	if len(revArgs) == 0 {
+		return nil, deferApproval, false
+	}
+	if len(revArgs) == 2 && !strings.Contains(revArgs[0], "..") && !strings.Contains(revArgs[1], "..") &&
+		!strings.HasPrefix(revArgs[0], "-") && !strings.HasPrefix(revArgs[1], "-") {
+		revArgs = []string{revArgs[0] + ".." + revArgs[1]}
+	}
+	return revArgs, deferApproval, true
+}
+
+func FilterTestFiles(allFiles []string, testRes []*regexp.Regexp) []string {
+	var out []string
+	for _, p := range allFiles {
+		if MatchesAny(testRes, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func NeedsApprovalCheck(c CommitRecord) bool {
+	return !c.IsGenuineRevert && len(c.Parents) <= 1 && c.ApprovedBy == ""
+}

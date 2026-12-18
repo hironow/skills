@@ -1,0 +1,179 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+func runLand(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("land", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	noWait := fs.Bool("no-wait", false, "push to queue and return without waiting for CI")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: tbd land [--no-wait]")
+		return core.ExitConfigError
+	}
+	root, err := currentRepoRoot()
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd land: %v\n", err)
+		return core.ExitConfigError
+	}
+	cfg, err := loadConfig(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd land: %v\n", err)
+		return core.ExitConfigError
+	}
+	if cfg.Mode != "queue" {
+		fmt.Fprintf(stderr, "✗ TBD: direct モードなので git push origin %s を使う\n", cfg.Trunk)
+		return core.ExitViolation
+	}
+	clean, err := gitIsClean(root)
+	if err != nil || !clean {
+		fmt.Fprintln(stderr, "✗ TBD: 未コミットの変更がある。commit か stash してから実行する")
+		return core.ExitViolation
+	}
+	slug, err := resolveRepoSlug(root)
+	if err != nil && !*noWait {
+		fmt.Fprintf(stderr, "tbd land: %v\n", err)
+		return core.ExitConfigError
+	}
+	pollSec := core.ParsePollSeconds(os.Getenv("TBD_POLL_SECONDS"))
+	gh := newGHClient()
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		if _, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk); err != nil {
+			fmt.Fprintln(stderr, "✗ TBD: origin/"+cfg.Trunk+" の fetch に失敗")
+			return core.ExitConfigError
+		}
+		if _, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", "origin/"+cfg.Trunk); err != nil {
+			fmt.Fprintln(stderr, "✗ TBD: rebase が衝突した。解いて git rebase --continue してから再実行する")
+			return core.ExitViolation
+		}
+		shas, err := gitRevListReverse(root, []string{"origin/" + cfg.Trunk + "..HEAD"})
+		if err != nil {
+			fmt.Fprintf(stderr, "tbd land: %v\n", err)
+			return core.ExitConfigError
+		}
+		if len(shas) == 0 {
+			fmt.Fprintln(stdout, "✓ trunk に入れるコミットはない")
+			return core.ExitOK
+		}
+		sha, err := gitRevParse(root, "HEAD")
+		if err != nil {
+			fmt.Fprintf(stderr, "tbd land: %v\n", err)
+			return core.ExitConfigError
+		}
+		ref := cfg.QueuePrefix + sha[:min(12, len(sha))]
+		// gitRun returns a cmdResult value struct, never a nil pointer; stderr is safe to read on error
+		// nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable
+		if res, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", "HEAD:refs/heads/"+ref); err != nil {
+			if len(res.stderr) > 0 {
+				fmt.Fprint(stderr, string(res.stderr))
+			}
+			return core.ExitViolation
+		}
+		if *noWait {
+			fmt.Fprintf(stdout, "queue に出した: %s（結果: gh run list --workflow tbd-queue.yaml --commit %s）\n", ref, sha)
+			return core.ExitOK
+		}
+		fmt.Fprintf(stdout, "▶ CI の判定を待つ: %s\n", ref)
+		runID := waitForQueueRun(gh, slug, sha, pollSec)
+		if runID == 0 {
+			fmt.Fprintf(stderr, "✗ TBD: tbd-queue の実行が見つからない。%s は queue に残してあるので出し直さない\n", ref)
+			return core.ExitNoResult
+		}
+		runInfo := waitForRunCompletion(gh, slug, runID, pollSec)
+		if runInfo.Conclusion == "success" {
+			_, _ = gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk)
+			if gitIsAncestor(root, sha, "origin/"+cfg.Trunk) {
+				_, _ = gitRun(defaultCmdTimeout, root, "rebase", "--quiet", "origin/"+cfg.Trunk)
+				res, _ := gitRun(defaultCmdTimeout, root, "log", "-1", "--format=%h %s", sha)
+				fmt.Fprintf(stdout, "✓ trunk に入った: %s\n", strings.TrimSpace(string(res.stdout)))
+				return core.ExitOK
+			}
+		}
+
+		logText := gh.failedRunLogs(slug, runID)
+		_, queueErr := gitRun(defaultCmdTimeout, root, "ls-remote", "--exit-code", "origin", "refs/heads/"+ref)
+		queueExists := queueErr == nil
+		_, _ = gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk)
+		onTrunk := gitIsAncestor(root, sha, "origin/"+cfg.Trunk)
+
+		switch core.ClassifyLandFailure(logText, queueExists, onTrunk) {
+		case core.LandAwaiting:
+			printAwaitingSummary(logText, ref, stdout, stderr)
+			return core.ExitAwaiting
+		case core.LandStale:
+			fmt.Fprintf(stdout, "… trunk が先に進んだので rebase して出し直す（%d/3）\n", attempt)
+			continue
+		case core.LandNoResult:
+			fmt.Fprintf(stderr, "! TBD: 検証が結果を出す前に止まった。不合格ではない。%s は queue に残してある\n", ref)
+			fmt.Fprintf(stderr, "! TBD: 人が原因を確かめてから gh run rerun %d --failed で検証をやり直す（出し直さない）\n", runID)
+			fmt.Fprintf(stdout, "TBD-NO-RESULT %d\n", runID)
+			return core.ExitNoResult
+		case core.LandPostWarn:
+			printTailLines(logText, 40, stderr)
+			fmt.Fprintf(stderr, "! TBD: trunk には入った（%s）。ただし queue の後処理が失敗した\n", sha[:min(7, len(sha))])
+			return core.ExitOK
+		default:
+			printTailLines(logText, 40, stderr)
+			fmt.Fprintln(stderr, "✗ TBD: queue で不合格（上記）。ローカルで直し、ビルドが通ってから再実行する")
+			return core.ExitViolation
+		}
+	}
+	fmt.Fprintln(stderr, "✗ TBD: 3 回続けて trunk に追い越された。少し待ってから再実行する")
+	return core.ExitViolation
+}
+
+func waitForQueueRun(gh *ghClient, slug, sha string, pollSec int) int64 {
+	q := url.Values{}
+	q.Set("head_sha", sha)
+	q.Set("per_page", "1")
+	for range 60 {
+		if runs, err := gh.listWorkflowRuns(slug, "tbd-queue.yaml", q); err == nil && len(runs) > 0 {
+			return runs[0].ID
+		}
+		if pollSec > 0 {
+			time.Sleep(time.Duration(pollSec) * time.Second)
+		}
+	}
+	return 0
+}
+
+func waitForRunCompletion(gh *ghClient, slug string, runID int64, pollSec int) ghWorkflowRun {
+	for {
+		r, err := gh.getWorkflowRun(slug, runID)
+		if err == nil && r.Status == "completed" {
+			return r
+		}
+		if pollSec > 0 {
+			time.Sleep(time.Duration(pollSec) * time.Second)
+		} else {
+			return r
+		}
+	}
+}
+
+func printAwaitingSummary(logText, ref string, stdout, stderr io.Writer) {
+	errLines, markers := core.ExtractAwaitingSummary(logText)
+	for _, line := range errLines {
+		fmt.Fprintln(stderr, line)
+	}
+	for _, m := range markers {
+		fmt.Fprintln(stdout, m)
+	}
+	fmt.Fprintf(stdout, "⏳ 人の承認待ち。%s は queue に残してある。admin / maintain の人が issue に /tbd approve <sha> とコメントすると再検証される\n", ref)
+}
+
+func printTailLines(s string, n int, w io.Writer) {
+	for _, l := range core.TailNonEmptyLines(s, n) {
+		fmt.Fprintln(w, l)
+	}
+}

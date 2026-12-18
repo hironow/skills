@@ -1,0 +1,33 @@
+name: tbd-approve
+# Re-runs failed awaiting-only queue runs when an approval comment arrives.
+on:
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [tbd-queue]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+  issues: read
+
+jobs:
+  requeue:
+    if: >-
+      ${{ (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' && startsWith(github.event.workflow_run.head_branch, 'queue/')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout: .tbd
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
+      - name: Re-run the queue entry whose check waits only for an approval that has come
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/tbd approve-requeue

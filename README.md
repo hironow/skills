@@ -92,6 +92,7 @@ Generated from each skill's frontmatter by `just readme-index`; do not edit by h
 | [`security-threat-model`](security-threat-model/SKILL.md) | Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities, abuse paths, and mitigations, and wr… | fork of openai/skills |
 | [`to-issues`](to-issues/SKILL.md) | Break a plan, spec, or PRD into independently-grabbable issues on the project issue tracker using tracer-bullet vertical slices. | user-invoked, fork of mattpocock/skills |
 | [`to-prd`](to-prd/SKILL.md) | Turn the current conversation into a PRD and publish it to the project issue tracker — no interview, just synthesis of what you've alread… | user-invoked, fork of mattpocock/skills |
+| [`trunk-based-development`](trunk-based-development/SKILL.md) | Install and enforce Trunk-Based Development on a GitHub repository with no pull requests using the single-binary `tbd` CLI (v2): changes… |  |
 | [`ubiquitous-language`](ubiquitous-language/SKILL.md) | Extract a DDD-style ubiquitous language glossary from the current conversation, flagging ambiguities and proposing canonical terms. | user-invoked, fork of mattpocock/skills |
 | [`update-submodule-changelog`](update-submodule-changelog/SKILL.md) | Update docs/changelogs.md after submodules under protocols/*, payments/*, or gcloud/* change. |  |
 | [`verification-discipline`](verification-discipline/SKILL.md) | How to not fool yourself (or be fooled) when verifying work — yours, a reviewer's, a subagent's, or a checker's. |  |
@@ -120,7 +121,7 @@ Skills that started from someone else's work keep that work's license file in th
 
 Origin not yet confirmed (no upstream found; confirm before publishing): none
 
-Original (confirmed): `agents-md-triage`, `brand-legal-review`, `core-shell-gate`, `decision-record-governance`, `fallacy-check`, `gcp-serverless-appdev`, `gcp-serverless-tf`, `intent-handover-governance`, `manager-loop`, `mutation-sweep`, `provable-glossary`, `update-submodule-changelog`, `verification-discipline`
+Original (confirmed): `agents-md-triage`, `brand-legal-review`, `core-shell-gate`, `decision-record-governance`, `fallacy-check`, `gcp-serverless-appdev`, `gcp-serverless-tf`, `intent-handover-governance`, `manager-loop`, `mutation-sweep`, `provable-glossary`, `trunk-based-development`, `update-submodule-changelog`, `verification-discipline`
 
 Inspired by (idea credit; the text here is original):
 

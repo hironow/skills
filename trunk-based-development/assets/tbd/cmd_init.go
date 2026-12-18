@@ -1,0 +1,172 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+func runInit(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	modeFlag := fs.String("mode", os.Getenv("TBD_MODE"), "queue or direct (auto-detected if empty)")
+	runsOnFlag := fs.String("runs-on", os.Getenv("TBD_RUNS_ON"), "GitHub Actions runs-on value (default ubuntu-latest)")
+	lockPath := fs.String("lock", "", "optional path to tbd.lock to install")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: tbd init [--mode queue|direct] [--runs-on <label>] [--lock <path>]")
+		return core.ExitConfigError
+	}
+	root, err := currentRepoRoot()
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(configRelPath))); err == nil {
+		fmt.Fprintln(stderr, "✗ 既に導入済み（.tbd/config.yaml がある）。更新は差分を確認してから手で行う")
+		return core.ExitViolation
+	}
+	mode := *modeFlag
+	if mode != "" && mode != "queue" && mode != "direct" {
+		fmt.Fprintf(stderr, "✗ mode は queue か direct（今は %s）\n", mode)
+		return core.ExitConfigError
+	}
+	runsOn := strings.TrimSpace(*runsOnFlag)
+	if runsOn == "" {
+		runsOn = core.DefaultRunsOn
+	}
+	slug, _ := resolveRepoSlug(root)
+	mode = resolveInitMode(mode, slug)
+
+	lock, hasLock, err := loadOptionalLock(*lockPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+	if err := installManagedTemplates(root, runsOn); err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+	if err := writeInitConfigAndLock(root, mode, lock, hasLock); err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+
+	settingsTmpl, err := readTemplate("templates/claude/settings.json")
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+	claudeMsg, err := mergeClaudeSettings(root, settingsTmpl)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+	cfg, err := loadConfig(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+	if err := runSetupWithConfig(root, cfg, stdout, stderr); err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+	badges, err := writeBadge(root, cfg.Mode, slug)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
+
+	printInitSummary(stdout, root, slug, mode, runsOn, claudeMsg, badges, hasLock)
+	return core.ExitOK
+}
+
+func resolveInitMode(mode, slug string) string {
+	if mode != "" {
+		return mode
+	}
+	if slug != "" {
+		if _, err := newGHClient().listRulesets(slug); err == nil {
+			return "queue"
+		}
+	}
+	return "direct"
+}
+
+func loadOptionalLock(lockPath string) (core.Lock, bool, error) {
+	if lockPath == "" {
+		return core.Lock{}, false, nil
+	}
+	raw, err := os.ReadFile(lockPath) //nolint:gosec // G304: explicit CLI flag path
+	if err != nil {
+		return core.Lock{}, false, fmt.Errorf("read lock: %w", err)
+	}
+	lock, err := core.ParseLock(string(raw))
+	if err != nil {
+		return core.Lock{}, false, err
+	}
+	return lock, true, nil
+}
+
+func applyRunsOn(data []byte, runsOn string) []byte { return core.ApplyRunsOn(data, runsOn) }
+
+func installManagedTemplates(root, runsOn string) error {
+	for _, mt := range managedTemplates {
+		data, err := readTemplate(mt.src)
+		if err != nil {
+			return fmt.Errorf("read embedded %s: %w", mt.src, err)
+		}
+		if strings.HasPrefix(mt.dst, ".github/workflows/") {
+			data = applyRunsOn(data, runsOn)
+		}
+		perm := os.FileMode(0o644)
+		if mt.mustExec {
+			perm = 0o755
+		}
+		dst := filepath.Join(root, filepath.FromSlash(mt.dst))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, data, perm); err != nil { //nolint:gosec // G703: dst is joined from fixed embedded managedTemplates entry under repo root
+			return err
+		}
+	}
+	return nil
+}
+
+func writeInitConfigAndLock(root, mode string, lock core.Lock, hasLock bool) error {
+	cfgTmpl, err := readTemplate("templates/tbd/config.yaml")
+	if err != nil {
+		return err
+	}
+	cfgBody := strings.Replace(string(cfgTmpl), "\nmode: queue\n", "\nmode: "+mode+"\n", 1)
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(configRelPath)), []byte(cfgBody), 0o644); err != nil { //nolint:gosec // G306: committed config
+		return err
+	}
+	if hasLock {
+		return writeLock(root, lock)
+	}
+	return nil
+}
+
+func printInitSummary(stdout io.Writer, root, slug, mode, runsOn, claudeMsg, badges string, hasLock bool) {
+	label := slug
+	if label == "" {
+		label = root
+	}
+	fmt.Fprintf(stdout, "\n✓ %s に TBD v2 を配置した（mode=%s, runs-on=%s）\n", label, mode, runsOn)
+	fmt.Fprintf(stdout, "  .claude/settings.json: %s\n", claudeMsg)
+	if !hasLock {
+		fmt.Fprintln(stdout, "  ! .tbd/tbd.lock は未配置。リリースから tbd.lock を配置してからコミットする")
+	}
+	for _, f := range []string{".github/dependabot.yml", ".github/dependabot.yaml"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f))); err == nil {
+			fmt.Fprintf(stdout, "  ! %s がある: version updates は PR を作るので導入コミットで削除する\n", f)
+		}
+	}
+	fmt.Fprintf(stdout, "次にやること:\n  1. .tbd/config.yaml の build.cmd / policy.sensitive_paths を合わせる\n  2. tbd-queue.yaml / tbd-trunk.yaml の TODO(tbd-setup) にツールチェーンを足す\n  3. 人が導入コミットを確認して push する\n  4. 管理者が tbd apply-github を実行する\n  5. README にバッジを貼る:\n     %s\n", badges)
+}

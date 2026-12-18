@@ -1,0 +1,124 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/goccy/go-json"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+const gitLookupTimeout = 5 * time.Second
+
+type hookPayload struct {
+	ToolName  string          `json:"tool_name"`
+	CWD       string          `json:"cwd"`
+	ToolInput json.RawMessage `json:"tool_input"`
+}
+
+type toolInputFields struct {
+	Command      string `json:"command"`
+	FilePath     string `json:"file_path"`
+	NotebookPath string `json:"notebook_path"`
+}
+
+type askEnvelope struct {
+	HookSpecificOutput askOutput `json:"hookSpecificOutput"`
+}
+
+type askOutput struct {
+	HookEventName            string `json:"hookEventName"`
+	PermissionDecision       string `json:"permissionDecision"`
+	PermissionDecisionReason string `json:"permissionDecisionReason"`
+}
+
+func runGuardTool(stdin io.Reader, stdout, stderr io.Writer) int {
+	raw, err := io.ReadAll(io.LimitReader(stdin, 4<<20))
+	if err != nil {
+		fmt.Fprintln(stderr, "TBD ガード: 標準入力を読めない")
+		return core.ExitConfigError
+	}
+	var payload hookPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		fmt.Fprintln(stderr, "TBD ガード: 入力 JSON を読めない")
+		return core.ExitConfigError
+	}
+	var fields toolInputFields
+	if len(payload.ToolInput) > 0 {
+		_ = json.Unmarshal(payload.ToolInput, &fields)
+	}
+	in := core.GuardInput{
+		ToolName: payload.ToolName,
+		RawInput: string(raw),
+		Command:  fields.Command,
+		CWD:      payload.CWD,
+		FilePath: core.FirstNonEmpty(fields.FilePath, fields.NotebookPath),
+	}
+	if payload.ToolName == "Bash" {
+		in.Script = core.ParseBashScript(fields.Command)
+	}
+	lookups := core.ResolveGuardLookups(in)
+	in.DotGitDirs = probeDotGitDirs(lookups.Dirs)
+	in.RemoteBranches = probeRemoteBranches(lookups.RemoteBranches)
+	return writeGuardDecision(core.DecideGuard(in), stdout, stderr)
+}
+
+func writeGuardDecision(d core.GuardDecision, stdout, stderr io.Writer) int {
+	msg := "TBD ガード: " + d.Reason
+	if d.Checkpoint != "" {
+		msg = "TBD-HUMAN-CHECK " + d.Checkpoint + " " + msg
+	}
+	switch d.Kind {
+	case core.DecisionAllow:
+		return core.ExitOK
+	case core.DecisionBlock:
+		fmt.Fprintln(stderr, msg)
+		return core.ExitConfigError
+	case core.DecisionAsk:
+		env := askEnvelope{
+			HookSpecificOutput: askOutput{
+				HookEventName:            "PreToolUse",
+				PermissionDecision:       "ask",
+				PermissionDecisionReason: msg,
+			},
+		}
+		data, err := json.Marshal(env)
+		if err != nil {
+			fmt.Fprintln(stderr, "TBD ガード: 応答 JSON を作れない")
+			return core.ExitConfigError
+		}
+		fmt.Fprintln(stdout, string(data))
+		return core.ExitOK
+	default:
+		fmt.Fprintln(stderr, "TBD ガード: 不明な判定結果")
+		return core.ExitConfigError
+	}
+}
+
+func probeDotGitDirs(dirs []string) map[string]bool {
+	out := make(map[string]bool, len(dirs))
+	for _, dir := range dirs {
+		if _, err := os.Stat(filepath.Join(filepath.FromSlash(dir), ".git")); err == nil {
+			out[dir] = true
+		}
+	}
+	return out
+}
+
+func probeRemoteBranches(keys []core.RemoteBranchKey) map[core.RemoteBranchKey]string {
+	if len(keys) == 0 {
+		return nil
+	}
+	out := make(map[core.RemoteBranchKey]string, len(keys))
+	env := withoutGitEnv(os.Environ())
+	for _, key := range keys {
+		if ref := lookupRemoteOnlyBranch(key.Dir, key.Name, env); ref != "" {
+			out[key] = ref
+		}
+	}
+	return out
+}

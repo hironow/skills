@@ -1,0 +1,450 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/goccy/go-json"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+func TestEmbeddedTemplatesValidAndClean(t *testing.T) {
+	extra := []string{
+		"templates/tbd/config.yaml",
+		"templates/tbd/adopt-checks.txt",
+		"templates/claude/settings.json",
+	}
+	for _, mt := range managedTemplates {
+		extra = append(extra, mt.src)
+	}
+	for _, src := range extra {
+		data, err := readTemplate(src)
+		if err != nil {
+			t.Fatalf("readTemplate(%s): %v", src, err)
+		}
+		if len(bytes.TrimSpace(data)) == 0 {
+			t.Errorf("%s is empty", src)
+		}
+	}
+
+	err := fs.WalkDir(embeddedTemplates, "templates", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, rerr := embeddedTemplates.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		if !utf8.Valid(data) {
+			t.Errorf("template %s is not valid UTF-8", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawCfg, err := readTemplate("templates/tbd/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseConfigYAML(rawCfg); err != nil {
+		t.Fatalf("parse template config.yaml: %v", err)
+	}
+
+	rawSettings, err := readTemplate("templates/claude/settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(rawSettings, &settings); err != nil {
+		t.Fatalf("parse template settings.json: %v", err)
+	}
+	if !strings.Contains(string(rawSettings), `"TBD_AGENT": "claude-code"`) {
+		t.Error("settings.json missing TBD_AGENT=claude-code")
+	}
+	if !strings.Contains(string(rawSettings), `.tbd/bin/tbd\" guard-tool`) {
+		t.Error("settings.json missing guard-tool PreToolUse hook")
+	}
+}
+
+func TestWorkflowTemplatesMatchConstants(t *testing.T) {
+	queueBytes, err := readTemplate("templates/workflows/tbd-queue.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := string(queueBytes)
+	for _, want := range []string{
+		"  " + core.RejectJobName + ":",
+		"name: " + core.VerifyCheckContext,
+		"name: " + core.AskStepName,
+		"name: " + core.NoResultStepName,
+	} {
+		if !strings.Contains(queue, want) {
+			t.Errorf("tbd-queue.yaml missing %q", want)
+		}
+	}
+
+	workflows := []string{
+		"templates/workflows/tbd-queue.yaml",
+		"templates/workflows/tbd-approve.yaml",
+		"templates/workflows/tbd-trunk.yaml",
+		"templates/workflows/tbd-guard.yaml",
+		"templates/workflows/tbd-audit.yaml",
+	}
+	for _, wf := range workflows {
+		b, err := readTemplate(wf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(b)
+		if !strings.Contains(text, "runs-on: ubuntu-latest") {
+			t.Errorf("%s missing default runs-on: ubuntu-latest", wf)
+		}
+		inRunOrEnv := false
+		for line := range strings.SplitSeq(text, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "run:") || strings.HasPrefix(trimmed, "env:") {
+				inRunOrEnv = true
+			} else if strings.HasPrefix(trimmed, "if:") || strings.HasPrefix(trimmed, "- name:") || strings.HasPrefix(trimmed, "- uses:") {
+				inRunOrEnv = false
+			}
+			if inRunOrEnv && strings.Contains(trimmed, "github.event.comment.body") {
+				t.Errorf("%s interpolates github.event.comment.body inside run/env: %s", wf, trimmed)
+			}
+		}
+	}
+
+	sample := []byte("runs-on: ubuntu-latest\n")
+	if got := string(applyRunsOn(sample, "")); got != "runs-on: ubuntu-latest\n" {
+		t.Errorf("applyRunsOn empty = %q", got)
+	}
+	if got := string(applyRunsOn(sample, "ubuntu-latest")); got != "runs-on: ubuntu-latest\n" {
+		t.Errorf("applyRunsOn default = %q", got)
+	}
+	if got := string(applyRunsOn(sample, "[self-hosted, Linux, X64]")); got != "runs-on: [self-hosted, Linux, X64]\n" {
+		t.Errorf("applyRunsOn custom = %q", got)
+	}
+}
+
+func makeLockText(digest string) string {
+	return fmt.Sprintf(
+		"version=0.1.0\nrelease_repo=example/skills\ntag_prefix=tbd/v\n"+
+			"sha256_linux_amd64=%s\nsha256_linux_arm64=%s\n"+
+			"sha256_darwin_arm64=%s\nsha256_windows_amd64=%s\n",
+		digest, digest, digest, digest,
+	)
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func writeExec(t *testing.T, p, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type shimRunFunc func(binDir string, extraEnv []string, args ...string) (int, string, string)
+
+func newShimRunner(t *testing.T, repo, home, shimPath string) shimRunFunc {
+	t.Helper()
+	return func(binDir string, extraEnv []string, args ...string) (int, string, string) {
+		t.Helper()
+		cmd := exec.Command("/bin/bash", append([]string{shimPath}, args...)...)
+		cmd.Dir = repo
+		basePath := os.Getenv("PATH")
+		if binDir != "" {
+			basePath = binDir + string(os.PathListSeparator) + basePath
+		}
+		env := []string{"PATH=" + basePath, "HOME=" + home}
+		env = append(env, extraEnv...)
+		cmd.Env = env
+		var out, errOut bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errOut
+		err := cmd.Run()
+		code := 0
+		if err != nil {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				code = ee.ExitCode()
+			} else {
+				t.Fatalf("exec shim: %v", err)
+			}
+		}
+		return code, out.String(), errOut.String()
+	}
+}
+
+func setupShimFixture(t *testing.T) (tmp, repo, fakeBin, payloadPath, payloadSHA string, runShim shimRunFunc) {
+	t.Helper()
+	shimBytes, err := readTemplate("templates/shim/tbd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp = t.TempDir()
+	repo = filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".tbd", "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitOut(t, repo, "init", "-q", "-b", "main")
+	shimPath := filepath.Join(repo, ".tbd", "bin", "tbd")
+	writeFile(t, shimPath, string(shimBytes), 0o755)
+
+	fakeBin = filepath.Join(tmp, "fake-tbd")
+	writeExec(t, fakeBin, "#!/usr/bin/env bash\necho \"FROM_FAKE $*\"\n")
+
+	payload := []byte("#!/usr/bin/env bash\necho \"FROM_PAYLOAD $*\"\n")
+	payloadPath = filepath.Join(tmp, "payload")
+	writeFile(t, payloadPath, string(payload), 0o644)
+	payloadSHA = sha256Hex(payload)
+	runShim = newShimRunner(t, repo, filepath.Join(tmp, "home"), shimPath)
+	return tmp, repo, fakeBin, payloadPath, payloadSHA, runShim
+}
+
+func TestShimTBDContract(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell shim test")
+	}
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skipf("unsupported test arch %s", runtime.GOARCH)
+	}
+	tmp, repo, fakeBin, payloadPath, payloadSHA, runShim := setupShimFixture(t)
+
+	t.Run("uses TBD_BIN for human", func(t *testing.T) {
+		code, out, errOut := runShim("", []string{"TBD_BIN=" + fakeBin}, "version")
+		if code != 0 || strings.TrimSpace(out) != "FROM_FAKE version" {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
+		}
+	})
+
+	t.Run("rejects non-executable TBD_BIN", func(t *testing.T) {
+		bad := filepath.Join(tmp, "not-exec")
+		writeFile(t, bad, "x", 0o644)
+		code, _, errOut := runShim("", []string{"TBD_BIN=" + bad}, "version")
+		if code != 2 || !strings.Contains(errOut, "not executable") {
+			t.Fatalf("code=%d err=%q", code, errOut)
+		}
+	})
+
+	testShimAgentIgnoresOverride(t, repo, fakeBin, runShim)
+	testShimDownloadsAndVerify(t, repo, payloadPath, payloadSHA, runShim)
+	testShimInvalidLocks(t, repo, payloadSHA, runShim)
+}
+
+func testShimAgentIgnoresOverride(t *testing.T, repo, fakeBin string, runShim shimRunFunc) {
+	t.Helper()
+	otherSHA := strings.Repeat("a", 64)
+	for _, agentEnv := range []string{"TBD_AGENT=claude-code", "CLAUDECODE=1"} {
+		t.Run("ignores TBD_BIN when "+agentEnv, func(t *testing.T) {
+			cache := t.TempDir()
+			marker := filepath.Join(t.TempDir(), "curl-called")
+			binDir := t.TempDir()
+			writeExec(t, filepath.Join(binDir, "curl"), fmt.Sprintf("#!/usr/bin/env bash\necho called > %q\nexit 1\n", marker))
+			writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), makeLockText(otherSHA), 0o644)
+			code, out, errOut := runShim(binDir, []string{"TBD_BIN=" + fakeBin, agentEnv, "XDG_CACHE_HOME=" + cache}, "version")
+			if code != 2 || strings.Contains(out, "FROM_FAKE") || !strings.Contains(errOut, "download failed") {
+				t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
+			}
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("expected shim to ignore TBD_BIN and invoke curl: %v", err)
+			}
+		})
+	}
+}
+
+func testShimDownloadsAndVerify(t *testing.T, repo, payloadPath, payloadSHA string, runShim shimRunFunc) {
+	t.Helper()
+	t.Run("downloads and verifies matching sha256 then hits cache", func(t *testing.T) {
+		cache := t.TempDir()
+		marker := filepath.Join(t.TempDir(), "curl-count")
+		binDir := t.TempDir()
+		writeExec(t, filepath.Join(binDir, "curl"), fmt.Sprintf(
+			"#!/usr/bin/env bash\necho 1 >> %q\nout=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=\"$2\"; shift 2; else shift; fi; done\ncp %q \"$out\"\n",
+			marker, payloadPath,
+		))
+		writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), makeLockText(payloadSHA), 0o644)
+		code, out, errOut := runShim(binDir, []string{"XDG_CACHE_HOME=" + cache}, "hi")
+		if code != 0 || strings.TrimSpace(out) != "FROM_PAYLOAD hi" {
+			t.Fatalf("first run: code=%d out=%q err=%q", code, out, errOut)
+		}
+		code, out, errOut = runShim(binDir, []string{"XDG_CACHE_HOME=" + cache}, "again")
+		if code != 0 || strings.TrimSpace(out) != "FROM_PAYLOAD again" {
+			t.Fatalf("cached run: code=%d out=%q err=%q", code, out, errOut)
+		}
+		raw, err := os.ReadFile(marker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Split(strings.TrimSpace(string(raw)), "\n"); len(lines) != 1 {
+			t.Fatalf("expected 1 download, got %d", len(lines))
+		}
+	})
+
+	t.Run("rejects sha256 mismatch and leaves no cached binary", func(t *testing.T) {
+		cache := t.TempDir()
+		binDir := t.TempDir()
+		writeExec(t, filepath.Join(binDir, "curl"), "#!/usr/bin/env bash\nout=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=\"$2\"; shift 2; else shift; fi; done\necho tampered > \"$out\"\n")
+		writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), makeLockText(payloadSHA), 0o644)
+		code, _, errOut := runShim(binDir, []string{"XDG_CACHE_HOME=" + cache}, "version")
+		if code != 2 || !strings.Contains(errOut, "sha256 mismatch") {
+			t.Fatalf("code=%d err=%q", code, errOut)
+		}
+		cached := filepath.Join(cache, "tbd", "0.1.0", payloadSHA, "tbd")
+		if _, err := os.Stat(cached); err == nil {
+			t.Fatalf("tampered binary was installed at %s", cached)
+		}
+	})
+}
+
+func testShimInvalidLocks(t *testing.T, repo, payloadSHA string, runShim shimRunFunc) {
+	t.Helper()
+	t.Run("rejects invalid tbd.lock", func(t *testing.T) {
+		badLocks := []string{
+			makeLockText("short"),
+			makeLockText(payloadSHA) + "unknown=1\n",
+			makeLockText(payloadSHA) + "version=0.1.0\n",
+		}
+		for i, content := range badLocks {
+			writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), content, 0o644)
+			code, _, errOut := runShim("", []string{"XDG_CACHE_HOME=" + t.TempDir()}, "version")
+			if code != 2 || !strings.Contains(errOut, "invalid") {
+				t.Fatalf("case %d: code=%d err=%q", i, code, errOut)
+			}
+		}
+	})
+}
+
+func TestInitSetupDriftDetectRoundTrip(t *testing.T) {
+	tmp := t.TempDir()
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitOut(t, repo, "init", "-q", "-b", "main")
+	runGitOut(t, repo, "config", "user.name", "dev")
+	runGitOut(t, repo, "config", "user.email", "dev@example.invalid")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitOut(t, repo, "add", "README.md")
+	runGitOut(t, repo, "commit", "-qm", "init")
+
+	lockFile := filepath.Join(tmp, "tbd.lock")
+	if err := os.WriteFile(lockFile, []byte(makeLockText(strings.Repeat("b", 64))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(repo)
+	var out, errOut bytes.Buffer
+	if rc := runInit([]string{"--mode", "queue", "--lock", lockFile}, &out, &errOut); rc != 0 {
+		t.Fatalf("init rc=%d out=%s err=%s", rc, out.String(), errOut.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if rc := runDrift(nil, &out, &errOut); rc != 0 {
+		t.Fatalf("drift rc=%d out=%s err=%s", rc, out.String(), errOut.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if rc := runDetect(nil, &out, &errOut); rc != 0 {
+		t.Fatalf("detect rc=%d out=%s err=%s", rc, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), "TBD-START current") {
+		t.Fatalf("expected TBD-START current, got:\n%s", out.String())
+	}
+
+	cp := filepath.Join(repo, ".tbd", "checkpoints.txt")
+	if err := os.WriteFile(cp, []byte("modified\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if rc := runDrift(nil, &out, &errOut); rc != 1 || !strings.Contains(out.String(), "TBD-DRIFT-CHANGED") {
+		t.Fatalf("expected drift rc=1 CHANGED, got rc=%d out=%s err=%s", rc, out.String(), errOut.String())
+	}
+
+	foreign := filepath.Join(tmp, "foreign")
+	if err := os.MkdirAll(filepath.Join(foreign, ".tbd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitOut(t, foreign, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(foreign, ".tbd", "config"), []byte("TBD_MODE=queue\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(foreign)
+	out.Reset()
+	errOut.Reset()
+	if rc := runDetect(nil, &out, &errOut); rc != 0 || !strings.Contains(out.String(), "TBD-START foreign") {
+		t.Fatalf("expected foreign, got rc=%d out=%s err=%s", rc, out.String(), errOut.String())
+	}
+}
+
+func TestReleaseAndPrePushRejectAgentOverride(t *testing.T) {
+	t.Setenv("TBD_AGENT", "claude-code")
+	t.Setenv("TBD_ADMIN_LAND", "1")
+	t.Setenv("TBD_RELEASE_MANAGER", "1")
+
+	var out, errOut bytes.Buffer
+	if rc := runRelease([]string{"tag", "v0.1.0"}, &out, &errOut); rc != core.ExitViolation || !strings.Contains(errOut.String(), "TBD-HUMAN-CHECK guard-release") {
+		t.Fatalf("release as agent: rc=%d err=%q", rc, errOut.String())
+	}
+
+	tmp := t.TempDir()
+	runGitOut(t, tmp, "init", "-q", "-b", "main")
+	cfgBytes, err := readTemplate("templates/tbd/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, ".tbd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".tbd", "config.yaml"), cfgBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(tmp)
+	out.Reset()
+	errOut.Reset()
+	stdin := strings.NewReader("refs/heads/main " + strings.Repeat("1", 40) + " refs/heads/main " + strings.Repeat("0", 40) + "\n")
+	if rc := runPrePush([]string{"origin"}, stdin, &out, &errOut); rc != core.ExitViolation || !strings.Contains(errOut.String(), "TBD-HUMAN-CHECK guard-release") {
+		t.Fatalf("pre-push admin override as agent: rc=%d err=%q", rc, errOut.String())
+	}
+}
+
+func TestEnsureGHPinnedDigests(t *testing.T) {
+	b, err := readTemplate("templates/shim/ensure-gh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if strings.Contains(text, "UNPINNED") {
+		t.Fatal("ensure-gh still contains UNPINNED placeholder")
+	}
+	re := regexp.MustCompile(`sha="([0-9a-f]{64})"`)
+	matches := re.FindAllStringSubmatch(text, -1)
+	if len(matches) != 2 {
+		t.Fatalf("expected 2 pinned 64-hex sha256 digests in ensure-gh, got %d", len(matches))
+	}
+}

@@ -1,0 +1,145 @@
+package core
+
+import (
+	"regexp"
+	"strings"
+)
+
+const wordEnd = `(\\"|[[:space:]"'` + "`" + `;&|()<>{}\$]|$)`
+
+const (
+	patNoVerify       = `--no-verify`
+	patCommitN        = `git[^"]*[[:space:]]commit[^"]*[[:space:]]-[a-zA-Z]*n[a-zA-Z]*` + wordEnd
+	patHooksRead      = `(^|[(;&|])[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?core\.hooksPath[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*($|[);&|])|` + "`" + `[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?core\.hooksPath[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*` + "`"
+	patHooksDisable   = `core\.hooksPath|HUSKY=0|LEFTHOOK=0`
+	patFishHooks      = `set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(HUSKY|LEFTHOOK)[[:space:]]+0`
+	patForcePush      = `git[^"]*[[:space:]]push[^"]*([[:space:]](-f|--force|--force-with-lease)(=|` + wordEnd + `)|[[:space:]][+][A-Za-z0-9_./-]+)`
+	patGhPrCreate     = `gh[[:space:]]+pr[[:space:]]+create`
+	patCheckoutSwitch = `git[^"]*[[:space:]](checkout[^"]*[[:space:]]-[a-zA-Z]*[bB]|switch[^"]*[[:space:]](-[a-zA-Z]*[cC]|--(force-)?create(=|` + wordEnd + `)))`
+	patBranchNew      = `git[^"]*[[:space:]]branch[[:space:]]+[^-[:space:]\\]`
+	patWorktreeAdd    = `git[^"]*[[:space:]]worktree[[:space:]]+add`
+	patWorktreeDetach = `worktree[[:space:]]+add[^"]*(--detach|[[:space:]]-d[[:space:]])`
+	patGitMerge       = `git[^"]*[[:space:]]merge` + wordEnd
+	patReleaseSh      = `TBD_RELEASE_MANAGER=|TBD_ADMIN_LAND=|release\.sh[[:space:]]+(tag|cut|pick|retire)|\btbd[[:space:]]+release[[:space:]]+(tag|cut|pick|retire)`
+	patFishRelease    = `set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(TBD_RELEASE_MANAGER|TBD_ADMIN_LAND)([[:space:]]|$)`
+	patTbdApprove     = `/tbd[[:space:]]+approve`
+	patHTTPCLI        = `(^|[^a-zA-Z0-9_-])(gh|curl|wget)[[:space:]]`
+	patTrailerCmd     = `git[^"]*[[:space:]](commit|interpret-trailers)|--trailer`
+	patHumanTrailer   = `Reviewed-by|TBD-Large-Change`
+)
+
+func stripLineContinuations(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] == '\\' {
+			j := i
+			for j < len(s) && s[j] == '\\' {
+				j++
+			}
+			count := j - i
+			if count%2 == 1 && j < len(s) && s[j] == '\n' {
+				b.WriteString(s[i : j-1])
+				i = j + 1
+				continue
+			}
+			b.WriteString(s[i:j])
+			i = j
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func anyLineMatches(lines []string, pattern string) bool {
+	re := regexp.MustCompile(pattern)
+	for _, line := range lines {
+		if re.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasHooksSwitch(lines []string) bool {
+	reHooksRead := regexp.MustCompile(patHooksRead)
+	reHooksDisable := regexp.MustCompile(patHooksDisable)
+	for _, line := range lines {
+		cur := line
+		for {
+			loc := reHooksRead.FindStringIndex(cur)
+			if loc == nil {
+				break
+			}
+			cur = cur[:loc[0]] + cur[loc[1]:]
+		}
+		if reHooksDisable.MatchString(cur) {
+			return true
+		}
+	}
+	return false
+}
+
+func blockDecision(reason string) GuardDecision {
+	return GuardDecision{Kind: DecisionBlock, Reason: reason}
+}
+
+func humanBlock(checkpoint, reason string) GuardDecision {
+	return GuardDecision{Kind: DecisionBlock, Checkpoint: checkpoint, Reason: reason}
+}
+
+func askDecision(checkpoint, reason string) GuardDecision {
+	return GuardDecision{Kind: DecisionAsk, Checkpoint: checkpoint, Reason: reason}
+}
+
+func checkLinePolicies(lines []string, createsBranch bool, remoteBranch string) (GuardDecision, bool) {
+	if anyLineMatches(lines, patNoVerify) {
+		return blockDecision("--no-verify でフックを飛ばさない。失敗の理由を直す"), true
+	}
+	if anyLineMatches(lines, patCommitN) {
+		return blockDecision("git commit -n でフックを飛ばさない"), true
+	}
+	if hasHooksSwitch(lines) || anyLineMatches(lines, patFishHooks) {
+		return blockDecision("フックの無効化はしない"), true
+	}
+	if anyLineMatches(lines, patForcePush) {
+		return blockDecision("force push はしない（trunk は書き換えない。直すなら revert）"), true
+	}
+	if anyLineMatches(lines, patGhPrCreate) {
+		return blockDecision("PR は作らない。tbd land（.tbd/bin/tbd land）で queue に出す"), true
+	}
+	if anyLineMatches(lines, patCheckoutSwitch) {
+		return blockDecision("ブランチは作らない。作業の切り替えは git stash、並行作業は git worktree add --detach"), true
+	}
+	if anyLineMatches(lines, patBranchNew) {
+		return blockDecision("ブランチは作らない"), true
+	}
+	if createsBranch {
+		return blockDecision("ブランチは作らない。作業の切り替えは git stash、並行作業は git worktree add --detach"), true
+	}
+	if remoteBranch != "" {
+		short := remoteBranch
+		if _, after, ok := strings.Cut(remoteBranch, "/"); ok {
+			short = after
+		}
+		return blockDecision("リモートにだけある " + short + " を checkout / switch すると、同じ名前のブランチができる。見るだけなら git checkout --detach " + remoteBranch), true
+	}
+	if anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach) {
+		return blockDecision("worktree はブランチを作らず git worktree add --detach <dir> origin/main で作る"), true
+	}
+	if anyLineMatches(lines, patGitMerge) {
+		return blockDecision("git merge はしない。同期は rebase（tbd land / git pull --rebase）"), true
+	}
+	if anyLineMatches(lines, patReleaseSh) || anyLineMatches(lines, patFishRelease) {
+		return humanBlock("guard-release", "リリース操作と管理者による反映は人が行う"), true
+	}
+	if anyLineMatches(lines, patTbdApprove) && anyLineMatches(lines, patHTTPCLI) {
+		return humanBlock("guard-approve", "/tbd approve は人が GitHub で付ける承認。エージェントは書かない（tbd land の案内を人に伝える）"), true
+	}
+	if anyLineMatches(lines, patTrailerCmd) && anyLineMatches(lines, patHumanTrailer) {
+		return humanBlock("guard-trailer", "Reviewed-by: / TBD-Large-Change: は人が付ける。エージェントは付けない"), true
+	}
+	return GuardDecision{}, false
+}
