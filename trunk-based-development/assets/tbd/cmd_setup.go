@@ -10,6 +10,12 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
+// v1 fetched its last-green tag by name; once the tag is gone from the remote, such a line makes every git fetch fail.
+const (
+	v1LastGreenFetch        = `^\+refs/tags/last-green\*?:refs/tags/last-green\*?$`
+	gitConfigNothingToUnset = 5
+)
+
 func runSetup(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, "usage: tbd setup")
@@ -62,6 +68,9 @@ func runSetupWithConfig(root string, cfg *core.Config, stdout, stderr io.Writer)
 		if _, err := gitRun(defaultCmdTimeout, root, "config", kv[0], kv[1]); err != nil {
 			return fmt.Errorf("git config %s: %w", kv[0], err)
 		}
+	}
+	if res, err := gitRun(defaultCmdTimeout, root, "config", "--unset-all", "remote.origin.fetch", v1LastGreenFetch); err != nil && res.exitCode != gitConfigNothingToUnset {
+		return fmt.Errorf("git config --unset-all remote.origin.fetch: %w", err)
 	}
 
 	curRes, err := gitRun(defaultCmdTimeout, root, "symbolic-ref", "--short", "-q", "HEAD")

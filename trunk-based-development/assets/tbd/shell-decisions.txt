@@ -415,9 +415,11 @@ cmd_setup.go	runSetupWithConfig	current != "(detached)"	branch	report: excludes 
 cmd_setup.go	runSetupWithConfig	current != cfg.Trunk	branch	report: checks whether HEAD is on a branch other than cfg.Trunk
 cmd_setup.go	runSetupWithConfig	current != cfg.Trunk && current != "(detached)"	branch	report: prints switch-to-trunk hint when checked out on a non-trunk local branch
 cmd_setup.go	runSetupWithConfig	e.IsDir()	branch	filesystem adapter: skips subdirectories while chmod-ing scripts under .githooks and .tbd/bin
+cmd_setup.go	runSetupWithConfig	err != nil && res.exitCode != gitConfigNothingToUnset	branch	git adapter: git config --unset-all exits 5 when no such fetch line is left, which is the normal case
 cmd_setup.go	runSetupWithConfig	if e.IsDir()	nesting	filesystem adapter: skips subdirectories while chmod-ing scripts under .githooks and .tbd/bin
 cmd_setup.go	runSetupWithConfig	len(others) > 0	branch	report: prints the extra-local-branches warning only when at least one exists
 cmd_setup.go	runSetupWithConfig	range entries	nesting	filesystem adapter: iterates directory entries of .githooks and .tbd/bin to mark them executable
+cmd_setup.go	runSetupWithConfig	res.exitCode != gitConfigNothingToUnset	branch	git adapter: git config --unset-all exits 5 when no such fetch line is left, which is the normal case
 cmd_setup.go	runSetupWithConfig	s != ""	branch	git adapter: keeps "(detached)" sentinel when git symbolic-ref returns empty output
 cmd_trunk_policy.go	runTrunkPolicy	!exists	branch	git adapter: skips policy check on the push that first introduces .tbd/config.yaml
 cmd_trunk_policy.go	runTrunkPolicy	after == ""	branch	env/event: falls back to GITHUB_SHA when push event after SHA is empty (line 34)
