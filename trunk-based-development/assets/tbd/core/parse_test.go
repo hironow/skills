@@ -166,7 +166,7 @@ func TestParseGitAndLogHelpers(t *testing.T) {
 	if got := TailNonEmptyLines("a\n\nb\nc\n", 2); !slices.Equal(got, []string{"b", "c"}) {
 		t.Errorf("TailNonEmptyLines = %v", got)
 	}
-	if got := StripJobLogPrefix("\xef\xbb\xbf2026-01-01T00:00:00.1234567Z hi"); got != "hi\n" {
+	if got := StripJobLogPrefix("\xef\xbb\xbf2026-01-01T00:00:00.1234567Z FAIL\tpkg\t0.4s"); got != "FAIL\tpkg\t0.4s\n" {
 		t.Errorf("StripJobLogPrefix = %q", got)
 	}
 }

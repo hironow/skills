@@ -131,9 +131,6 @@ func IsAwaitingOnly(jobs []WorkflowJob) bool {
 func StripJobLogPrefix(raw string) string {
 	var b strings.Builder
 	for line := range strings.SplitSeq(raw, "\n") {
-		if idx := strings.LastIndexByte(line, '\t'); idx >= 0 {
-			line = line[idx+1:]
-		}
 		line = strings.TrimPrefix(line, "\xef\xbb\xbf")
 		if _, after, ok := strings.Cut(line, " "); ok && len(line) > 20 && strings.Contains(line[:20], "T") && strings.Contains(line[:20], "-") {
 			line = after
@@ -198,6 +195,18 @@ func rejectStepSucceeded(jobs []WorkflowJob, step string) bool {
 	return slices.ContainsFunc(jobs, func(j WorkflowJob) bool {
 		return j.Name == RejectJobName && slices.Contains(j.Steps, JobStep{Name: step, Conclusion: "success"})
 	})
+}
+
+// FailedStepLines returns the last n lines before the runner's last error line; a job log goes on with cleanup steps.
+func FailedStepLines(jobLog string, n int) []string {
+	lines := strings.Split(jobLog, "\n")
+	for i, line := range slices.Backward(lines) {
+		if strings.HasPrefix(line, "##[error]") {
+			lines = lines[:i+1]
+			break
+		}
+	}
+	return TailNonEmptyLines(strings.Join(lines, "\n"), n)
 }
 
 func FormatNeedsApprovalLines(lines []string) []string {

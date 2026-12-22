@@ -122,15 +122,15 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "TBD-NO-RESULT %d\n", runID)
 			return core.ExitNoResult
 		case core.LandPostWarn:
-			printTailLines(failed.LogText(), 40, stderr)
+			printFailedSteps(failed.Logs, stderr)
 			fmt.Fprintf(stderr, "! TBD: trunk には入った（%s）。ただし queue の後処理が失敗した\n", sha[:min(7, len(sha))])
 			return core.ExitOK
 		case core.LandUnread:
-			printTailLines(failed.LogText(), 40, stderr)
+			printFailedSteps(failed.Logs, stderr)
 			fmt.Fprintf(stderr, "✗ TBD: ログを取れず、結果が分からない。gh run view %d で確かめる（確かめるまで出し直さない）\n", runID)
 			return core.ExitConfigError
 		default:
-			printTailLines(failed.LogText(), 40, stderr)
+			printFailedSteps(failed.Logs, stderr)
 			fmt.Fprintln(stderr, "✗ TBD: queue で不合格（上記）。ローカルで直し、ビルドが通ってから再実行する")
 			return core.ExitViolation
 		}
@@ -179,8 +179,11 @@ func printAwaitingSummary(logText, ref string, stdout, stderr io.Writer) {
 	fmt.Fprintf(stdout, "⏳ 人の承認待ち。%s は queue に残してある。admin / maintain の人が issue に /tbd approve <sha> とコメントすると再検証される\n", ref)
 }
 
-func printTailLines(s string, n int, w io.Writer) {
-	for _, l := range core.TailNonEmptyLines(s, n) {
-		fmt.Fprintln(w, l)
+func printFailedSteps(logs []core.JobLog, w io.Writer) {
+	for _, l := range logs {
+		fmt.Fprintf(w, "── %s\n", l.Job)
+		for _, line := range core.FailedStepLines(l.Text, 40) {
+			fmt.Fprintln(w, line)
+		}
 	}
 }

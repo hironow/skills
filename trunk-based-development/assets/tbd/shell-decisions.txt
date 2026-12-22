@@ -266,6 +266,8 @@ cmd_land.go	runLand	len(shas) == 0	branch	git adapter: exits cleanly when HEAD h
 cmd_land.go	runLand	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
 cmd_land.go	runLand	runInfo.Conclusion == "success"	branch	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
 cmd_land.go	runLand	range failed.Unread	nesting	report: names each job log gh could not fetch and gh's reason before the result is classified
+cmd_land.go	printFailedSteps	core.FailedStepLines(l.Text, 40)	pingpong	report: prints a header per failed job, then the lines FailedStepLines picks from its log
+cmd_land.go	printFailedSteps	range core.FailedStepLines(l.Text, 40)	nesting	report: prints the picked lines of each failed job
 cmd_land.go	waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
 cmd_land.go	waitForQueueRun	if err == nil && len(runs) > 0	nesting	polling: stops waiting when listWorkflowRuns succeeds with at least one run
 cmd_land.go	waitForQueueRun	if pollSec > 0	nesting	polling: sleeps pollSec seconds between run-discovery polls (0 disables sleep in tests)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,17 @@ func TestClassifyLandFailure(t *testing.T) {
 		if got := ClassifyLandFailure(tc.failed, tc.conclusion, tc.queueExists, tc.onTrunk); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestFailedStepLines(t *testing.T) {
+	log := "setup\n--- FAIL: TestExample\n##[error]Process completed with exit code 1.\ncleanup\n"
+	want := []string{"--- FAIL: TestExample", "##[error]Process completed with exit code 1."}
+	if got := FailedStepLines(log, 2); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := FailedStepLines("a\nlost here\n", 1); !slices.Equal(got, []string{"lost here"}) {
+		t.Errorf("without an error line got %q", got)
 	}
 }
 
