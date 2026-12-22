@@ -208,11 +208,13 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 
 ### Checking drift and upgrading
 
-Upgrade a v2 repository in one commit:
+Upgrade a v2 repository in one commit, because the `tbd-*.yaml` workflows and the binary rely on each other's version:
 
-1. Get the new release's binary and `tbd.lock` as in "Start here", and replace `.tbd/tbd.lock`.
-2. Run `tbd drift`. For the new version of a file, run the new binary's `tbd init` with the same `--mode` and `--runs-on` in an empty scratch Git repository.
-3. Copy each `TBD-DRIFT-CHANGED` and `TBD-DRIFT-MISSING` file from there, except two that hold the repository's own settings: in `.claude/settings.json` add only the entry that the line names, and correct `.tbd/config.yaml` by hand. Compare each `TBD-DRIFT-FITTED` file, take over what the release changed, and keep the repository's own changes.
+1. Get the new release's binary and `tbd.lock` as in "Start here", and, into another directory, the binary of the release that `.tbd/tbd.lock` still names.
+2. Run `tbd init` of each binary, with the repository's `--mode` and `--runs-on`, in an empty scratch Git repository of its own. The difference between the two is what the release changed.
+3. Replace `.tbd/tbd.lock` with the new one and run `tbd drift`. Copy each `TBD-DRIFT-CHANGED` and `TBD-DRIFT-MISSING` file from the new scratch repository, except two that hold the repository's own settings: in `.claude/settings.json` add or correct only the entry that the line names (copy the file when it is missing altogether), and correct `.tbd/config.yaml` by hand.
+4. `drift` cannot tell a stale workflow from a fitted one (both print `TBD-DRIFT-FITTED`, which does not count as drift), so take over what the release changed in each such file, and keep the repository's own changes. Delete the managed files that the new release dropped.
+5. Run the repository's own checks, and land the commit with a person's approval. Then an admin runs `tbd apply-github` when the release changed the GitHub settings, every clone runs `tbd setup`, and every machine updates its installed copy of this skill.
 
 Verify managed files at any time (read-only):
 
