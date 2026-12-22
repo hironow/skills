@@ -250,6 +250,7 @@ cmd_land.go	runLand	*noWait	branch	orchestration: returns immediately after push
 cmd_land.go	runLand	attempt <= 3	branch	retry policy: bounds stale-trunk rebase-and-repush attempts to 3
 cmd_land.go	runLand	cfg.Mode != "queue"	branch	orchestration: rejects tbd land in direct mode and instructs the user to push directly
 cmd_land.go	runLand	core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk)	pingpong	pingpong: ParsePollSeconds runs before git/gh push-and-poll loop; ClassifyLandFailure classifies failure using the fetched run, jobs, logs, and refs
+cmd_land.go	runLand	core.IsAwaitingOnly(failed.Jobs)	pingpong	report: adds the rerun hint when tbd-approve would not restart the check by itself, the same test approve-requeue makes
 cmd_land.go	runLand	err != nil && !*noWait	branch	I/O guard: requires a GitHub slug only when waiting for CI (--no-wait skips GitHub API calls)
 cmd_land.go	runLand	err != nil || !clean	branch	git adapter: refuses to fetch/rebase when the working tree is dirty or status check fails
 cmd_land.go	runLand	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for land
@@ -261,6 +262,7 @@ cmd_land.go	runLand	if len(shas) == 0	nesting	git adapter: exits cleanly when HE
 cmd_land.go	runLand	if runID == 0	nesting	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
 cmd_land.go	runLand	if runInfo.Conclusion == "success"	nesting	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
 cmd_land.go	runLand	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
+cmd_land.go	runLand	lsRemote.exitCode != lsRemoteNoMatch	branch	git adapter: only ls-remote's "no such ref" status counts as gone; a failed request leaves the ref in doubt
 cmd_land.go	runLand	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
 cmd_land.go	runLand	runInfo.Conclusion == "success"	branch	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
 cmd_land.go	runLand	range failed.Unread	nesting	report: names each job log gh could not fetch and gh's reason before the result is classified
@@ -434,7 +436,7 @@ gh.go	ghAPIError.Error	e.reason != ""	branch	report: appends the reason core.GHF
 gh.go	ghClient.api	body != nil	branch	gh adapter: marshals JSON request body and passes --input - only when a body is provided
 gh.go	ghClient.api	paginate	branch	gh adapter: passes --paginate to gh api only when caller requested all pages
 gh.go	ghClient.createIssue	len(assignees) > 0	branch	gh adapter: omits assignees from the POST /issues JSON payload when empty
-gh.go	ghClient.failedRun	core.IsFailedJobConclusion(j.Conclusion)	pingpong	pingpong: fetches job list then filters with IsFailedJobConclusion so job logs are downloaded only for failed/cancelled jobs
+gh.go	ghClient.failedRun	core.StripTerminalControls(j.Name)	pingpong	pingpong: fetches job list, cleans each name, then filters with IsFailedJobConclusion so job logs are downloaded only for failed/cancelled jobs
 gh.go	ghClient.failedRun	core.StripTerminalControls(string(log))	pingpong	pingpong: cleans each downloaded log before the next job's log is fetched
 gh.go	ghClient.jobLog	apiErr.reason == core.GHUnknownFlag	branch	gh adapter: repeats the request without the flag when gh is older than 2.97 and does not know it
 gh.go	ghClient.jobLog	errors.As(err, &apiErr) && apiErr.reason == core.GHUnknownFlag	branch	gh adapter: repeats the request without the flag when gh is older than 2.97 and does not know it
@@ -442,7 +444,6 @@ gh.go	ghClient.greenRunsCount	range runs	nesting	DTO mapping: collects run concl
 gh.go	ghClient.isApproved	core.CanApprovePermission(perm)	pingpong	pingpong: fetches collaboratorPermission for a candidate login and checks CanApprovePermission to stop on the first valid approver
 gh.go	ghClient.isApproved	core.IsApprovalCandidate(cm, fullSHA, since, agentLogins)	pingpong	pingpong: fetches comments for each issue and filters with IsApprovalCandidate so collaboratorPermission is queried only for candidates
 gh.go	ghClient.isApproved	range comments	nesting	orchestration: scans each issue comment to find the first eligible human approval
-gh.go	ghClient.listAttemptJobs	range p.Jobs	nesting	DTO mapping: flattens paginated ghJob entries into core.WorkflowJob
 gh.go	ghClient.listIssues	label != ""	branch	gh adapter: omits the labels query parameter when caller requested all labels
 gh.go	ghClient.listWorkflowRuns	len(params) > 0	branch	gh adapter: appends encoded query string only when caller passed query parameters
 gh.go	resolveRepoSlug	env != ""	branch	env/event: prefers GITHUB_REPOSITORY over parsing the local origin remote URL

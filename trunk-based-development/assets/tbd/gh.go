@@ -591,19 +591,26 @@ func (c *ghClient) listAttemptJobs(slug string, runID int64, attempt int) ([]cor
 	if err != nil {
 		return nil, err
 	}
-	pages, err := decodePaginatedObjects[struct {
-		Jobs []ghJob `json:"jobs"`
-	}](raw)
+	jobs, err := decodeJobPages(raw)
 	if err != nil {
 		return nil, err
 	}
-	var out []core.WorkflowJob
-	for _, p := range pages {
-		for _, j := range p.Jobs {
-			out = append(out, j.workflowJob())
-		}
+	out := make([]core.WorkflowJob, len(jobs))
+	for i, j := range jobs {
+		out[i] = j.workflowJob()
 	}
 	return out, nil
+}
+
+func decodeJobPages(raw []byte) ([]ghJob, error) {
+	pages, err := decodePaginatedObjects[struct {
+		Jobs []ghJob `json:"jobs"`
+	}](raw)
+	var jobs []ghJob
+	for _, p := range pages {
+		jobs = append(jobs, p.Jobs...)
+	}
+	return jobs, err
 }
 
 func (c *ghClient) failedRun(slug string, runID int64) core.FailedRun {
@@ -611,18 +618,17 @@ func (c *ghClient) failedRun(slug string, runID int64) core.FailedRun {
 	if err != nil {
 		return core.FailedRun{Unread: []string{err.Error()}}
 	}
-	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs?per_page=100", nil, false)
+	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs?per_page=100", nil, true)
 	if err != nil {
 		return core.FailedRun{Unread: []string{err.Error()}}
 	}
-	var resp struct {
-		Jobs []ghJob `json:"jobs"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
+	jobs, err := decodeJobPages(raw)
+	if err != nil {
 		return core.FailedRun{Unread: []string{fmt.Sprintf("decode jobs: %v", err)}}
 	}
 	var failed core.FailedRun
-	for _, j := range resp.Jobs {
+	for _, j := range jobs {
+		j.Name = core.StripTerminalControls(j.Name)
 		failed.Jobs = append(failed.Jobs, j.workflowJob())
 		if !core.IsFailedJobConclusion(j.Conclusion) {
 			continue

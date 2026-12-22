@@ -28,9 +28,10 @@ type landScenario struct {
 }
 
 const (
-	rejectNoResult = `{"id":2,"name":"reject","conclusion":"success","steps":[{"name":"` + core.NoResultStepName + `","conclusion":"success"}]}`
-	rejectDropped  = `{"id":2,"name":"reject","conclusion":"success","steps":[{"name":"` + core.NoResultStepName + `","conclusion":"skipped"}]}`
-	failedBuild    = `{"id":1,"name":"queue-build","conclusion":"failure","steps":[]}`
+	rejectDropped       = `{"id":2,"name":"reject","conclusion":"success","steps":[{"name":"` + core.NoResultStepName + `","conclusion":"skipped"},{"name":"` + core.AskStepName + `","conclusion":"skipped"}]}`
+	rejectAsked         = `{"id":2,"name":"reject","conclusion":"success","steps":[{"name":"` + core.NoResultStepName + `","conclusion":"skipped"},{"name":"` + core.AskStepName + `","conclusion":"success"}]}`
+	rejectAskedNoResult = `{"id":2,"name":"reject","conclusion":"success","steps":[{"name":"` + core.NoResultStepName + `","conclusion":"success"},{"name":"` + core.AskStepName + `","conclusion":"success"}]}`
+	failedBuild         = `{"id":1,"name":"queue-build","conclusion":"failure","steps":[]}`
 )
 
 func landJobs(jobs ...string) string { return `{"jobs":[` + strings.Join(jobs, ",") + `]}` }
@@ -119,20 +120,19 @@ func TestLandReadsTheQueueResult(t *testing.T) {
 
 	command := "\x1b[36;1mbash .tbd/bin/tbd queue-verify\x1b[0m"
 	awaitingLog := jobLogLines(command, "TBD-AWAITING-APPROVAL: x", "TBD-NEEDS-APPROVAL abc123 2", "\x1b[31m✗ abc123: sensitive path\x1b[0m")
-	staleLog := jobLogLines(command, "TBD-STALE: x")
+	staleLog := jobLogLines(command, "TBD-STALE: x", "##[error]Process completed with exit code 1.", "cleanup")
 	rejectedLog := jobLogLines(command, "--- FAIL: TestExample", "##[error]Process completed with exit code 1.") + jobLogLines(strings.Split(strings.Repeat("cleanup\n", 60), "\n")...)
-	lostLog := jobLogLines(command, "\x1b]0;title\x07half a line")
 
 	for _, tc := range []landScenario{
-		{name: "awaiting, new gh", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectDropped), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2", "人の承認待ち"}, wantErr: []string{"✗ abc123: sensitive path"}},
-		{name: "awaiting, old gh", gh: "old", run: "failure", jobs: landJobs(failedBuild, rejectDropped), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2"}},
-		{name: "overtaken by the trunk", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: staleLog, keepRef: true, wantCode: core.ExitViolation, wantOut: []string{"（1/3）", "（3/3）"}, wantErr: []string{"3 回続けて"}},
-		{name: "rejected", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectDropped), log: rejectedLog, wantCode: core.ExitViolation, wantErr: []string{"--- FAIL: TestExample", "queue で不合格"}, forbidden: []string{"cleanup"}},
-		{name: "no result", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectNoResult), log: lostLog, keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}},
-		{name: "no result, log of the lost runner is gone", gh: "gone", run: "failure", jobs: landJobs(failedBuild, rejectNoResult), keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}},
-		{name: "cancelled before a job started", gh: "gone", run: "cancelled", jobs: landJobs(`{"id":1,"name":"queue-build","conclusion":"cancelled"}`), keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}},
-		{name: "unreadable log, still queued", gh: "gone", run: "failure", jobs: landJobs(failedBuild), keepRef: true, wantCode: core.ExitConfigError, wantErr: []string{"queue-build", "HTTP 404", "gh run view 7"}, forbidden: []string{"TBD-NO-RESULT", "不合格ではない"}},
-		{name: "unreadable log, no longer queued", gh: "gone", run: "failure", jobs: landJobs(failedBuild, rejectDropped), wantCode: core.ExitConfigError, wantErr: []string{"HTTP 404", "gh run view 7"}, forbidden: []string{"queue で不合格"}},
+		{name: "awaiting, new gh", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectAsked), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2", "人の承認待ち"}, wantErr: []string{"✗ abc123: sensitive path"}, forbidden: []string{"gh run rerun"}},
+		{name: "awaiting, another part gave no result", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectAskedNoResult), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"人の承認待ち", "gh run rerun 7 --failed"}},
+		{name: "awaiting, nobody was asked", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"人の承認待ち", "gh run rerun 7 --failed"}},
+		{name: "no result", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: rejectedLog, keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}, wantErr: []string{"--- FAIL: TestExample"}},
+		{name: "awaiting, old gh", gh: "old", run: "failure", jobs: landJobs(failedBuild, rejectAsked), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2"}},
+		{name: "overtaken by the trunk", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectDropped), log: staleLog, keepRef: true, wantCode: core.ExitViolation, wantOut: []string{"（1/3）", "（3/3）"}, wantErr: []string{"3 回続けて"}},
+		{name: "rejected, the reject job is on the second page", gh: "new", run: "failure", jobs: landJobs(failedBuild) + landJobs(rejectDropped), log: rejectedLog, keepRef: true, wantCode: core.ExitViolation, wantErr: []string{"--- FAIL: TestExample", "queue で不合格"}, forbidden: []string{"cleanup"}},
+		{name: "cancelled before a job started", gh: "gone", run: "cancelled", jobs: landJobs(`{"id":1,"name":"queue-build\\u001b[2J","conclusion":"cancelled"}`), keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}},
+		{name: "unreadable log", gh: "gone", run: "failure", jobs: landJobs(failedBuild, rejectDropped), wantCode: core.ExitConfigError, wantErr: []string{"queue-build", "HTTP 404", "gh run view 7"}, forbidden: []string{"TBD-NO-RESULT", "queue で不合格"}},
 		{name: "unreadable job list", gh: "new", run: "failure", jobs: "not json", keepRef: true, wantCode: core.ExitConfigError, wantErr: []string{"gh run view 7"}, forbidden: []string{"TBD-NO-RESULT"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

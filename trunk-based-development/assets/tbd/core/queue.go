@@ -173,27 +173,55 @@ func (f FailedRun) LogText() string {
 	return b.String()
 }
 
+// ClassifyLandFailure trusts the steps of the queue's reject job first: a build log can print any marker.
 func ClassifyLandFailure(failed FailedRun, runConclusion string, queueExists, onTrunk bool) LandOutcome {
-	logText := failed.LogText()
-	noResult := runConclusion == "cancelled" || rejectStepSucceeded(failed.Jobs, NoResultStepName)
+	unread := len(failed.Unread) > 0
+	dropped := failed.dropped()
 	switch {
-	case strings.Contains(logText, "TBD-AWAITING-APPROVAL"), rejectStepSucceeded(failed.Jobs, AskStepName):
-		return LandAwaiting
-	case strings.Contains(logText, "TBD-STALE"):
-		return LandStale
-	case queueExists && (noResult || len(failed.Unread) == 0):
-		return LandNoResult
-	case onTrunk && !queueExists:
+	case onTrunk:
 		return LandPostWarn
-	case len(failed.Unread) > 0:
+	case failed.rejectStep(AskStepName) == "success":
+		return LandAwaiting
+	case failed.overtaken():
+		return LandStale
+	case dropped && !unread:
+		return LandFailed
+	case dropped:
+		return LandUnread
+	case failed.rejectStep(NoResultStepName) == "success":
+		return LandNoResult
+	case strings.Contains("\n"+failed.LogText(), "\nTBD-AWAITING-APPROVAL:"):
+		return LandAwaiting
+	case queueExists && (!unread || runConclusion == "cancelled"):
+		return LandNoResult
+	case unread:
 		return LandUnread
 	}
 	return LandFailed
 }
 
-func rejectStepSucceeded(jobs []WorkflowJob, step string) bool {
-	return slices.ContainsFunc(jobs, func(j WorkflowJob) bool {
-		return j.Name == RejectJobName && slices.Contains(j.Steps, JobStep{Name: step, Conclusion: "success"})
+// dropped reports whether the reject job ran to its end and neither kept the entry nor asked for approval.
+func (f FailedRun) dropped() bool {
+	return f.rejectStep(AskStepName) == "skipped" && f.rejectStep(NoResultStepName) == "skipped" &&
+		!slices.ContainsFunc(f.Jobs, func(j WorkflowJob) bool {
+			return j.Name == RejectJobName && slices.ContainsFunc(j.Steps, func(s JobStep) bool { return IsFailedJobConclusion(s.Conclusion) })
+		})
+}
+
+func (f FailedRun) rejectStep(step string) (conclusion string) {
+	for _, j := range f.Jobs {
+		if i := slices.IndexFunc(j.Steps, func(s JobStep) bool { return s.Name == step }); j.Name == RejectJobName && i >= 0 {
+			return j.Steps[i].Conclusion
+		}
+	}
+	return ""
+}
+
+// overtaken looks only at the line before the error: tbd prints TBD-STALE last, a test that prints it goes on.
+func (f FailedRun) overtaken() bool {
+	return slices.ContainsFunc(f.Logs, func(l JobLog) bool {
+		lines := FailedStepLines(l.Text, 2)
+		return len(lines) == 2 && strings.HasPrefix(lines[0], "TBD-STALE:") && strings.HasPrefix(lines[1], "##[error]")
 	})
 }
 

@@ -8,11 +8,15 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
+
+// lsRemoteNoMatch is git ls-remote --exit-code's status for "no such ref"; any other failure leaves the ref in doubt.
+const lsRemoteNoMatch = 2
 
 func runLand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("land", flag.ContinueOnError)
@@ -105,20 +109,24 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 		for _, reason := range failed.Unread {
 			fmt.Fprintf(stderr, "! TBD: ログを取れなかった: %s\n", reason)
 		}
-		_, queueErr := gitRun(defaultCmdTimeout, root, "ls-remote", "--exit-code", "origin", "refs/heads/"+ref)
-		queueExists := queueErr == nil
+		lsRemote, _ := gitRun(defaultCmdTimeout, root, "ls-remote", "--exit-code", "origin", "refs/heads/"+ref)
+		queueExists := lsRemote.exitCode != lsRemoteNoMatch
 		_, _ = gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk)
 		onTrunk := gitIsAncestor(root, sha, "origin/"+cfg.Trunk)
 
 		switch core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk) {
 		case core.LandAwaiting:
 			printAwaitingSummary(failed.LogText(), ref, stdout, stderr)
+			if !core.IsAwaitingOnly(failed.Jobs) {
+				fmt.Fprintln(stdout, core.FormatApprovalNextHint("false", strconv.FormatInt(runID, 10)))
+			}
 			return core.ExitAwaiting
 		case core.LandStale:
 			fmt.Fprintf(stdout, "… trunk が先に進んだので rebase して出し直す（%d/3）\n", attempt)
 			continue
 		case core.LandNoResult:
-			fmt.Fprintf(stderr, "! TBD: 検証が結果を出す前に止まった。不合格ではない。%s は queue に残してある\n", ref)
+			printFailedSteps(failed.Logs, stderr)
+			fmt.Fprintf(stderr, "! TBD: 検証か、その後の処理が途中で止まった。不合格とは限らない（上のログ）。%s は queue に残してある\n", ref)
 			fmt.Fprintf(stderr, "! TBD: 人が原因を確かめてから gh run rerun %d --failed で検証をやり直す（出し直さない）\n", runID)
 			fmt.Fprintf(stdout, "TBD-NO-RESULT %d\n", runID)
 			return core.ExitNoResult

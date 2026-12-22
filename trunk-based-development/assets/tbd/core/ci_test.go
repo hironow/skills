@@ -48,11 +48,30 @@ func TestIsAwaitingOnlyAndLandClassify(t *testing.T) {
 }
 
 func TestClassifyLandFailure(t *testing.T) {
-	logged := func(text string) FailedRun { return FailedRun{Logs: []JobLog{{Job: "queue-build", Text: text}}} }
-	rejected := func(step string) []WorkflowJob {
-		return []WorkflowJob{{Name: RejectJobName, Steps: []JobStep{{Name: step, Conclusion: "success"}}}}
+	logged := func(text string) FailedRun {
+		return FailedRun{Logs: []JobLog{{Job: "queue-build", Text: "setup\n" + text + "\n##[error]Process completed with exit code 1.\ncleanup\n"}}}
 	}
-	unread := []string{"queue-build: HTTP 404"}
+	// ran adds a reject job that ran the given steps and skipped the others.
+	ran := func(f FailedRun, steps ...string) FailedRun {
+		job := WorkflowJob{Name: RejectJobName}
+		for _, name := range []string{NoResultStepName, AskStepName} {
+			conclusion := "skipped"
+			if slices.Contains(steps, name) {
+				conclusion = "success"
+			}
+			job.Steps = append(job.Steps, JobStep{Name: name, Conclusion: conclusion})
+		}
+		f.Jobs = []WorkflowJob{{Name: "queue-build"}, job}
+		return f
+	}
+	brokenReject := func(f FailedRun) FailedRun {
+		f = ran(f)
+		f.Jobs[1].Steps = append([]JobStep{{Name: "Ensure gh", Conclusion: "failure"}}, f.Jobs[1].Steps...)
+		return f
+	}
+	lost := FailedRun{Logs: []JobLog{{Job: "queue-build", Text: "TBD-STALE: x\ncleanup\n"}}}
+	unread := FailedRun{Unread: []string{"queue-build: HTTP 404"}}
+	awaiting, stale, boom := logged("TBD-AWAITING-APPROVAL: x\nTBD-NEEDS-APPROVAL abc 2"), logged("TBD-STALE: x"), logged("boom")
 
 	for _, tc := range []struct {
 		name                 string
@@ -61,18 +80,32 @@ func TestClassifyLandFailure(t *testing.T) {
 		queueExists, onTrunk bool
 		want                 LandOutcome
 	}{
-		{"awaiting in the log", logged("TBD-AWAITING-APPROVAL"), "failure", true, false, LandAwaiting},
-		{"awaiting in the steps, log unread", FailedRun{Jobs: rejected(AskStepName), Unread: unread}, "failure", true, false, LandAwaiting},
-		{"stale", logged("TBD-STALE"), "failure", false, false, LandStale},
-		{"still queued, log read", logged("boom"), "failure", true, false, LandNoResult},
-		{"still queued, no result in the steps, log unread", FailedRun{Jobs: rejected(NoResultStepName), Unread: unread}, "failure", true, false, LandNoResult},
-		{"still queued, cancelled, log unread", FailedRun{Unread: unread}, "cancelled", true, false, LandNoResult},
-		{"still queued, log unread", FailedRun{Unread: unread}, "failure", true, false, LandUnread},
-		{"landed, log unread", FailedRun{Unread: unread}, "failure", false, true, LandPostWarn},
-		{"landed, log read", logged("boom"), "failure", false, true, LandPostWarn},
-		{"dropped, log unread", FailedRun{Unread: unread}, "failure", false, false, LandUnread},
-		{"dropped, cancelled, log unread", FailedRun{Unread: unread}, "cancelled", false, false, LandUnread},
-		{"dropped, log read", logged("boom"), "failure", false, false, LandFailed},
+		{"asked for approval", ran(awaiting, AskStepName), "failure", true, false, LandAwaiting},
+		{"asked for approval, log unread", ran(unread, AskStepName), "failure", true, false, LandAwaiting},
+		{"asked for approval, another part gave no result", ran(awaiting, NoResultStepName, AskStepName), "failure", true, false, LandAwaiting},
+		{"awaiting, the reject job did not run", awaiting, "failure", true, false, LandAwaiting},
+		{"no result", ran(boom, NoResultStepName), "failure", true, false, LandNoResult},
+		{"no result, log unread", ran(unread, NoResultStepName), "failure", true, false, LandNoResult},
+		{"no result, the queue looks empty", ran(boom, NoResultStepName), "failure", false, false, LandNoResult},
+		{"no result, the reject job did not run", boom, "failure", true, false, LandNoResult},
+		{"cancelled, log unread", unread, "cancelled", true, false, LandNoResult},
+		{"dropped", ran(boom), "failure", false, false, LandFailed},
+		{"dropped, the ref stayed", ran(boom), "failure", true, false, LandFailed},
+		{"dropped, a test prints the stale marker", ran(logged("TBD-STALE: x\n--- FAIL: TestStale")), "failure", false, false, LandFailed},
+		{"dropped, a test prints the awaiting marker", ran(awaiting), "failure", false, false, LandFailed},
+		{"dropped as stale", ran(stale), "failure", false, false, LandStale},
+		{"dropped as stale, the ref stayed", ran(stale), "failure", true, false, LandStale},
+		{"awaiting, the reject job broke", brokenReject(awaiting), "failure", true, false, LandAwaiting},
+		{"rejected, the reject job broke", brokenReject(boom), "failure", true, false, LandNoResult},
+		{"no result, a lost test printed the stale marker", ran(lost, NoResultStepName), "failure", true, false, LandNoResult},
+		{"dropped, log unread", ran(unread), "failure", true, false, LandUnread},
+		{"stale in the land job", stale, "failure", false, false, LandStale},
+		{"landed, log read", boom, "failure", false, true, LandPostWarn},
+		{"landed, log unread, the ref stayed", unread, "failure", true, true, LandPostWarn},
+		{"log unread, still queued", unread, "failure", true, false, LandUnread},
+		{"log unread, no longer queued", unread, "failure", false, false, LandUnread},
+		{"cancelled, log unread, no longer queued", unread, "cancelled", false, false, LandUnread},
+		{"log read, no longer queued", boom, "failure", false, false, LandFailed},
 	} {
 		if got := ClassifyLandFailure(tc.failed, tc.conclusion, tc.queueExists, tc.onTrunk); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
