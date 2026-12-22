@@ -47,6 +47,12 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd init: %v\n", err)
 		return core.ExitConfigError
 	}
+	v1Files, err := committedV1Files(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitViolation
+	}
+
 	if err := installManagedTemplates(root, runsOn); err != nil {
 		fmt.Fprintf(stderr, "tbd init: %v\n", err)
 		return core.ExitConfigError
@@ -81,8 +87,46 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		return core.ExitConfigError
 	}
 
+	if err := removeFiles(root, v1Files); err != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", err)
+		return core.ExitConfigError
+	}
 	printInitSummary(stdout, root, slug, mode, runsOn, claudeMsg, badges, hasLock)
+	if len(v1Files) > 0 {
+		fmt.Fprintf(stdout, "v1 のファイルを %d 件消した。前の設定は git show HEAD:.tbd/config で見て、.tbd/config.yaml に移す\n", len(v1Files))
+	}
 	return core.ExitOK
+}
+
+// committedV1Files lists the files of v1 that git tracks. It refuses when a file that init then removes or overwrites
+// holds work that git does not have yet.
+func committedV1Files(root string) ([]string, error) {
+	res, err := gitRun(defaultCmdTimeout, root, "ls-files", "-z", "--", ".tbd")
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	v1 := core.V1FilesIn(core.ParseNULStrings(res.stdout))
+	if len(v1) == 0 {
+		return nil, nil
+	}
+	res, err = gitRun(defaultCmdTimeout, root, "status", "--porcelain", "--untracked-files=all", "--",
+		".tbd", ".githooks", ".github/workflows/tbd-*.yaml", settingsRelPath)
+	if err != nil {
+		return nil, fmt.Errorf("git status: %w", err)
+	}
+	if work := core.UncommittedWork(string(res.stdout)); len(work) > 0 {
+		return nil, fmt.Errorf("v1 から置き換えるファイルに、commit していない変更がある:\n%s", strings.Join(work, "\n"))
+	}
+	return v1, nil
+}
+
+func removeFiles(root string, paths []string) error {
+	for _, path := range paths {
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(path))); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func resolveInitMode(mode, slug string) string {

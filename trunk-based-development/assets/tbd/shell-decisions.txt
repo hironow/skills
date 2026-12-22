@@ -232,6 +232,9 @@ cmd_guard_tool.go	runGuardTool	len(payload.ToolInput) > 0	branch	JSON adapter: u
 cmd_guard_tool.go	runGuardTool	payload.ToolName == "Bash"	branch	I/O/parse dispatch: parses fields.Command as a bash AST only for Bash tool invocations
 cmd_guard_tool.go	writeGuardDecision	d.Checkpoint != ""	branch	report: appends checkpoint metadata to the formatted message only when set on the decision
 cmd_guard_tool.go	writeGuardDecision	switch d.Kind	switch	CLI output: translates core.GuardDecision.Kind into allow/block/ask exit code and JSON hook response
+cmd_init.go	committedV1Files	core.UncommittedWork(string(res.stdout))	pingpong	I/O order: git status is asked only in a repository that has v1 files
+cmd_init.go	committedV1Files	len(v1) == 0	branch	I/O guard: a repository without v1 has nothing to replace, so its uncommitted files do not matter
+cmd_init.go	committedV1Files	len(work) > 0	branch	I/O guard: refuses to replace a file whose content git does not have yet
 cmd_init.go	installManagedTemplates	if mt.mustExec	nesting	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644
 cmd_init.go	installManagedTemplates	if strings.HasPrefix(mt.dst, ".github/workflows/")	nesting	template adapter: rewrites runs-on only on workflow templates under .github/workflows/
 cmd_init.go	installManagedTemplates	mt.mustExec	branch	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644
@@ -243,6 +246,7 @@ cmd_init.go	resolveInitMode	mode != ""	branch	CLI input: honors explicit -mode f
 cmd_init.go	resolveInitMode	slug != ""	branch	I/O guard: probes GitHub ruleset API for auto-mode detection only when a repository slug is known
 cmd_init.go	runInit	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for init
 cmd_init.go	runInit	fs.NArg() != 0	branch	CLI usage: init accepts only flags and no positional arguments
+cmd_init.go	runInit	len(v1Files) > 0	branch	report: names the removed v1 files only when there were any
 cmd_init.go	runInit	mode != ""	branch	CLI input: skips mode validation when -mode is omitted (auto-detected later)
 cmd_init.go	runInit	mode != "" && mode != "queue"	branch	CLI input: checks non-empty -mode is not "queue"
 cmd_init.go	runInit	mode != "" && mode != "queue" && mode != "direct"	branch	CLI input: rejects unsupported -mode values before writing files

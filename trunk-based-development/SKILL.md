@@ -193,9 +193,9 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
 
 v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in one clean commit:
 
-1. Remove legacy `.tbd/bin/*.sh`, `.tbd/config`, `.tbd/version`, `.githooks/*`, and old `.github/workflows/tbd-*.yaml`.
-2. Run `tbd init --lock /path/to/tbd.lock` with the repository's `--mode` and `--runs-on`.
-3. Port existing settings (`build.cmd`, `sensitive_paths`, `postland_workflows`, `repo_files`, toolchain setup, custom `runs-on`, and any `workflow_call` / `external-check` wiring) into `.tbd/config.yaml` and `tbd-queue.yaml` / `tbd-trunk.yaml`. Keep the badge line in the root README, or add it as in "Installing", step 4.
+1. Commit or discard any change in `.tbd/`, `.githooks/`, `.claude/settings.json` and the `tbd-*.yaml` workflows, so that git holds everything the next step replaces.
+2. Run `tbd init --lock /path/to/tbd.lock` with the repository's `--mode` and `--runs-on`. It removes the files only v1 installed (`.tbd/config`, `.tbd/version`, and the v1 scripts in `.tbd/bin/`), overwrites the hooks and the `tbd-*.yaml` workflows, and leaves the repository's own scripts alone.
+3. Port existing settings (`build.cmd`, `sensitive_paths`, `postland_workflows`, `repo_files`, toolchain setup, custom `runs-on`, and any `workflow_call` / `external-check` wiring) from `git show HEAD:.tbd/config` and the old workflows into `.tbd/config.yaml` and `tbd-queue.yaml` / `tbd-trunk.yaml`. Keep the badge line in the root README, or add it as in "Installing", step 4.
 4. Land as a single human-approved commit, run `tbd apply-github` if rulesets changed, run `tbd setup` in each active clone, restart Claude Code, and confirm `tbd drift` exits `0`. Delete the old `last-green` tag from the remote only after every clone ran `tbd setup`: v1 clones fetch that tag by name, and `git fetch` fails there without it.
 
 ### Existing CI, hooks, and protection (B)
