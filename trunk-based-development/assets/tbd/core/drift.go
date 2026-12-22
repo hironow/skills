@@ -191,7 +191,7 @@ func MergeClaudeSettingsMap(cur map[string]any, curTyped, want ClaudeSettings) m
 	if hooksMap == nil {
 		hooksMap = make(map[string]any)
 	}
-	pre := slices.Clone(curTyped.PreToolUse)
+	pre := withoutV1Guard(curTyped.PreToolUse)
 	for _, wm := range want.PreToolUse {
 		if !containsHookMatcher(pre, wm) {
 			pre = append(pre, wm)
@@ -200,6 +200,21 @@ func MergeClaudeSettingsMap(cur map[string]any, curTyped, want ClaudeSettings) m
 	hooksMap["PreToolUse"] = pre
 	cur["hooks"] = hooksMap
 	return cur
+}
+
+const v1GuardCommand = `bash "$CLAUDE_PROJECT_DIR/.tbd/bin/claude-guard.sh"`
+
+func withoutV1Guard(matchers []HookMatcher) []HookMatcher {
+	var kept []HookMatcher
+	for _, m := range matchers {
+		hooks := slices.DeleteFunc(slices.Clone(m.Hooks), func(h HookCommand) bool {
+			return h.Command == v1GuardCommand
+		})
+		if len(hooks) > 0 || len(m.Hooks) == 0 {
+			kept = append(kept, HookMatcher{Matcher: m.Matcher, Hooks: hooks})
+		}
+	}
+	return kept
 }
 
 func containsHookMatcher(list []HookMatcher, want HookMatcher) bool {
