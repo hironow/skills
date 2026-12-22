@@ -55,6 +55,10 @@ func WithoutGitEnv(env []string, keepConfig bool) []string {
 	return kept
 }
 
+func WithoutEnvVar(env []string, key string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, key+"=") })
+}
+
 func SetEnvVar(env []string, key, val string) []string {
 	prefix := key + "="
 	out := make([]string, 0, len(env)+1)

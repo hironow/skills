@@ -44,6 +44,7 @@ func runBuildStage(root string, cfg *core.Config, stage, baseOverride string, st
 	recordOutput := func(flaky bool) {
 		secs := strconv.FormatInt(int64(time.Since(start).Seconds()), 10)
 		_ = writeGitHubOutput(map[string]string{
+			"judged":  "true",
 			"flaky":   strconv.FormatBool(flaky),
 			"seconds": secs,
 		})
@@ -61,7 +62,7 @@ func runBuildStage(root string, cfg *core.Config, stage, baseOverride string, st
 			return core.ExitOK
 		}
 	}
-	env := withoutGitEnvKeepConfig(os.Environ())
+	env := core.WithoutEnvVar(withoutGitEnvKeepConfig(os.Environ()), "GITHUB_OUTPUT")
 	if stage == core.StageLocal && strings.TrimSpace(plan.LocalCheck) != "" {
 		if !runShellCheck(root, env, plan.LocalCheck) {
 			fmt.Fprintln(stderr, "（local: 環境確認に失敗したため手元のビルドを省く）")

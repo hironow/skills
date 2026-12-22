@@ -351,6 +351,10 @@ func HasAwaitingMarker(comments []IssueComment, marker string) bool {
 	return false
 }
 
+func IsFinalPolicyVerdict(exitCode int) bool {
+	return exitCode == ExitViolation || exitCode == ExitAwaiting
+}
+
 func FormatApprovalNextHint(judged, runID string) string {
 	if judged == "true" {
 		return "検証の終わりに tbd-approve がやり直す。もう一度承認しなくてよい"

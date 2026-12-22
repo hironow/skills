@@ -8,7 +8,12 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-func runQueueVerify(args []string, stdout, stderr io.Writer) int {
+func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
+	defer func() {
+		if core.IsFinalPolicyVerdict(code) {
+			_ = writeGitHubOutput(map[string]string{"judged": "true"})
+		}
+	}()
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, "usage: tbd queue-verify")
 		return core.ExitConfigError
@@ -29,12 +34,21 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) int {
 		return core.ExitConfigError
 	}
 	trunk := "origin/" + cfg.Trunk
-	if !gitIsAncestor(root, trunk, sha) {
+	upToDate, err := gitCheckAncestor(root, trunk, sha)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd queue-verify: %v\n", err)
+		return core.ExitConfigError
+	}
+	if !upToDate {
 		fmt.Fprintln(stdout, "TBD-STALE: trunk が先に進んでいる。tbd land が rebase して出し直す")
 		return core.ExitViolation
 	}
 	shas, err := gitRevListReverse(root, []string{trunk + ".." + sha})
-	if err != nil || len(shas) == 0 {
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd queue-verify: %v\n", err)
+		return core.ExitConfigError
+	}
+	if len(shas) == 0 {
 		fmt.Fprintln(stdout, "trunk に対して新しいコミットがない")
 		return core.ExitViolation
 	}

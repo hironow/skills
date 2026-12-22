@@ -1,0 +1,120 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+const judgedLine = "judged=true\n"
+
+func runWithGitHubOutput(t *testing.T, args ...string) (code int, output string) {
+	t.Helper()
+	ghOut := filepath.Join(t.TempDir(), "gh_out")
+	t.Setenv("GITHUB_OUTPUT", ghOut)
+	var out, errBuf bytes.Buffer
+	code = run(args, nil, &out, &errBuf)
+	raw, err := os.ReadFile(ghOut)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	t.Logf("%v: exit %d\n%s%s", args, code, out.String(), errBuf.String())
+	return code, string(raw)
+}
+
+func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
+	const config = "schema_version: 1\ntrunk: main\nmode: queue\n"
+	repo := initTestRepo(t)
+	configPath := filepath.Join(repo, ".tbd/config.yaml")
+	writeFile(t, configPath, config, 0o644)
+	runGitOut(t, repo, "add", ".")
+	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
+	runGitOut(t, repo, "push", "-u", "origin", "main")
+	withCWD(t, repo)
+	t.Setenv("TBD_AGENT", "")
+	t.Setenv("GITHUB_REPOSITORY", "")
+
+	commit := func(path, message string) {
+		runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main")
+		writeFile(t, filepath.Join(repo, path), "x\n", 0o644)
+		runGitOut(t, repo, "add", ".")
+		runGitOut(t, repo, "commit", "-m", message)
+	}
+	for _, tc := range []struct {
+		name       string
+		arrange    func()
+		wantCode   int
+		wantJudged bool
+	}{
+		{"pass leaves the verdict to the build", func() { commit("app.go", "feat: a (Refs #1)") }, core.ExitOK, false},
+		{"violation", func() { commit("app.go", "feat: a") }, core.ExitViolation, true},
+		{"waiting for approval", func() { commit(".github/workflows/ci.yaml", "ci: a (Refs #1)") }, core.ExitAwaiting, true},
+		{"trunk moved ahead", func() {
+			commit("app.go", "feat: a (Refs #1)")
+			runGitOut(t, repo, "push", "origin", "HEAD:refs/heads/main")
+			runGitOut(t, repo, "checkout", "--quiet", "--detach", "HEAD~1")
+		}, core.ExitViolation, true},
+		{"no new commit", func() { runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main") }, core.ExitViolation, true},
+		{"config cannot be read", func() { writeFile(t, configPath, "schema_version: [\n", 0o644) }, core.ExitConfigError, false},
+		{"git cannot check a revert", func() {
+			runGitOut(t, repo, "checkout", "--quiet", "--force", "--detach", "origin/main")
+			runGitOut(t, repo, "revert", "--no-edit", "HEAD")
+			writeFile(t, filepath.Join(repo, ".git/worktrees"), "", 0o644)
+		}, core.ExitConfigError, false},
+		{"git cannot read the trunk", func() {
+			writeFile(t, filepath.Join(repo, ".git/refs/remotes/origin/main"), strings.Repeat("1", 40)+"\n", 0o644)
+		}, core.ExitConfigError, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.arrange()
+			code, output := runWithGitHubOutput(t, "queue-verify")
+			if code != tc.wantCode || strings.Contains(output, judgedLine) != tc.wantJudged {
+				t.Errorf("exit %d, output %q, want exit %d, judged %t", code, output, tc.wantCode, tc.wantJudged)
+			}
+		})
+	}
+}
+
+func TestBuildWritesWhetherItJudged(t *testing.T) {
+	repo := initTestRepo(t)
+	configPath := filepath.Join(repo, ".tbd/config.yaml")
+	writeFile(t, configPath, "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	runGitOut(t, repo, "add", ".")
+	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
+	runGitOut(t, repo, "push", "-u", "origin", "main")
+	writeFile(t, filepath.Join(repo, "app.go"), "x\n", 0o644)
+	runGitOut(t, repo, "add", ".")
+	runGitOut(t, repo, "commit", "-m", "feat: a (Refs #1)")
+	withCWD(t, repo)
+
+	for _, tc := range []struct {
+		name, build string
+		wantCode    int
+		wantJudged  bool
+	}{
+		{"build passes", "  cmd: 'true'\n", core.ExitOK, true},
+		{"build fails", "  cmd: 'false'\n", core.ExitViolation, true},
+		{"no build command", "  cmd: ''\n", core.ExitOK, true},
+		{"build not needed", "  cmd: 'false'\n  skip_paths: ['\\.go$']\n", core.ExitOK, true},
+		{"config cannot be read", "  cmd: [\n", core.ExitConfigError, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeFile(t, configPath, "schema_version: 1\ntrunk: main\nmode: queue\nbuild:\n"+tc.build, 0o644)
+			code, output := runWithGitHubOutput(t, "build", "verify")
+			if code != tc.wantCode || strings.Contains(output, judgedLine) != tc.wantJudged {
+				t.Errorf("exit %d, output %q, want exit %d, judged %t", code, output, tc.wantCode, tc.wantJudged)
+			}
+		})
+	}
+
+	t.Run("the build cannot write the outputs of its step", func(t *testing.T) {
+		writeFile(t, configPath, "schema_version: 1\ntrunk: main\nmode: queue\nbuild:\n  cmd: 'echo inner=true >> \"${GITHUB_OUTPUT:-/dev/null}\"'\n", 0o644)
+		if code, output := runWithGitHubOutput(t, "build", "verify"); code != core.ExitOK || strings.Contains(output, "inner=true") {
+			t.Errorf("exit %d, output %q, want exit 0 without inner=true", code, output)
+		}
+	})
+}

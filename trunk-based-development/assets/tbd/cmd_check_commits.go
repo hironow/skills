@@ -119,7 +119,10 @@ func collectCommitRecord(root string, cfg *core.Config, sha string) (core.Commit
 		return rec, nil
 	}
 	if targets := core.RevertTargets(subject, body); len(targets) > 0 {
-		rec.IsGenuineRevert = gitGenuineRevert(root, sha, targets)
+		rec.IsGenuineRevert, err = gitGenuineRevert(root, sha, targets)
+		if err != nil {
+			return core.CommitRecord{}, err
+		}
 		if rec.IsGenuineRevert {
 			return rec, nil
 		}

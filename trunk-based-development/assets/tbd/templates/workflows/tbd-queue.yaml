@@ -21,7 +21,7 @@ jobs:
       awaiting: ${{ steps.policy.outputs.awaiting }}
       approve: ${{ steps.policy.outputs.approve }}
       reasons: ${{ steps.policy.outputs.reasons }}
-      judged: ${{ steps.judged.outputs.judged }}
+      judged: ${{ steps.policy.outputs.judged == 'true' || steps.build.outputs.judged == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,10 +38,6 @@ jobs:
       - name: Build
         id: build
         run: bash .tbd/bin/tbd build verify
-      - name: Verdict reached
-        id: judged
-        if: always()
-        run: echo "judged=true" >> "$GITHUB_OUTPUT"
 
   land:
     needs: tbd-verify

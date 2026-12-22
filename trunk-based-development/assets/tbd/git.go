@@ -158,39 +158,41 @@ func gitShowFile(root, rev, relPath string) ([]byte, bool, error) {
 	return res.stdout, true, nil
 }
 
-func gitGenuineRevert(root, sha string, targets []string) bool {
+// gitGenuineRevert reports whether sha only undoes targets. An error means that
+// git could not check it, which says nothing about the commit.
+func gitGenuineRevert(root, sha string, targets []string) (bool, error) {
 	if len(targets) == 0 {
-		return false
+		return false, nil
 	}
 	parent, err := gitRevParse(root, sha+"^")
 	if err != nil {
-		return false
+		return false, nil //nolint:nilerr // a root commit has no parent and undoes nothing
 	}
 	wantTree, err := gitRevParse(root, sha+"^{tree}")
 	if err != nil {
-		return false
+		return false, fmt.Errorf("git rev-parse %s^{tree}: %w", sha, err)
 	}
 	tmp, err := os.MkdirTemp("", "tbd-revert-*")
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer func() {
 		_, _ = gitRun(defaultCmdTimeout, root, "worktree", "remove", "--force", tmp)
 		_ = os.RemoveAll(tmp)
 	}()
 	if _, err := gitRun(defaultCmdTimeout, root, "worktree", "add", "--detach", "--quiet", tmp, parent); err != nil {
-		return false
+		return false, fmt.Errorf("git worktree add: %w", err)
 	}
 	for _, target := range targets {
 		if _, err := gitRun(defaultCmdTimeout, tmp, "revert", "--no-commit", target); err != nil {
-			return false
+			return false, nil //nolint:nilerr // the target is unknown or does not revert cleanly
 		}
 	}
 	res, err := gitRun(defaultCmdTimeout, tmp, "write-tree")
 	if err != nil {
-		return false
+		return false, fmt.Errorf("git write-tree: %w", err)
 	}
-	return strings.TrimSpace(string(res.stdout)) == wantTree
+	return strings.TrimSpace(string(res.stdout)) == wantTree, nil
 }
 
 func gitFetchBranch(root, remote, branch string) (string, error) {
@@ -201,8 +203,21 @@ func gitFetchBranch(root, remote, branch string) (string, error) {
 }
 
 func gitIsAncestor(root, ancestor, descendant string) bool {
-	_, err := gitRun(defaultCmdTimeout, root, "merge-base", "--is-ancestor", ancestor, descendant)
-	return err == nil
+	ok, err := gitCheckAncestor(root, ancestor, descendant)
+	return err == nil && ok
+}
+
+// gitCheckAncestor tells "not an ancestor" from a git failure.
+func gitCheckAncestor(root, ancestor, descendant string) (bool, error) {
+	// gitRun returns a cmdResult value struct, never a nil pointer; exitCode is safe to read on error
+	// nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable
+	if res, err := gitRun(defaultCmdTimeout, root, "merge-base", "--is-ancestor", ancestor, descendant); err != nil {
+		if res.exitCode == 1 {
+			return false, nil
+		}
+		return false, fmt.Errorf("git merge-base: %w", err)
+	}
+	return true, nil
 }
 
 func gitIsClean(root string) (bool, error) {

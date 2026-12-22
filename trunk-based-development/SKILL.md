@@ -191,8 +191,8 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 
 ### Existing CI, hooks, and protection (B)
 
-- **Workflow called from the queue (`existing-ci`):** add `workflow_call:` to its `on:`, give its `concurrency` group a fixed name (not `github.workflow`), and call it after a `build-needed` job running `bash .tbd/bin/tbd build-needed`. Pass the outputs to `bash .tbd/bin/tbd called-checks "$BUILD" "$CI"` inside `tbd-verify` (with `if: always()`), and combine `judged` in `tbd-verify.outputs.judged`.
-- **External check (GitHub App):** grant `checks: read`, add a step running `bash .tbd/bin/tbd external-check <app-id> "<check-name>" <minutes>` (refuses GitHub Actions App ID `15368`), and include `steps.external.outputs.judged != 'false'` in `tbd-verify.outputs.judged`.
+- **Workflow called from the queue (`existing-ci`):** add `workflow_call:` to its `on:`, give its `concurrency` group a fixed name (not `github.workflow`), and call it after a `build-needed` job running `bash .tbd/bin/tbd build-needed`. Pass the outputs to `bash .tbd/bin/tbd called-checks "$BUILD" "$CI"` inside `tbd-verify`, in a step after Build with `id: called` and `if: always()`, and set `tbd-verify.outputs.judged` to `(steps.policy.outputs.judged == 'true' || steps.build.outputs.judged == 'true') && steps.called.outputs.judged == 'true'`.
+- **External check (GitHub App):** grant `checks: read`, add a step after Build with `id: external` running `bash .tbd/bin/tbd external-check <app-id> "<check-name>" <minutes>` (refuses GitHub Actions App ID `15368`), and set `tbd-verify.outputs.judged` to `(steps.policy.outputs.judged == 'true' || steps.build.outputs.judged == 'true') && (steps.external.outcome == 'skipped' || steps.external.outputs.judged == 'true')`.
 - **Post-land workflows:** add `workflow_dispatch` and list each workflow filename in `postland_workflows` in `.tbd/config.yaml`.
 - **Hooks (`hook-overlap`):** move checks into `build.local_cmd` or `build.cmd` so `pre-push` does not run them twice.
 - **Trunk protection:** remove classic required checks or rulesets blocking fast-forward after `tbd apply-github` makes `tbd-verify` required.

@@ -363,8 +363,7 @@ cmd_queue_reject.go	runQueueReject	len(args) != 1 || (args[0] != "drop" && args[
 cmd_queue_reject.go	runQueueReject	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is set
 cmd_queue_reject.go	runQueueReject	refName == "" || sha == ""	branch	env/event: exits with ExitConfigError when queue ref or SHA is missing
 cmd_queue_reject.go	runQueueReject	sha == ""	branch	env/event: verifies GITHUB_SHA/SHA is set
-cmd_queue_verify.go	runQueueVerify	!gitIsAncestor(root, trunk, sha)	branch	git adapter: fails fast as stale when origin/<trunk> is not an ancestor of the queue HEAD
-cmd_queue_verify.go	runQueueVerify	err != nil || len(shas) == 0	branch	git adapter: returns error when rev-list fails or contains no commits to verify
+cmd_queue_verify.go	runQueueVerify	!upToDate	branch	git adapter: fails fast as stale when origin/<trunk> is not an ancestor of the queue HEAD
 cmd_queue_verify.go	runQueueVerify	len(args) != 0	branch	CLI usage: queue-verify takes no positional arguments
 cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an empty commit range between origin/<trunk> and HEAD
 cmd_queue_verify.go	runQueueVerify	res.ExitCode != core.ExitOK	branch	orchestration: propagates non-OK exit code from evalCheckCommitsWithConfig
@@ -457,11 +456,13 @@ gh.go	resolveRepoSlug	slug != ""	branch	git adapter: returns the parsed origin r
 gh.go	writeGitHubOutput	len(pairs) == 0	branch	I/O guard: skips opening GITHUB_OUTPUT when there are no key/value pairs to emit
 gh.go	writeGitHubOutput	path == ""	branch	env/event: skips writing outputs when GITHUB_OUTPUT is unset
 gh.go	writeGitHubOutput	path == "" || len(pairs) == 0	branch	I/O guard: no-op when GITHUB_OUTPUT is unset or pairs is empty
+git.go	gitCheckAncestor	res.exitCode == 1	branch	git adapter: merge-base --is-ancestor exits 1 for no and 128 when it cannot answer
 git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
 git.go	gitGenuineRevert	len(targets) == 0	branch	I/O guard: returns false without creating a temporary worktree when no target SHAs are passed
 git.go	gitGenuineRevert	strings.TrimSpace(string(res.stdout)) == wantTree	branch	git adapter: verifies the replayed revert worktree produces the exact same tree hash as the commit
-git.go	gitIsClean	res.exitCode == 1	branch	git adapter: interprets git diff --quiet exit code 1 as unstaged working-tree changes (line 189)
+git.go	gitIsAncestor	err == nil && ok	branch	git adapter: callers of the yes-or-no form treat a git failure as no
 git.go	gitIsClean	res.exitCode == 1	branch	git adapter: interprets git diff --cached --quiet exit code 1 as staged index changes (line 197)
+git.go	gitIsClean	res.exitCode == 1	branch	git adapter: interprets git diff --quiet exit code 1 as unstaged working-tree changes (line 189)
 git.go	gitRevListReverse	len(revArgs) == 0	branch	I/O guard: returns nil without invoking git rev-list when no revision arguments are given
 git.go	gitRun	dir != ""	branch	git adapter: prepends -C <dir> only when caller specifies a repository directory
 git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exit code 1 (missing path) as exists=false
