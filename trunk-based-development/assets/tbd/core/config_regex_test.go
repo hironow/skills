@@ -11,7 +11,7 @@ func TestDefaultPolicyRegexesAreRE2(t *testing.T) {
 		expr string
 	}{
 		{"skip_build_paths", `^((mutation-sweep|core-shell-gate|evals|tools|\.tbd|\.githooks|\.github)/.*\.md|trunk-based-development/(SKILL|assets/.*)\.md)$`},
-		{"build_paths", `^(mutation-sweep/assets/|mutation-sweep/evals/|core-shell-gate/assets/|core-shell-gate/evals/|trunk-based-development/|provable-glossary/|glossary/|tools/skill-export/|tools/tbd-gen/|\.tbd/|\.githooks/|evals/|justfile$|\.semgrepignore$|\.github/)`},
+		{"build_paths", `^(mutation-sweep/assets/|mutation-sweep/evals/|core-shell-gate/assets/|core-shell-gate/evals/|trunk-based-development/|provable-glossary/|glossary/|tools/skill-export/|tools/tbd-gen/|tools/tbd-upgrade/|\.tbd/|\.githooks/|evals/|justfile$|\.semgrepignore$|\.github/)`},
 		{"size_exclude_locks", `(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|Gemfile\.lock)$`},
 		{"size_exclude_gen", `\.(pb\.go|min\.js|min\.css)$`},
 		{"size_exclude_pb2", `_pb2\.py$`},
