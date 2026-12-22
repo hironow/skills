@@ -143,7 +143,15 @@ A person approves in one of two ways:
 
 ## Start here
 
-Run `tbd detect` from the target repository root (read-only):
+Get `tbd` from the newest `tbd/vX.Y.Z` release of `hironow/skills`: its `tbd.lock` and the binary for this machine (`tbd-linux-amd64`, `tbd-linux-arm64`, `tbd-darwin-arm64`, or `tbd-windows-amd64.exe`), into a new directory outside the target repository. Go on only when the binary's SHA-256 is the one in `tbd.lock`.
+
+```bash
+gh release list --repo hironow/skills
+gh release download tbd/vX.Y.Z --repo hironow/skills --dir "$dir" --pattern tbd.lock --pattern tbd-linux-amd64
+grep -qx "sha256_linux_amd64=$(sha256sum "$dir/tbd-linux-amd64" | cut -d' ' -f1)" "$dir/tbd.lock" && chmod +x "$dir/tbd-linux-amd64"
+```
+
+macOS has `shasum -a 256` for `sha256sum`. Below, `tbd` stands for that binary. Run `tbd detect` from the target repository root (read-only):
 
 ```bash
 tbd detect
@@ -155,7 +163,7 @@ It prints one `TBD-START` line followed by `TBD-ADOPT-CHECK <id> <detail>` lines
 |---|---|---|
 | `A` | No `.tbd/` and no conflicts to resolve | Follow "Installing (A and B)" |
 | `B` | No `.tbd/`, but existing CI, hooks, bots, branches, open PRs, or trunk protection | Follow "Installing (A and B)" and "Existing CI, hooks, and protection (B)" |
-| `current` | Managed by TBD v2 (`.tbd/config.yaml` and `.tbd/tbd.lock` present) | Run `tbd drift` to verify managed files |
+| `current` | Managed by TBD v2 (`.tbd/config.yaml` and `.tbd/tbd.lock` present) | Run `bash .tbd/bin/tbd drift`, the version in the lock, to verify managed files |
 | `foreign` | `.tbd/` exists without `tbd.lock` (including legacy Bash v1 installs or another tool) | Do not overwrite automatically; ask a person and perform a clean 1-commit replacement |
 
 `gh-unavailable` means GitHub checks did not run; fix `gh` auth and re-run before deciding.
@@ -166,7 +174,7 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
 
 1. **Resolve `TBD-ADOPT-CHECK` findings.** Ask the user before deleting any branch or closing any open PR. Delete approved branches with full refs (`git push origin --delete refs/heads/<branch>`). Bots that create branches or PRs (Dependabot, Renovate, cloud PR agents) stop working; delete `.github/dependabot.y(a)ml` in the adoption commit if disabling Dependabot version updates.
 2. **Open the adoption issue.** Create an issue and note its number `N`.
-3. **Place v2 files.** Obtain the `tbd` release binary and matching `tbd.lock` (from the `hironow/skills` release `tbd/vX.Y.Z`), then run from the target repository root:
+3. **Place v2 files.** With the binary and the `tbd.lock` from "Start here", run from the target repository root:
    ```bash
    tbd init --lock /path/to/tbd.lock [--mode queue|direct] [--runs-on '<label>']
    ```
@@ -200,7 +208,13 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 
 ### Checking drift and upgrading
 
-Upgrade a v2 repository by replacing `.tbd/tbd.lock` with the new release's lockfile and reviewing any template diff. Verify managed files at any time (read-only):
+Upgrade a v2 repository in one commit:
+
+1. Get the new release's binary and `tbd.lock` as in "Start here", and replace `.tbd/tbd.lock`.
+2. Run `tbd drift`. For the new version of a file, run the new binary's `tbd init` with the same `--mode` and `--runs-on` in an empty scratch Git repository.
+3. Copy each `TBD-DRIFT-CHANGED` and `TBD-DRIFT-MISSING` file from there, except two that hold the repository's own settings: in `.claude/settings.json` add only the entry that the line names, and correct `.tbd/config.yaml` by hand. Compare each `TBD-DRIFT-FITTED` file, take over what the release changed, and keep the repository's own changes.
+
+Verify managed files at any time (read-only):
 
 ```bash
 bash .tbd/bin/tbd drift [--runs-on '<label>']
