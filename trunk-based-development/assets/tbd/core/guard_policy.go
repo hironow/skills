@@ -10,8 +10,8 @@ const wordEnd = `(\\"|[[:space:]"'` + "`" + `;&|()<>{}\$]|$)`
 const (
 	patNoVerify       = `--no-verify`
 	patCommitN        = `git[^"]*[[:space:]]commit[^"]*[[:space:]]-[a-zA-Z]*n[a-zA-Z]*` + wordEnd
-	patHooksRead      = `(^|[(;&|])[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?core\.hooksPath[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*($|[);&|])|` + "`" + `[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?core\.hooksPath[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*` + "`"
-	patHooksDisable   = `core\.hooksPath|HUSKY=0|LEFTHOOK=0`
+	patHooksRead      = `(^|[(;&|])[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?(?i:core\.hooksPath)[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*($|[);&|])|` + "`" + `[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?(?i:core\.hooksPath)[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*` + "`"
+	patHooksDisable   = `(?i:core\.hooksPath)|HUSKY=0|LEFTHOOK=0`
 	patFishHooks      = `set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(HUSKY|LEFTHOOK)[[:space:]]+0`
 	patForcePush      = `git[^"]*[[:space:]]push[^"]*([[:space:]](-f|--force|--force-with-lease)(=|` + wordEnd + `)|[[:space:]][+][A-Za-z0-9_./-]+)`
 	patGhPrCreate     = `gh[[:space:]]+pr[[:space:]]+create`

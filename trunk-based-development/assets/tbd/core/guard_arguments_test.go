@@ -51,6 +51,12 @@ func TestDecideGuardReadsGitArguments(t *testing.T) {
 		{`git -C "$dir" commit -m "x (Refs #1)" -m "Reviewed-by: me"`, DecisionBlock},
 		{`git -C "$dir" interpret-trailers --in-place "Reviewed-by: me" msg`, DecisionBlock},
 		{`git -C "$dir" log --grep "Reviewed-by"`, DecisionAllow},
+
+		{`git config core.hookspath /dev/null`, DecisionBlock},
+		{`git config --unset CORE.HOOKSPATH`, DecisionBlock},
+		{`git -c core.hookspath=/dev/null commit -m "x (Refs #1)"`, DecisionBlock},
+		{`git config core.hookspath`, DecisionAllow},
+		{`git config --get core.hookspath`, DecisionAllow},
 	} {
 		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command), DotGitDirs: map[string]bool{"/repo": true}}
 		if got := DecideGuard(in).Kind; got != tc.want {
