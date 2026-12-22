@@ -10,8 +10,11 @@ import (
 )
 
 func runOnRed(args []string, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "no-result" {
+		return reportNoTrunkResult(stderr)
+	}
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: tbd on-red")
+		fmt.Fprintln(stderr, "usage: tbd on-red [no-result]")
 		return core.ExitConfigError
 	}
 	root, err := currentRepoRoot()
@@ -100,6 +103,27 @@ func runOnRed(args []string, stderr io.Writer) int {
 		return exitCode
 	}
 	return publishAutoRevert(root, slug, rev, cfg, gh, len(pending), comment)
+}
+
+// reportNoTrunkResult does not load the config: an unreadable config is one reason for no result.
+func reportNoTrunkResult(stderr io.Writer) int {
+	root, err := currentRepoRoot()
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd on-red: %v\n", err)
+		return core.ExitConfigError
+	}
+	slug, err := resolveRepoSlug(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd on-red: %v\n", err)
+		return core.ExitConfigError
+	}
+	sha := os.Getenv("GITHUB_SHA")
+	body := fmt.Sprintf("⚠ `%s` に入ったあとの検査が、結果を出す前に止まった（準備の失敗、時間切れ、ランナーが落ちた、など）。赤ではないので revert しない。人が原因を確かめて、次のコミットを入れる前に `gh run rerun %s` でやり直す: %s", os.Getenv("GITHUB_REF_NAME"), os.Getenv("GITHUB_RUN_ID"), currentRunURL(slug))
+	if err := newGHClient().createCommitComment(slug, sha, body); err != nil {
+		fmt.Fprintf(stderr, "tbd on-red: comment on %s: %v\n", sha, err)
+		return core.ExitViolation
+	}
+	return core.ExitOK
 }
 
 func ensureRedIssue(gh *ghClient, slug, refName, short, login, note string) (int, error) {

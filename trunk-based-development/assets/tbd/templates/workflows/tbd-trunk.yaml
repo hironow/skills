@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       flaky: ${{ steps.build.outputs.flaky }}
+      judged: ${{ steps.build.outputs.judged }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,7 +50,8 @@ jobs:
 
   red:
     needs: build
-    if: failure() && needs.build.result == 'failure'
+    # A job that times out ends as cancelled, not as failure.
+    if: always() && needs.build.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -58,7 +60,13 @@ jobs:
           fetch-depth: 0
       - name: Ensure gh
         run: bash .tbd/bin/ensure-gh
+      - name: Tell people that the check gave no result
+        if: needs.build.result != 'failure' || needs.build.outputs.judged != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .tbd/bin/tbd on-red no-result
       - name: Notify and auto-revert
+        if: needs.build.result == 'failure' && needs.build.outputs.judged == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           AUTO_REVERT: ${{ vars.TBD_AUTO_REVERT || 'true' }}

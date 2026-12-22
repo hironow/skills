@@ -309,10 +309,13 @@ cmd_on_red.go	resolveRevertBase	green != ""	branch	git adapter: marks hasGreen t
 cmd_on_red.go	resolveRevertBase	hasGreen	branch	I/O guard: runs gitIsAncestor against last-green only when last-green exists
 cmd_on_red.go	resolveRevertBase	if !redInGreen && before != "" && before != core.ZeroSHA && before != core.ZeroSHA256	nesting	I/O guard: checks before ancestry only when red is not in green and before is a real SHA
 cmd_on_red.go	runOnRed	!ok	branch	orchestration: returns ExitOK when resolveRevertBase already commented why auto-revert cannot proceed
+cmd_on_red.go	runOnRed	args[0] == "no-result"	branch	CLI usage: part of recognising the no-result form of on-red
 cmd_on_red.go	runOnRed	core.FirstNonEmpty(os.Getenv("BEFORE"), ev.Before)	pingpong	pingpong: os.Getenv("GITHUB_REF_NAME"/"BEFORE") runs between the two core.FirstNonEmpty env fallbacks
 cmd_on_red.go	runOnRed	core.ParseNonEmptyLines(string(candRes.stdout))	pingpong	pingpong: runs git rev-list using the resolved base after ShouldAutoRevert before parsing candidate SHAs
 cmd_on_red.go	runOnRed	core.ShouldAutoRevert(refName, cfg.Trunk, autoRevert, authorEmail, redSubject)	pingpong	pingpong: opens/comments on the trunk-red issue and reads commit metadata before ShouldAutoRevert decides whether to revert
-cmd_on_red.go	runOnRed	len(args) != 0	branch	CLI usage: on-red takes no positional arguments
+cmd_on_red.go	runOnRed	len(args) != 0	branch	CLI usage: on-red takes nothing or no-result
+cmd_on_red.go	runOnRed	len(args) == 1	branch	CLI usage: part of recognising the no-result form of on-red
+cmd_on_red.go	runOnRed	len(args) == 1 && args[0] == "no-result"	branch	CLI usage: recognises the no-result form of on-red
 cmd_on_red.go	runOnRed	len(pending) == 0	branch	report: comments already-reverted and exits cleanly when core.PendingReverts returns empty
 cmd_on_red.go	runOnRed	login != ""	branch	report: prefers @<login> over raw git author name when GitHub returns the commit author login
 cmd_on_red.go	runOnRed	os.Getenv("AUTO_REVERT") != "false"	branch	env/event: defaults auto-revert enabled unless AUTO_REVERT is explicitly "false"
