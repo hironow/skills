@@ -39,27 +39,20 @@ func mergeClaudeSettings(root string, tmplRaw []byte) (string, error) {
 		return "", err
 	}
 
-	var cur map[string]any
-	if err := json.Unmarshal(existingRaw, &cur); err != nil {
+	cur, err := decodeJSONObject(existingRaw)
+	if err != nil {
 		return "", fmt.Errorf("parse %s: %w", settingsRelPath, err)
 	}
 	var want parsedSettings
 	if err := json.Unmarshal(tmplRaw, &want); err != nil {
 		return "", fmt.Errorf("parse settings template: %w", err)
 	}
-	var curTyped parsedSettings
-	_ = json.Unmarshal(existingRaw, &curTyped)
-
-	cur = core.MergeClaudeSettingsMap(cur,
-		core.ClaudeSettings{Env: curTyped.Env, Deny: curTyped.Permissions.Deny, PreToolUse: curTyped.Hooks.PreToolUse},
+	merged, err := encodeJSONObject(core.MergeClaudeSettings(cur,
 		core.ClaudeSettings{Env: want.Env, Deny: want.Permissions.Deny, PreToolUse: want.Hooks.PreToolUse},
-	)
-
-	merged, err := json.MarshalIndent(cur, "", "  ")
+	))
 	if err != nil {
 		return "", err
 	}
-	merged = append(merged, '\n')
 	if err := os.WriteFile(target, merged, 0o644); err != nil { //nolint:gosec // G306: committed settings file
 		return "", err
 	}

@@ -5,24 +5,54 @@ import (
 	"testing"
 )
 
-func TestMergeClaudeSettingsDropsTheV1Guard(t *testing.T) {
+func TestMergeClaudeSettingsHooks(t *testing.T) {
 	const all = "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*"
-	v1 := HookCommand{Type: "command", Command: `bash "$CLAUDE_PROJECT_DIR/.tbd/bin/claude-guard.sh"`}
-	v2 := HookCommand{Type: "command", Command: `bash "$CLAUDE_PROJECT_DIR/.tbd/bin/tbd" guard-tool`}
-	own := HookCommand{Type: "command", Command: "bash .tbd/bin/claude-guard.sh.local"}
+	hook := func(command string) JSONObject {
+		return JSONObject{{"type", "command"}, {"command", command}}
+	}
+	matcher := func(name string, hooks ...any) JSONObject {
+		return JSONObject{{"matcher", name}, {"hooks", hooks}}
+	}
+	guard := HookCommand{Type: "command", Command: `bash "$CLAUDE_PROJECT_DIR/.tbd/bin/tbd" guard-tool`}
+	v1 := hook(`bash "$CLAUDE_PROJECT_DIR/.tbd/bin/claude-guard.sh"`)
+	v2 := hook(guard.Command)
+	slowV2 := v2.with("timeout", "30")
+	own := hook("bash .tbd/bin/claude-guard.sh.local")
+	bare := JSONObject{{"matcher", "Read"}}
 
 	for _, tc := range []struct {
 		name      string
-		cur, want []HookMatcher
+		cur, want []any
 	}{
-		{"only the v1 guard", []HookMatcher{{all, []HookCommand{v1}}}, []HookMatcher{{all, []HookCommand{v2}}}},
-		{"a hook of the user beside it", []HookMatcher{{all, []HookCommand{v1, own}}}, []HookMatcher{{all, []HookCommand{own}}, {all, []HookCommand{v2}}}},
-		{"an older matcher", []HookMatcher{{"Bash", []HookCommand{v1}}, {"Edit", []HookCommand{own}}}, []HookMatcher{{"Edit", []HookCommand{own}}, {all, []HookCommand{v2}}}},
-		{"no v1 guard", []HookMatcher{{"Edit", []HookCommand{own}}, {"Read", nil}, {all, []HookCommand{v2}}}, []HookMatcher{{"Edit", []HookCommand{own}}, {"Read", nil}, {all, []HookCommand{v2}}}},
+		{"only the v1 guard", []any{matcher(all, v1)}, []any{matcher(all, v2)}},
+		{"a hook of the user beside it", []any{matcher(all, v1, own)}, []any{matcher(all, own), matcher(all, v2)}},
+		{"an older matcher", []any{matcher("Bash", v1), matcher("Edit", own)}, []any{matcher("Edit", own), matcher(all, v2)}},
+		{"no v1 guard", []any{matcher("Edit", own), bare, matcher(all, v2)}, []any{matcher("Edit", own), bare, matcher(all, v2)}},
+		{"the v2 guard with more fields", []any{matcher(all, own, slowV2)}, []any{matcher(all, own, slowV2)}},
+		{"the v2 guard on another matcher", []any{matcher("Bash", v2)}, []any{matcher("Bash", v2), matcher(all, v2)}},
+		{"entries it cannot read", []any{"x", matcher(all, "y")}, []any{"x", matcher(all, "y"), matcher(all, v2)}},
 	} {
-		merged := MergeClaudeSettingsMap(nil, ClaudeSettings{PreToolUse: tc.cur}, ClaudeSettings{PreToolUse: []HookMatcher{{all, []HookCommand{v2}}}})
-		if got := merged["hooks"].(map[string]any)["PreToolUse"]; !reflect.DeepEqual(got, tc.want) {
+		cur := JSONObject{{"hooks", JSONObject{{"PreToolUse", tc.cur}}}}
+		merged := MergeClaudeSettings(cur, ClaudeSettings{PreToolUse: []HookMatcher{{all, []HookCommand{guard}}}})
+		if got := merged.object("hooks").get("PreToolUse"); !reflect.DeepEqual(got, any(tc.want)) {
 			t.Errorf("%s: PreToolUse = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestMergeClaudeSettingsEditsTheMemberThatCounts(t *testing.T) {
+	cur := JSONObject{{"env", JSONObject{{"K", "first"}, {"K", "last"}}}, {"model", "opus"}}
+	merged := MergeClaudeSettings(cur, ClaudeSettings{Env: map[string]string{"K": "V", "A": "B"}, Deny: []string{"x"}})
+	want := JSONObject{
+		{"env", JSONObject{{"K", "first"}, {"K", "V"}, {"A", "B"}}},
+		{"model", "opus"},
+		{"permissions", JSONObject{{"deny", []any{"x"}}}},
+		{"hooks", JSONObject{{"PreToolUse", []any(nil)}}},
+	}
+	if !reflect.DeepEqual(merged, want) {
+		t.Errorf("merged = %v, want %v", merged, want)
+	}
+	if got := cur.object("env").get("K"); got != "last" {
+		t.Errorf("the input was changed: K = %v", got)
 	}
 }

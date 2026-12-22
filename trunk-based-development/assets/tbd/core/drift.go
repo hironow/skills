@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -160,78 +161,77 @@ type ClaudeSettings struct {
 	PreToolUse []HookMatcher
 }
 
-func MergeClaudeSettingsMap(cur map[string]any, curTyped, want ClaudeSettings) map[string]any {
-	if cur == nil {
-		cur = make(map[string]any)
+func MergeClaudeSettings(cur JSONObject, want ClaudeSettings) JSONObject {
+	env := cur.object("env")
+	for _, k := range slices.Sorted(maps.Keys(want.Env)) {
+		env = env.with(k, want.Env[k])
 	}
-	envMap, _ := cur["env"].(map[string]any)
-	if envMap == nil {
-		envMap = make(map[string]any)
-	}
-	for k, v := range want.Env {
-		envMap[k] = v
-	}
-	cur["env"] = envMap
 
-	permMap, _ := cur["permissions"].(map[string]any)
-	if permMap == nil {
-		permMap = make(map[string]any)
-	}
-	deny := slices.Clone(curTyped.Deny)
+	perm := cur.object("permissions")
+	deny := slices.Clone(perm.array("deny"))
 	for _, d := range want.Deny {
-		if !slices.Contains(deny, d) {
+		if !slices.Contains(deny, any(d)) {
 			deny = append(deny, d)
 		}
 	}
-	slices.Sort(deny)
-	permMap["deny"] = deny
-	cur["permissions"] = permMap
 
-	hooksMap, _ := cur["hooks"].(map[string]any)
-	if hooksMap == nil {
-		hooksMap = make(map[string]any)
-	}
-	pre := withoutV1Guard(curTyped.PreToolUse)
+	hooks := cur.object("hooks")
+	pre := withoutV1Guard(hooks.array("PreToolUse"))
 	for _, wm := range want.PreToolUse {
-		if !containsHookMatcher(pre, wm) {
-			pre = append(pre, wm)
+		if !slices.ContainsFunc(pre, func(v any) bool { return readHookMatcher(v).covers(wm) }) {
+			pre = append(pre, hookMatcherJSON(wm))
 		}
 	}
-	hooksMap["PreToolUse"] = pre
-	cur["hooks"] = hooksMap
-	return cur
+
+	return cur.
+		with("env", env).
+		with("permissions", perm.with("deny", deny)).
+		with("hooks", hooks.with("PreToolUse", pre))
 }
 
 const v1GuardCommand = `bash "$CLAUDE_PROJECT_DIR/.tbd/bin/claude-guard.sh"`
 
-func withoutV1Guard(matchers []HookMatcher) []HookMatcher {
-	var kept []HookMatcher
-	for _, m := range matchers {
-		hooks := slices.DeleteFunc(slices.Clone(m.Hooks), func(h HookCommand) bool {
-			return h.Command == v1GuardCommand
+func withoutV1Guard(matchers []any) []any {
+	var kept []any
+	for _, v := range matchers {
+		matcher, _ := v.(JSONObject)
+		hooks := matcher.array("hooks")
+		others := slices.DeleteFunc(slices.Clone(hooks), func(h any) bool {
+			return readHookCommand(h).Command == v1GuardCommand
 		})
-		if len(hooks) > 0 || len(m.Hooks) == 0 {
-			kept = append(kept, HookMatcher{Matcher: m.Matcher, Hooks: hooks})
+		switch len(others) {
+		case len(hooks):
+			kept = append(kept, v)
+		case 0:
+		default:
+			kept = append(kept, matcher.with("hooks", others))
 		}
 	}
 	return kept
 }
 
-func containsHookMatcher(list []HookMatcher, want HookMatcher) bool {
-	for _, m := range list {
-		if m.Matcher != want.Matcher {
-			continue
-		}
-		all := true
-		for _, wh := range want.Hooks {
-			if !slices.Contains(m.Hooks, wh) {
-				all = false
-				break
-			}
-		}
-		if all {
-			return true
-		}
+func readHookCommand(v any) HookCommand {
+	hook, _ := v.(JSONObject)
+	return HookCommand{Type: hook.text("type"), Command: hook.text("command")}
+}
+
+func readHookMatcher(v any) HookMatcher {
+	matcher, _ := v.(JSONObject)
+	out := HookMatcher{Matcher: matcher.text("matcher")}
+	for _, h := range matcher.array("hooks") {
+		out.Hooks = append(out.Hooks, readHookCommand(h))
 	}
-	return false
+	return out
+}
+
+func hookMatcherJSON(m HookMatcher) JSONObject {
+	var hooks []any
+	for _, h := range m.Hooks {
+		hooks = append(hooks, JSONObject{{Key: "type", Value: h.Type}, {Key: "command", Value: h.Command}})
+	}
+	return JSONObject{{Key: "matcher", Value: m.Matcher}, {Key: "hooks", Value: hooks}}
+}
+
+func (m HookMatcher) covers(want HookMatcher) bool {
+	return m.Matcher == want.Matcher && !slices.ContainsFunc(want.Hooks, func(h HookCommand) bool { return !slices.Contains(m.Hooks, h) })
 }

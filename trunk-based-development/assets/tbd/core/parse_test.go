@@ -275,25 +275,6 @@ func TestDriftHelpers(t *testing.T) {
 	if !slices.Equal(lines, []string{"TBD-DRIFT-MISSING a"}) {
 		t.Errorf("FormatDriftLines = %v", lines)
 	}
-	merged := MergeClaudeSettingsMap(nil,
-		ClaudeSettings{
-			Deny:       []string{"Bash(b)"},
-			PreToolUse: []HookMatcher{{Matcher: "Bash", Hooks: []HookCommand{{Type: "command", Command: "x"}}}},
-		},
-		ClaudeSettings{
-			Env:        map[string]string{"K": "V"},
-			Deny:       []string{"Bash(a)", "Bash(b)"},
-			PreToolUse: []HookMatcher{{Matcher: "Bash", Hooks: []HookCommand{{Type: "command", Command: "x"}}}},
-		},
-	)
-	perm := merged["permissions"].(map[string]any)
-	if !slices.Equal(perm["deny"].([]string), []string{"Bash(a)", "Bash(b)"}) {
-		t.Errorf("deny = %v", perm["deny"])
-	}
-	hooks := merged["hooks"].(map[string]any)
-	if len(hooks["PreToolUse"].([]HookMatcher)) != 1 {
-		t.Errorf("PreToolUse = %v", hooks["PreToolUse"])
-	}
 }
 
 func TestEvalDriftWindowsExecBit(t *testing.T) {
