@@ -23,6 +23,7 @@ type ManagedFileState struct {
 type DriftInput struct {
 	LockVersion     string
 	BinaryVersion   string
+	GOOS            string
 	LockValid       bool
 	Managed         []ManagedFileState
 	ExtraPaths      []string
@@ -70,7 +71,7 @@ func EvalDrift(in DriftInput) DriftResult {
 			}
 			continue
 		}
-		if !mf.Matches || (mf.MustExec && !mf.Executable) {
+		if !mf.Matches || (in.GOOS != "windows" && mf.MustExec && !mf.Executable) {
 			add("CHANGED", mf.Path, true)
 		}
 	}

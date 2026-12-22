@@ -161,8 +161,8 @@ cmd_detect.go	runDetect	err == nil && info.DefaultBranch != ""	branch	GitHub API
 cmd_detect.go	runDetect	err == nil && tbdInfo.IsDir()	branch	filesystem adapter: short-circuits to current/foreign classification when .tbd directory already exists
 cmd_detect.go	runDetect	info.DefaultBranch != ""	branch	GitHub API adapter: adopts GitHub default_branch over symbolic-ref fallback when non-empty
 cmd_detect.go	runDetect	len(args) != 0	branch	CLI usage: detect takes no positional arguments
-cmd_drift.go	collectExtraManagedPaths	!known[rel]	branch	filesystem adapter: collects untracked files in .tbd/bin and .githooks absent from managedTemplates (line 113)
-cmd_drift.go	collectExtraManagedPaths	!known[rel]	branch	filesystem adapter: collects extra .github/workflows/tbd-*.yaml files absent from managedTemplates (line 126)
+cmd_drift.go	collectExtraManagedPaths	!known[rel]	branch	filesystem adapter: collects untracked files in .tbd/bin and .githooks absent from managedTemplates (line 114)
+cmd_drift.go	collectExtraManagedPaths	!known[rel]	branch	filesystem adapter: collects extra .github/workflows/tbd-*.yaml files absent from managedTemplates (line 127)
 cmd_drift.go	collectExtraManagedPaths	e.IsDir() || !strings.HasPrefix(e.Name(), "tbd-")	branch	filesystem adapter: ignores directories and non-tbd- workflow files in .github/workflows
 cmd_drift.go	collectExtraManagedPaths	e.IsDir() || !strings.HasPrefix(e.Name(), "tbd-") || !strings.HasSuffix(e.Name(), ".yaml")	branch	filesystem adapter: filters .github/workflows entries to tbd-*.yaml files managed by tbd
 cmd_drift.go	collectExtraManagedPaths	err != nil || d.IsDir()	branch	filesystem adapter: skips walk errors and directories while scanning .tbd/bin and .githooks for extra files

@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -47,6 +49,24 @@ func writeFile(t *testing.T, path, content string, mode os.FileMode) {
 	}
 }
 
+func buildFakeGH(t *testing.T, src string) string {
+	t.Helper()
+	srcDir := t.TempDir()
+	binDir := t.TempDir()
+	srcFile := filepath.Join(srcDir, "main.go")
+	writeFile(t, srcFile, src, 0o644)
+	name := "gh"
+	if runtime.GOOS == "windows" {
+		name = "gh.exe"
+	}
+	cmd := exec.Command("go", "build", "-o", filepath.Join(binDir, name), srcFile)
+	cmd.Dir = srcDir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build fake gh: %v\n%s", err, out)
+	}
+	return binDir
+}
+
 func withCWD(t *testing.T, dir string) {
 	t.Helper()
 	orig, err := os.Getwd()
@@ -75,25 +95,33 @@ func TestParseConfigYAMLStrict(t *testing.T) {
 }
 
 func TestGHClientSecurityContracts(t *testing.T) {
-	binDir := t.TempDir()
 	logFile := filepath.Join(t.TempDir(), "gh.log")
 	failMarker := filepath.Join(t.TempDir(), "fail")
-	script := `#!/bin/sh
-set -eu
-{
-  printf 'ARGS:%s\n' "$*"
-  printf 'SECRET_LEAK:%s\n' "${TOP_SECRET:-unset}"
-  printf 'STDIN:'
-  cat || true
-  printf '\n'
-} > ` + logFile + `
-printf 'raw secret stderr token=xyz\n' >&2
-if [ -f ` + failMarker + ` ]; then
-  exit 1
-fi
-printf '[{"number":10},{"number":11,"pull_request":{}}][{"number":12}]'
-`
-	writeFile(t, filepath.Join(binDir, "gh"), script, 0o755)
+	src := fmt.Sprintf(`package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	secret := os.Getenv("TOP_SECRET")
+	if secret == "" {
+		secret = "unset"
+	}
+	stdin, _ := io.ReadAll(os.Stdin)
+	entry := fmt.Sprintf("ARGS:%%s\nSECRET_LEAK:%%s\nSTDIN:%%s\n", strings.Join(os.Args[1:], " "), secret, stdin)
+	_ = os.WriteFile(%q, []byte(entry), 0o644)
+	fmt.Fprintln(os.Stderr, "raw secret stderr token=xyz")
+	if _, err := os.Stat(%q); err == nil {
+		os.Exit(1)
+	}
+	fmt.Print(%q)
+}
+`, logFile, failMarker, `[{"number":10},{"number":11,"pull_request":{}}][{"number":12}]`)
+	binDir := buildFakeGH(t, src)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("TOP_SECRET", "must-not-pass")
 
@@ -242,45 +270,64 @@ func TestAuditTitleUpdateDedupeAndRunsFailure(t *testing.T) {
 	finding := core.FormatAuditHuman("audit-exception-trailer", "- [ ] 例外トレーラー付き "+short+" feat: big #2（Test User） → 妥当だったか人が確認")
 
 	tmp := t.TempDir()
-	binDir := filepath.Join(tmp, "bin")
 	logFile := filepath.Join(tmp, "gh.log")
 	issueFile := filepath.Join(tmp, "issue.json")
 	failRuns := filepath.Join(tmp, "fail-runs")
-	script := `#!/bin/sh
-set -eu
-method=""
-endpoint=""
-has_input=0
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --method) method="$2"; shift 2 ;;
-    --input) has_input=1; shift 2 ;;
-    --) endpoint="$2"; break ;;
-    *) shift ;;
-  esac
-done
-body=""
-if [ "$has_input" -eq 1 ]; then
-  body="$(cat)"
-fi
-printf '%s %s %s\n' "$method" "$endpoint" "$body" >> '` + logFile + `'
-case "$method:$endpoint" in
-  GET:repos/owner/repo/actions/workflows/tbd-queue.yaml/runs*)
-    if [ -f '` + failRuns + `' ]; then exit 1; fi
-    printf '{"workflow_runs":[]}'
-    ;;
-  GET:repos/owner/repo/issues*labels=tbd-audit*state=open*)
-    cat '` + issueFile + `'
-    ;;
-  GET:*)
-    printf '[]'
-    ;;
-  *)
-    printf '{"number":209,"id":1}'
-    ;;
-esac
-`
-	writeFile(t, filepath.Join(binDir, "gh"), script, 0o755)
+	src := fmt.Sprintf(`package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	var method, endpoint string
+	hasInput := false
+	args := os.Args[1:]
+	for i := 0; i < len(args); {
+		switch args[i] {
+		case "--method":
+			method = args[i+1]
+			i += 2
+		case "--input":
+			hasInput = true
+			i += 2
+		case "--":
+			endpoint = args[i+1]
+			i = len(args)
+		default:
+			i++
+		}
+	}
+	var body string
+	if hasInput {
+		b, _ := io.ReadAll(os.Stdin)
+		body = strings.TrimRight(string(b), "\r\n")
+	}
+	f, err := os.OpenFile(%q, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err == nil {
+		fmt.Fprintf(f, "%%s %%s %%s\n", method, endpoint, body)
+		_ = f.Close()
+	}
+	switch {
+	case method == "GET" && strings.HasPrefix(endpoint, "repos/owner/repo/actions/workflows/tbd-queue.yaml/runs"):
+		if _, err := os.Stat(%q); err == nil {
+			os.Exit(1)
+		}
+		fmt.Print(%q)
+	case method == "GET" && strings.HasPrefix(endpoint, "repos/owner/repo/issues") && strings.Contains(endpoint, "labels=tbd-audit") && strings.Contains(endpoint, "state=open"):
+		data, _ := os.ReadFile(%q)
+		_, _ = os.Stdout.Write(data)
+	case method == "GET":
+		fmt.Print("[]")
+	default:
+		fmt.Print(%q)
+	}
+}
+`, logFile, failRuns, `{"workflow_runs":[]}`, issueFile, `{"number":209,"id":1}`)
+	binDir := buildFakeGH(t, src)
 	writeFile(t, failRuns, "1", 0o644)
 	writeFile(t, issueFile, `[{"number":208,"title":"TBD 監査: 逸脱 2 件","body":"## TBD 監査 2026-12-17\n\n`+finding+`\n\n### 直近 7 日の推移\n- old\n"}]`, 0o644)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))

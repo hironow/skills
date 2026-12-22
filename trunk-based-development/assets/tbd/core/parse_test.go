@@ -98,9 +98,13 @@ func TestParseStringAndEnvHelpers(t *testing.T) {
 	if ghOut != wantOut {
 		t.Errorf("FormatGitHubOutput = %q, want %q", ghOut, wantOut)
 	}
-	filtered := FilterGHEnv([]string{"PATH=/bin", "SECRET=x", "GH_TOKEN=t", "NOEQ"})
-	if !slices.Equal(filtered, []string{"PATH=/bin", "GH_TOKEN=t"}) {
-		t.Errorf("FilterGHEnv = %v", filtered)
+	filtered := FilterGHEnv([]string{"PATH=/bin", "Path=/ignored", "SECRET=x", "GH_TOKEN=t", "TEMP=/tmp", "TMP=/tmp", "NOEQ"}, "linux")
+	if !slices.Equal(filtered, []string{"PATH=/bin", "GH_TOKEN=t", "TEMP=/tmp", "TMP=/tmp"}) {
+		t.Errorf("FilterGHEnv linux = %v", filtered)
+	}
+	winFiltered := FilterGHEnv([]string{"Path=C:\\bin", "SystemRoot=C:\\Windows", "Temp=C:\\t", "Tmp=C:\\t2", "Secret=x", "GH_TOKEN=t"}, "windows")
+	if !slices.Equal(winFiltered, []string{"Path=C:\\bin", "SystemRoot=C:\\Windows", "Temp=C:\\t", "Tmp=C:\\t2", "GH_TOKEN=t"}) {
+		t.Errorf("FilterGHEnv windows = %v", winFiltered)
 	}
 }
 
@@ -260,6 +264,106 @@ func TestDriftHelpers(t *testing.T) {
 	hooks := merged["hooks"].(map[string]any)
 	if len(hooks["PreToolUse"].([]HookMatcher)) != 1 {
 		t.Errorf("PreToolUse = %v", hooks["PreToolUse"])
+	}
+}
+
+func TestEvalDriftWindowsExecBit(t *testing.T) {
+	managed := []ManagedFileState{{
+		Path:       ".tbd/bin/tbd",
+		Exists:     true,
+		Matches:    true,
+		MustExec:   true,
+		Executable: false,
+	}}
+	if res := EvalDrift(DriftInput{LockValid: true, GOOS: "windows", Managed: managed}); res.Problems != 0 {
+		t.Errorf("windows EvalDrift problems = %d, items = %+v", res.Problems, res.Items)
+	}
+	res := EvalDrift(DriftInput{LockValid: true, GOOS: "linux", Managed: managed})
+	if res.Problems != 1 || res.Items[0].Kind != "CHANGED" || res.Items[0].Target != ".tbd/bin/tbd" {
+		t.Errorf("linux EvalDrift = %+v", res)
+	}
+}
+
+func TestGuardPathsWindows(t *testing.T) {
+	if got := resolvePath("windows", "C:/work/dev", "../.."); got != "C:/" {
+		t.Errorf("resolvePath past drive root = %q", got)
+	}
+	if got := resolvePath("windows", "C:/work/dev", "notes.md"); got != "C:/work/dev/notes.md" {
+		t.Errorf("resolvePath relative = %q", got)
+	}
+	if got := resolvePath("windows", "C:/work/dev", "D:/other/a.txt"); got != "D:/other/a.txt" {
+		t.Errorf("resolvePath cross-drive = %q", got)
+	}
+	if got := parentDir("C:/work"); got != "C:/" {
+		t.Errorf("parentDir(C:/work) = %q", got)
+	}
+	if got := parentDir("C:/"); got != "" {
+		t.Errorf("parentDir(C:/) = %q", got)
+	}
+
+	dotGit := map[string]bool{
+		"C:/dev":                     true,
+		"C:/dev/.claude/worktrees/w": true,
+		"C:/outside/.github":         true,
+	}
+	if isGuardPath("windows", "C:/dev/.claude/worktrees/w/src/app.py", dotGit) {
+		t.Error("expected worktree file to be allowed")
+	}
+	if !isGuardPath("windows", "C:/dev/.claude/worktrees/w/.githooks/pre-push", dotGit) {
+		t.Error("expected worktree hook to be guarded")
+	}
+	if isGuardPath("windows", "C:/outside/.github/ci.yaml", dotGit) {
+		t.Error("expected standalone .github repo file to be allowed")
+	}
+	rootDotGit := map[string]bool{"C:/": true}
+	if !isGuardPath("windows", "C:/.githooks/pre-push", rootDotGit) {
+		t.Error("expected drive-root repo hook to be guarded")
+	}
+	if isGuardPath("windows", "C:/app.go", rootDotGit) {
+		t.Error("expected drive-root repo file to be allowed")
+	}
+	if isNonDataPath("windows", "C:/work/dev/notes.md") {
+		t.Error("expected Windows data path to be allowed")
+	}
+	if !isNonDataPath("windows", "C:/work/dev/.hidden.md") {
+		t.Error("expected hidden Windows path to be treated as non-data")
+	}
+
+	seen := map[string]bool{}
+	addAncestorDirs("windows", seen, "C:/work/dev/notes.md")
+	for _, want := range []string{"C:/work/dev", "C:/work", "C:/"} {
+		if !seen[want] {
+			t.Errorf("addAncestorDirs missing %q in %v", want, seen)
+		}
+	}
+	if len(seen) != 3 {
+		t.Errorf("addAncestorDirs unexpected entries: %v", seen)
+	}
+}
+
+func TestDecideGuardDriveLikeSegments(t *testing.T) {
+	dotGit := map[string]bool{"/repo": true, "C:/repo": true, "D:/other/.github": true}
+	for _, tc := range []struct {
+		name, goos, tool, cwd, input string
+		want                         GuardDecisionKind
+	}{
+		{"x: below the root, unix", "linux", "Edit", "", "/repo/.github/x:/../workflows/ci.yaml", DecisionAsk},
+		{"x: below the root, windows", "windows", "Edit", "", "C:/repo/.tbd/x:/../bin/tbd", DecisionAsk},
+		{"x: below the root, bash", "windows", "Bash", "C:/repo", "rm .tbd/x:/../bin/tbd", DecisionAsk},
+		{"C: is a directory name on unix", "linux", "Bash", "/repo/.githooks", "rm C:/../pre-push", DecisionAsk},
+		{"D: names no repository on unix", "linux", "Edit", "", "D:/other/.github/workflows/ci.yaml", DecisionAsk},
+		{"C: is a drive on windows", "windows", "Bash", "C:/repo/.githooks", "rm C:/../pre-push", DecisionAllow},
+		{"file outside the guardrails", "windows", "Edit", "", "C:/repo/src/x:/../main.go", DecisionAllow},
+	} {
+		in := GuardInput{GOOS: tc.goos, ToolName: tc.tool, CWD: tc.cwd, DotGitDirs: dotGit}
+		if tc.tool == "Bash" {
+			in.Command, in.Script = tc.input, ParseBashScript(tc.input)
+		} else {
+			in.FilePath = tc.input
+		}
+		if got := DecideGuard(in).Kind; got != tc.want {
+			t.Errorf("%s: DecideGuard(%s) = %s, want %s", tc.name, tc.input, got, tc.want)
+		}
 	}
 }
 

@@ -11,29 +11,52 @@ const (
 	patDataFile  = `\.(md|txt|json|jsonl|yaml|csv|log|diff|patch)$`
 )
 
+func isASCIILetter(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+}
+
+func isDriveRoot(p string) bool {
+	return len(p) == 2 && isASCIILetter(p[0]) && p[1] == ':'
+}
+
+func isDriveAbs(goos, p string) bool {
+	return goos == "windows" && len(p) >= 3 && isDriveRoot(p[:2]) && p[2] == '/'
+}
+
+func isAbsPath(goos, p string) bool {
+	return strings.HasPrefix(p, "/") || isDriveAbs(goos, p)
+}
+
 func parentDir(p string) string {
 	idx := strings.LastIndexByte(p, '/')
 	if idx <= 0 {
 		return ""
 	}
+	if isDriveRoot(p[:idx]) {
+		if idx == len(p)-1 {
+			return ""
+		}
+		return p[:idx+1]
+	}
 	return p[:idx]
 }
 
-func isAbsOrTilde(p string) bool {
-	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~")
+func isAbsOrTilde(goos, p string) bool {
+	return isAbsPath(goos, p) || strings.HasPrefix(p, "~")
 }
 
 func hasExpansionText(s string) bool {
 	return strings.ContainsAny(s, "$*?[{")
 }
 
-func resolvePath(cwd, target string) string {
+func resolvePath(goos, cwd, target string) string {
 	var raw string
-	if isAbsOrTilde(target) || cwd == "" {
+	if isAbsOrTilde(goos, target) || cwd == "" {
 		raw = target
 	} else {
 		raw = cwd + "/" + target
 	}
+	driveAbs := isDriveAbs(goos, raw)
 	parts := strings.Split(raw, "/")
 	kept := make([]string, 0, len(parts))
 	for _, part := range parts {
@@ -50,7 +73,7 @@ func resolvePath(cwd, target string) string {
 			}
 			last := kept[len(kept)-1]
 			switch {
-			case last == "":
+			case last == "" || (driveAbs && len(kept) == 1):
 			case last == ".." || strings.HasPrefix(last, "~"):
 				kept = append(kept, "..")
 			default:
@@ -63,6 +86,9 @@ func resolvePath(cwd, target string) string {
 	if len(kept) == 1 && kept[0] == "" {
 		return "/"
 	}
+	if driveAbs && len(kept) == 1 {
+		return kept[0] + "/"
+	}
 	return strings.Join(kept, "/")
 }
 
@@ -74,7 +100,7 @@ func repoRoot(p string, dotGitDirs map[string]bool) string {
 	for dir != "" {
 		if dotGitDirs[dir] {
 			if root != "" {
-				inside := strings.TrimPrefix(root, dir+"/")
+				inside := strings.TrimPrefix(root, strings.TrimSuffix(dir, "/")+"/")
 				if reWorktree.MatchString(inside) || !reGuardPath.MatchString(inside+"/") {
 					return root
 				}
@@ -83,27 +109,27 @@ func repoRoot(p string, dotGitDirs map[string]bool) string {
 		}
 		dir = parentDir(dir)
 	}
-	if root != "" && !reWorktree.MatchString(root) && reGuardPath.MatchString(parentDir(root)+"/") {
+	if root != "" && !reWorktree.MatchString(root) && reGuardPath.MatchString(strings.TrimSuffix(parentDir(root), "/")+"/") {
 		return ""
 	}
 	return root
 }
 
-func isGuardPath(p string, dotGitDirs map[string]bool) bool {
+func isGuardPath(goos, p string, dotGitDirs map[string]bool) bool {
 	rel := p
-	if strings.HasPrefix(p, "/") {
+	if isAbsPath(goos, p) {
 		if root := repoRoot(p, dotGitDirs); root != "" {
-			rel = strings.TrimPrefix(p, root+"/")
+			rel = strings.TrimPrefix(p, strings.TrimSuffix(root, "/")+"/")
 		}
 	}
 	return regexp.MustCompile(patGuardPath).MatchString(rel)
 }
 
-func isNonDataPath(resolved string) bool {
+func isNonDataPath(goos, resolved string) bool {
 	if resolved == "/dev/null" {
 		return false
 	}
-	if !strings.HasPrefix(resolved, "/") {
+	if !isAbsPath(goos, resolved) {
 		return true
 	}
 	if strings.Contains(resolved, "/.") {
@@ -130,8 +156,8 @@ func mentionsGuardPath(cmd string) bool {
 	return false
 }
 
-func addAncestorDirs(seen map[string]bool, p string) {
-	if !strings.HasPrefix(p, "/") {
+func addAncestorDirs(goos string, seen map[string]bool, p string) {
+	if !isAbsPath(goos, p) {
 		return
 	}
 	for dir := parentDir(p); dir != ""; dir = parentDir(dir) {

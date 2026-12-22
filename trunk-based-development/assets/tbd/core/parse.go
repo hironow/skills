@@ -90,7 +90,7 @@ func FormatGitHubOutput(pairs map[string]string) string {
 	return b.String()
 }
 
-func FilterGHEnv(env []string) []string {
+func FilterGHEnv(env []string, goos string) []string {
 	allow := map[string]bool{
 		"PATH":                true,
 		"HOME":                true,
@@ -103,6 +103,8 @@ func FilterGHEnv(env []string) []string {
 		"XDG_CACHE_HOME":      true,
 		"XDG_STATE_HOME":      true,
 		"TMPDIR":              true,
+		"TEMP":                true,
+		"TMP":                 true,
 		"HTTP_PROXY":          true,
 		"HTTPS_PROXY":         true,
 		"NO_PROXY":            true,
@@ -120,9 +122,16 @@ func FilterGHEnv(env []string) []string {
 		"TZ":                  true,
 	}
 	out := make([]string, 0, len(allow))
+	fold := goos == "windows"
 	for _, kv := range env {
 		key, _, ok := strings.Cut(kv, "=")
-		if ok && allow[key] {
+		if !ok {
+			continue
+		}
+		if fold {
+			key = strings.ToUpper(key)
+		}
+		if allow[key] {
 			out = append(out, kv)
 		}
 	}

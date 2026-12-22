@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -26,7 +27,7 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd drift: %v\n", err)
 		return core.ExitConfigError
 	}
-	in := core.DriftInput{BinaryVersion: version}
+	in := core.DriftInput{BinaryVersion: version, GOOS: runtime.GOOS}
 	if lock, err := loadLock(root); err == nil {
 		in.LockValid = true
 		in.LockVersion = lock.Version

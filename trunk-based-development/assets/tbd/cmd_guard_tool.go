@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/goccy/go-json"
@@ -52,11 +53,12 @@ func runGuardTool(stdin io.Reader, stdout, stderr io.Writer) int {
 		_ = json.Unmarshal(payload.ToolInput, &fields)
 	}
 	in := core.GuardInput{
+		GOOS:     runtime.GOOS,
 		ToolName: payload.ToolName,
 		RawInput: string(raw),
 		Command:  fields.Command,
-		CWD:      payload.CWD,
-		FilePath: core.FirstNonEmpty(fields.FilePath, fields.NotebookPath),
+		CWD:      filepath.ToSlash(payload.CWD),
+		FilePath: filepath.ToSlash(core.FirstNonEmpty(fields.FilePath, fields.NotebookPath)),
 	}
 	if payload.ToolName == "Bash" {
 		in.Script = core.ParseBashScript(fields.Command)

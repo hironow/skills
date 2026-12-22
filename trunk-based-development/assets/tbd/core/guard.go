@@ -65,6 +65,7 @@ type RemoteBranchKey struct {
 }
 
 type GuardInput struct {
+	GOOS           string
 	ToolName       string
 	RawInput       string
 	Command        string
@@ -108,7 +109,7 @@ func ResolveGuardLookups(in GuardInput) GuardLookups {
 		s.walkEvents(in.Script.Events)
 		s.walkSubstitutions(in.Script.SubstEvents)
 	case isEditTool(in.ToolName):
-		addAncestorDirs(s.seenDirs, resolvePath("", in.FilePath))
+		addAncestorDirs(in.GOOS, s.seenDirs, resolvePath(in.GOOS, "", in.FilePath))
 	}
 	dirs := make([]string, 0, len(s.seenDirs))
 	for d := range s.seenDirs {
@@ -130,8 +131,8 @@ func DecideGuard(in GuardInput) GuardDecision {
 		}
 		return GuardDecision{Kind: DecisionAllow}
 	case isEditTool(in.ToolName):
-		resolved := resolvePath("", in.FilePath)
-		if isGuardPath(resolved, in.DotGitDirs) {
+		resolved := resolvePath(in.GOOS, "", in.FilePath)
+		if isGuardPath(in.GOOS, resolved, in.DotGitDirs) {
 			return askDecision("guard-guardrail-change", "TBD のガードレール（"+in.FilePath+"）を変更しようとしている。人が確認し、コミットには人が Reviewed-by: を付ける")
 		}
 		return GuardDecision{Kind: DecisionAllow}
@@ -181,6 +182,7 @@ type cwdFrame struct {
 }
 
 type evalState struct {
+	goos             string
 	dotGitDirs       map[string]bool
 	remoteBranches   map[RemoteBranchKey]string
 	collectOnly      bool
@@ -202,6 +204,7 @@ type evalState struct {
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
 	return &evalState{
+		goos:           in.GOOS,
 		dotGitDirs:     in.DotGitDirs,
 		remoteBranches: in.RemoteBranches,
 		collectOnly:    collectOnly,
@@ -215,12 +218,12 @@ func (s *evalState) initCWD(cwd string) {
 	if cwd == "" {
 		return
 	}
-	s.cwd = resolvePath("", cwd)
+	s.cwd = resolvePath(s.goos, "", cwd)
 	if s.collectOnly {
-		addAncestorDirs(s.seenDirs, s.cwd+"/")
+		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
 		return
 	}
-	if isGuardPath(s.cwd+"/", s.dotGitDirs) {
+	if isGuardPath(s.goos, s.cwd+"/", s.dotGitDirs) {
 		s.visitsGuardrail = true
 	}
 }
@@ -283,19 +286,19 @@ func (s *evalState) writeTarget(w Word) {
 		s.targetUnresolved = true
 		return
 	}
-	if !isAbsOrTilde(w.Value) && s.cwdUnresolved {
+	if !isAbsOrTilde(s.goos, w.Value) && s.cwdUnresolved {
 		s.targetUnresolved = true
 		return
 	}
-	resolved := resolvePath(s.cwd, w.Value)
+	resolved := resolvePath(s.goos, s.cwd, w.Value)
 	if s.collectOnly {
-		addAncestorDirs(s.seenDirs, resolved)
+		addAncestorDirs(s.goos, s.seenDirs, resolved)
 		return
 	}
-	if isGuardPath(resolved, s.dotGitDirs) {
+	if isGuardPath(s.goos, resolved, s.dotGitDirs) {
 		s.writesGuardrail = true
 	}
-	if isNonDataPath(resolved) {
+	if isNonDataPath(s.goos, resolved) {
 		s.writesNonData = true
 	}
 }
@@ -305,17 +308,17 @@ func (s *evalState) enterDirectory(w Word) {
 		s.cwdUnresolved = true
 		return
 	}
-	if isAbsOrTilde(w.Value) {
+	if isAbsOrTilde(s.goos, w.Value) {
 		s.cwdUnresolved = false
 	} else if s.cwdUnresolved {
 		return
 	}
-	s.cwd = resolvePath(s.cwd, w.Value)
+	s.cwd = resolvePath(s.goos, s.cwd, w.Value)
 	if s.collectOnly {
-		addAncestorDirs(s.seenDirs, s.cwd+"/")
+		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
 		return
 	}
-	if isGuardPath(s.cwd+"/", s.dotGitDirs) {
+	if isGuardPath(s.goos, s.cwd+"/", s.dotGitDirs) {
 		s.visitsGuardrail = true
 	}
 }

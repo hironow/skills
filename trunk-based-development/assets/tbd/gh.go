@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ func newGHClient() *ghClient {
 	}
 }
 
-func filterGHEnv(env []string) []string                 { return core.FilterGHEnv(env) }
+func filterGHEnv(env []string) []string                 { return core.FilterGHEnv(env, runtime.GOOS) }
 func splitRepoSlug(slug string) (string, string, error) { return core.SplitRepoSlug(slug) }
 func escapeRefSegments(ref string) (string, error)      { return core.EscapeRefSegments(ref) }
 
