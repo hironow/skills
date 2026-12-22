@@ -165,7 +165,7 @@ func decideBash(in GuardInput) GuardDecision {
 	if s.onlyDataCommands(in.Script) {
 		lines = in.Script.CodeLines
 	}
-	if d, matched := checkLinePolicies(lines, s.createsBranch, s.remoteBranch); matched {
+	if d, matched := checkLinePolicies(lines, s.gitFacts); matched {
 		return d
 	}
 	if s.writesGuardrail {
@@ -185,7 +185,14 @@ type cwdFrame struct {
 	cdCount    int
 }
 
+// gitFacts is what the git commands of a script do, read from their arguments.
+type gitFacts struct {
+	createsBranch bool
+	remoteBranch  string
+}
+
 type evalState struct {
+	gitFacts
 	goos             string
 	dotGitDirs       map[string]bool
 	remoteBranches   map[RemoteBranchKey]string
@@ -201,8 +208,6 @@ type evalState struct {
 	visitsGuardrail  bool
 	writesGuardrail  bool
 	writesNonData    bool
-	createsBranch    bool
-	remoteBranch     string
 	commands         []string
 	commandLines     []string
 }

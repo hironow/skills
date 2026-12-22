@@ -94,7 +94,7 @@ func askDecision(checkpoint, reason string) GuardDecision {
 	return GuardDecision{Kind: DecisionAsk, Checkpoint: checkpoint, Reason: reason}
 }
 
-func checkLinePolicies(lines []string, createsBranch bool, remoteBranch string) (GuardDecision, bool) {
+func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 	if anyLineMatches(lines, patNoVerify) {
 		return blockDecision("--no-verify でフックを飛ばさない。失敗の理由を直す"), true
 	}
@@ -116,15 +116,15 @@ func checkLinePolicies(lines []string, createsBranch bool, remoteBranch string) 
 	if anyLineMatches(lines, patBranchNew) {
 		return blockDecision("ブランチは作らない"), true
 	}
-	if createsBranch {
+	if git.createsBranch {
 		return blockDecision("ブランチは作らない。作業の切り替えは git stash、並行作業は git worktree add --detach"), true
 	}
-	if remoteBranch != "" {
-		short := remoteBranch
-		if _, after, ok := strings.Cut(remoteBranch, "/"); ok {
+	if git.remoteBranch != "" {
+		short := git.remoteBranch
+		if _, after, ok := strings.Cut(git.remoteBranch, "/"); ok {
 			short = after
 		}
-		return blockDecision("リモートにだけある " + short + " を checkout / switch すると、同じ名前のブランチができる。見るだけなら git checkout --detach " + remoteBranch), true
+		return blockDecision("リモートにだけある " + short + " を checkout / switch すると、同じ名前のブランチができる。見るだけなら git checkout --detach " + git.remoteBranch), true
 	}
 	if anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach) {
 		return blockDecision("worktree はブランチを作らず git worktree add --detach <dir> origin/main で作る"), true
