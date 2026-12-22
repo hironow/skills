@@ -174,6 +174,7 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
    - Edit `.tbd/config.yaml` (strict YAML, schema v1, RE2 regex arrays; unknown keys, duplicate keys, and invalid regexes fail with exit `2`): set `build.cmd`, `build.local_cmd`, optional `build.local_check`, `build.postland_cmd`, `build.skip_paths`, `build.include_paths`, `policy.sensitive_paths`, `postland_workflows` (workflows that must run after fast-forward; each needs `workflow_dispatch`), and `repo_files` (repository-owned scripts inside `.tbd/bin/`).
    - Add toolchain setup at the `TODO(tbd-setup)` markers in `tbd-queue.yaml` and `tbd-trunk.yaml`.
    - Remove redundant legacy CI workflows (`git rm`) whose checks now run inside `tbd-queue`.
+   - Put the badge line from the `tbd init` output in the root README, directly under its title. This is the default; leave it out only when the user says so.
    - Verify `bash .tbd/bin/tbd build local` passes.
 5. **Adoption commit (human-pushed).** Commit `.tbd`, `.githooks`, `.github/workflows`, `.claude`, and any edited files with `Closes #N` and `Assisted-by: <agent>:<model>`. Have a human review, amend with `Reviewed-by:` and `TBD-Large-Change: "TBD 導入"`, and push with `TBD_ADMIN_LAND=1 git push origin HEAD:main`.
 6. **Configure GitHub (admin).** Run `bash .tbd/bin/tbd apply-github` to disable PRs, create the 4 rulesets (`tbd-trunk`, `tbd-no-other-branches`, `tbd-release-branches`, `tbd-release-tags`; no push ruleset is created), disable Dependabot security updates (alerts remain), and create the 6 default labels.
@@ -185,7 +186,7 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 
 1. Remove legacy `.tbd/bin/*.sh`, `.tbd/config`, `.tbd/version`, `.githooks/*`, and old `.github/workflows/tbd-*.yaml`.
 2. Run `tbd init --lock /path/to/tbd.lock` with the repository's `--mode` and `--runs-on`.
-3. Port existing settings (`build.cmd`, `sensitive_paths`, `postland_workflows`, `repo_files`, toolchain setup, custom `runs-on`, and any `workflow_call` / `external-check` wiring) into `.tbd/config.yaml` and `tbd-queue.yaml` / `tbd-trunk.yaml`.
+3. Port existing settings (`build.cmd`, `sensitive_paths`, `postland_workflows`, `repo_files`, toolchain setup, custom `runs-on`, and any `workflow_call` / `external-check` wiring) into `.tbd/config.yaml` and `tbd-queue.yaml` / `tbd-trunk.yaml`. Keep the badge line in the root README, or add it as in "Installing", step 4.
 4. Land as a single human-approved commit, run `tbd apply-github` if rulesets changed, run `tbd setup` in each active clone, restart Claude Code, and confirm `tbd drift` exits `0`.
 
 ### Existing CI, hooks, and protection (B)

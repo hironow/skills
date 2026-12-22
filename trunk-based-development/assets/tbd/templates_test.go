@@ -360,6 +360,9 @@ func TestInitSetupDriftDetectRoundTrip(t *testing.T) {
 	if rc := runInit([]string{"--mode", "queue", "--lock", lockFile}, &out, &errOut); rc != 0 {
 		t.Fatalf("init rc=%d out=%s err=%s", rc, out.String(), errOut.String())
 	}
+	if badge, commit := strings.Index(out.String(), "](.tbd/badge.svg)"), strings.Index(out.String(), "導入コミットを確認"); badge < 0 || commit < badge {
+		t.Errorf("init must name the README badge before the adoption commit:\n%s", out.String())
+	}
 
 	out.Reset()
 	errOut.Reset()

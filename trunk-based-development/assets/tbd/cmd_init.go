@@ -168,5 +168,5 @@ func printInitSummary(stdout io.Writer, root, slug, mode, runsOn, claudeMsg, bad
 			fmt.Fprintf(stdout, "  ! %s がある: version updates は PR を作るので導入コミットで削除する\n", f)
 		}
 	}
-	fmt.Fprintf(stdout, "次にやること:\n  1. .tbd/config.yaml の build.cmd / policy.sensitive_paths を合わせる\n  2. tbd-queue.yaml / tbd-trunk.yaml の TODO(tbd-setup) にツールチェーンを足す\n  3. 人が導入コミットを確認して push する\n  4. 管理者が tbd apply-github を実行する\n  5. README にバッジを貼る:\n     %s\n", badges)
+	fmt.Fprintf(stdout, "次にやること:\n  1. .tbd/config.yaml の build.cmd / policy.sensitive_paths を合わせる\n  2. tbd-queue.yaml / tbd-trunk.yaml の TODO(tbd-setup) にツールチェーンを足す\n  3. README の題名の下に、次の行（バッジ）を貼る。省くのは、付けないと言われたときだけ:\n     %s\n  4. 人が導入コミットを確認して push する\n  5. 管理者が tbd apply-github を実行する\n", badges)
 }
