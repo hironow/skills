@@ -81,6 +81,8 @@ func commandStarts(file *syntax.File) []uint {
 			operator = n.Semicolon
 		case *syntax.BinaryCmd:
 			operator = n.OpPos
+		case *syntax.CaseItem:
+			operator = n.OpPos
 		}
 		if operator.IsValid() {
 			starts = append(starts, operator.Offset())
