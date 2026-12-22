@@ -472,4 +472,11 @@ main.go	run	len(args) == 0	branch	CLI usage: prints usage and returns ExitConfig
 main.go	run	ok	branch	CLI dispatch: returns immediately when runCICommand handled the subcommand
 main.go	run	switch cmd	switch	CLI dispatch: routes top-level subcommands to their handler functions
 main.go	runCICommand	switch cmd	switch	CLI dispatch: routes CI-only subcommands to their handler functions
+ordered_json.go	nextJSONValue	for dec.More()	nesting	JSON adapter: reads the members of an object in the order of the file
+ordered_json.go	nextJSONValue	for dec.More()	nesting	JSON adapter: reads the items of an array
+ordered_json.go	nextJSONValue	switch token	switch	JSON adapter: maps an opening brace or bracket to core.JSONObject or []any, and any other token to a scalar
+ordered_json.go	writeJSONValue	i > 0	branch	JSON adapter: writes a comma between the members of an object
+ordered_json.go	writeJSONValue	i > 0	branch	JSON adapter: writes a comma between the items of an array
+ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the members of an object
+ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the items of an array
 settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template
