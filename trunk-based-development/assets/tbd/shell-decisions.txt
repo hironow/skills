@@ -128,7 +128,11 @@ cmd_check_commits.go	writeCheckCommitsResult	res.ExitCode == core.ExitAwaiting	b
 cmd_commit_msg.go	runCommitMsg	args[0] == ""	branch	CLI usage: rejects an empty message-file path argument
 cmd_commit_msg.go	runCommitMsg	len(args) != 1	branch	CLI usage: commit-msg requires exactly one message-file path argument
 cmd_commit_msg.go	runCommitMsg	len(args) != 1 || args[0] == ""	branch	CLI usage: validates commit-msg receives one non-empty message-file path
+cmd_detect.go	branchNotProtected	apiErr.reason == core.GHBranchNotProtected	branch	GitHub API adapter: reads the 404 "Branch not protected" as a trunk without classic protection; every other failure stays gh-unavailable
+cmd_detect.go	branchNotProtected	errors.As(err, &apiErr) && apiErr.reason == core.GHBranchNotProtected	branch	GitHub API adapter: reads the 404 "Branch not protected" as a trunk without classic protection; every other failure stays gh-unavailable
+cmd_detect.go	detectGitHub	!branchNotProtected(err)	branch	GitHub API adapter: reads the 404 "Branch not protected" as a trunk without classic protection; every other failure stays gh-unavailable
 cmd_detect.go	detectGitHub	!trunkNamed	branch	I/O guard: queries trunk branch protection/rules only when trunk was confirmed by origin/HEAD or GitHub API
+cmd_detect.go	detectGitHub	if !branchNotProtected(err)	nesting	GitHub API adapter: reads the 404 "Branch not protected" as a trunk without classic protection; every other failure stays gh-unavailable
 cmd_detect.go	detectHooks	!e.IsDir()	branch	filesystem adapter: reports only files (not subdirectories) inside existing .githooks
 cmd_detect.go	detectHooks	!filepath.IsAbs(common)	branch	filesystem adapter: resolves relative --git-common-dir against repository root before listing hooks
 cmd_detect.go	detectHooks	e.IsDir() || strings.HasSuffix(e.Name(), ".sample")	branch	filesystem adapter: ignores directories and git .sample files in <git-common-dir>/hooks

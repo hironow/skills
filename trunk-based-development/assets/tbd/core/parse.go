@@ -296,11 +296,14 @@ func StripTerminalControls(s string) string {
 	}, regexp.MustCompile(patTerminalSequence).ReplaceAllString(s, ""))
 }
 
-const GHUnknownFlag = "unknown flag"
+const (
+	GHUnknownFlag        = "unknown flag"
+	GHBranchNotProtected = "Branch not protected"
+)
 
 // GHFailureReason picks a known reason out of gh's stderr; the rest of it may hold a secret and is never shown.
 func GHFailureReason(stderr string) string {
-	for _, known := range []string{GHUnknownFlag, "terminal escape sequences"} {
+	for _, known := range []string{GHUnknownFlag, GHBranchNotProtected, "terminal escape sequences"} {
 		if strings.Contains(stderr, known) {
 			return known
 		}

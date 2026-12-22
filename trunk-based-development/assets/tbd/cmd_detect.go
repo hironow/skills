@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -193,7 +194,7 @@ func detectGitHub(gh *ghClient, slug, trunk string, trunkNamed bool, add func(st
 			branch := url.PathEscape(trunk)
 			if raw, err := gh.api("GET", "repos/"+owner+"/"+repo+"/branches/"+branch+"/protection", nil, false); err == nil {
 				inspectClassicProtection(raw, add)
-			} else {
+			} else if !branchNotProtected(err) {
 				add("gh-unavailable", "classic-required-check")
 				add("gh-unavailable", "classic-blocks-fast-forward")
 			}
@@ -211,6 +212,11 @@ func detectGitHub(gh *ghClient, slug, trunk string, trunkNamed bool, add func(st
 	} else {
 		add("gh-unavailable", "open-prs")
 	}
+}
+
+func branchNotProtected(err error) bool {
+	var apiErr *ghAPIError
+	return errors.As(err, &apiErr) && apiErr.reason == core.GHBranchNotProtected
 }
 
 func inspectClassicProtection(raw []byte, add func(string, string)) {
