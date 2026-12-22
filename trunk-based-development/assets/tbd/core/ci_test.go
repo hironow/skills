@@ -44,18 +44,38 @@ func TestIsAwaitingOnlyAndLandClassify(t *testing.T) {
 	if IsAwaitingOnly(jobs) {
 		t.Fatal("expected not awaiting only when no-result ran")
 	}
+}
 
-	if got := ClassifyLandFailure("TBD-AWAITING-APPROVAL", true, false); got != LandAwaiting {
-		t.Fatalf("got %v, want LandAwaiting", got)
+func TestClassifyLandFailure(t *testing.T) {
+	logged := func(text string) FailedRun { return FailedRun{Logs: []JobLog{{Job: "queue-build", Text: text}}} }
+	rejected := func(step string) []WorkflowJob {
+		return []WorkflowJob{{Name: RejectJobName, Steps: []JobStep{{Name: step, Conclusion: "success"}}}}
 	}
-	if got := ClassifyLandFailure("TBD-STALE", false, false); got != LandStale {
-		t.Fatalf("got %v, want LandStale", got)
-	}
-	if got := ClassifyLandFailure("boom", true, false); got != LandNoResult {
-		t.Fatalf("got %v, want LandNoResult", got)
-	}
-	if got := ClassifyLandFailure("boom", false, true); got != LandPostWarn {
-		t.Fatalf("got %v, want LandPostWarn", got)
+	unread := []string{"queue-build: HTTP 404"}
+
+	for _, tc := range []struct {
+		name                 string
+		failed               FailedRun
+		conclusion           string
+		queueExists, onTrunk bool
+		want                 LandOutcome
+	}{
+		{"awaiting in the log", logged("TBD-AWAITING-APPROVAL"), "failure", true, false, LandAwaiting},
+		{"awaiting in the steps, log unread", FailedRun{Jobs: rejected(AskStepName), Unread: unread}, "failure", true, false, LandAwaiting},
+		{"stale", logged("TBD-STALE"), "failure", false, false, LandStale},
+		{"still queued, log read", logged("boom"), "failure", true, false, LandNoResult},
+		{"still queued, no result in the steps, log unread", FailedRun{Jobs: rejected(NoResultStepName), Unread: unread}, "failure", true, false, LandNoResult},
+		{"still queued, cancelled, log unread", FailedRun{Unread: unread}, "cancelled", true, false, LandNoResult},
+		{"still queued, log unread", FailedRun{Unread: unread}, "failure", true, false, LandUnread},
+		{"landed, log unread", FailedRun{Unread: unread}, "failure", false, true, LandPostWarn},
+		{"landed, log read", logged("boom"), "failure", false, true, LandPostWarn},
+		{"dropped, log unread", FailedRun{Unread: unread}, "failure", false, false, LandUnread},
+		{"dropped, cancelled, log unread", FailedRun{Unread: unread}, "cancelled", false, false, LandUnread},
+		{"dropped, log read", logged("boom"), "failure", false, false, LandFailed},
+	} {
+		if got := ClassifyLandFailure(tc.failed, tc.conclusion, tc.queueExists, tc.onTrunk); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

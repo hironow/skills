@@ -152,23 +152,52 @@ const (
 	LandStale
 	LandNoResult
 	LandPostWarn
+	LandUnread
 	LandFailed
 )
 
-func ClassifyLandFailure(logText string, queueExists, onTrunk bool) LandOutcome {
-	if strings.Contains(logText, "TBD-AWAITING-APPROVAL") {
+type JobLog struct {
+	Job  string
+	Text string
+}
+
+type FailedRun struct {
+	Jobs   []WorkflowJob
+	Logs   []JobLog
+	Unread []string
+}
+
+func (f FailedRun) LogText() string {
+	var b strings.Builder
+	for _, l := range f.Logs {
+		b.WriteString(l.Text)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func ClassifyLandFailure(failed FailedRun, runConclusion string, queueExists, onTrunk bool) LandOutcome {
+	logText := failed.LogText()
+	noResult := runConclusion == "cancelled" || rejectStepSucceeded(failed.Jobs, NoResultStepName)
+	switch {
+	case strings.Contains(logText, "TBD-AWAITING-APPROVAL"), rejectStepSucceeded(failed.Jobs, AskStepName):
 		return LandAwaiting
-	}
-	if strings.Contains(logText, "TBD-STALE") {
+	case strings.Contains(logText, "TBD-STALE"):
 		return LandStale
-	}
-	if queueExists {
+	case queueExists && (noResult || len(failed.Unread) == 0):
 		return LandNoResult
-	}
-	if onTrunk {
+	case onTrunk && !queueExists:
 		return LandPostWarn
+	case len(failed.Unread) > 0:
+		return LandUnread
 	}
 	return LandFailed
+}
+
+func rejectStepSucceeded(jobs []WorkflowJob, step string) bool {
+	return slices.ContainsFunc(jobs, func(j WorkflowJob) bool {
+		return j.Name == RejectJobName && slices.Contains(j.Steps, JobStep{Name: step, Conclusion: "success"})
+	})
 }
 
 func FormatNeedsApprovalLines(lines []string) []string {

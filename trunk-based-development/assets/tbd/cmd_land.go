@@ -100,15 +100,18 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 
-		logText := gh.failedRunLogs(slug, runID)
+		failed := gh.failedRun(slug, runID)
+		for _, reason := range failed.Unread {
+			fmt.Fprintf(stderr, "! TBD: ログを取れなかった: %s\n", reason)
+		}
 		_, queueErr := gitRun(defaultCmdTimeout, root, "ls-remote", "--exit-code", "origin", "refs/heads/"+ref)
 		queueExists := queueErr == nil
 		_, _ = gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk)
 		onTrunk := gitIsAncestor(root, sha, "origin/"+cfg.Trunk)
 
-		switch core.ClassifyLandFailure(logText, queueExists, onTrunk) {
+		switch core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk) {
 		case core.LandAwaiting:
-			printAwaitingSummary(logText, ref, stdout, stderr)
+			printAwaitingSummary(failed.LogText(), ref, stdout, stderr)
 			return core.ExitAwaiting
 		case core.LandStale:
 			fmt.Fprintf(stdout, "… trunk が先に進んだので rebase して出し直す（%d/3）\n", attempt)
@@ -119,11 +122,15 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "TBD-NO-RESULT %d\n", runID)
 			return core.ExitNoResult
 		case core.LandPostWarn:
-			printTailLines(logText, 40, stderr)
+			printTailLines(failed.LogText(), 40, stderr)
 			fmt.Fprintf(stderr, "! TBD: trunk には入った（%s）。ただし queue の後処理が失敗した\n", sha[:min(7, len(sha))])
 			return core.ExitOK
+		case core.LandUnread:
+			printTailLines(failed.LogText(), 40, stderr)
+			fmt.Fprintf(stderr, "✗ TBD: ログを取れず、結果が分からない。gh run view %d で確かめる（確かめるまで出し直さない）\n", runID)
+			return core.ExitConfigError
 		default:
-			printTailLines(logText, 40, stderr)
+			printTailLines(failed.LogText(), 40, stderr)
 			fmt.Fprintln(stderr, "✗ TBD: queue で不合格（上記）。ローカルで直し、ビルドが通ってから再実行する")
 			return core.ExitViolation
 		}

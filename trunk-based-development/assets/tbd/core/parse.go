@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 func FirstNonEmpty(vals ...string) string {
@@ -280,11 +282,28 @@ func TailNonEmptyLines(s string, n int) []string {
 	return out
 }
 
-func JoinStrippedJobLogs(rawLogs []string) string {
-	var b strings.Builder
-	for _, raw := range rawLogs {
-		b.WriteString(StripJobLogPrefix(raw))
-		b.WriteByte('\n')
+const (
+	patTerminalSequence = "\x1b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b\n]*(?:\x07|\x1b\\\\)?|[ -/]*[0-~])"
+	patHTTPStatus       = `\bHTTP [0-9]{3}\b`
+)
+
+func StripTerminalControls(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, regexp.MustCompile(patTerminalSequence).ReplaceAllString(s, ""))
+}
+
+const GHUnknownFlag = "unknown flag"
+
+// GHFailureReason picks a known reason out of gh's stderr; the rest of it may hold a secret and is never shown.
+func GHFailureReason(stderr string) string {
+	for _, known := range []string{GHUnknownFlag, "terminal escape sequences"} {
+		if strings.Contains(stderr, known) {
+			return known
+		}
 	}
-	return b.String()
+	return regexp.MustCompile(patHTTPStatus).FindString(stderr)
 }

@@ -25,10 +25,15 @@ type ghAPIError struct {
 	method   string
 	endpoint string
 	exitCode int
+	reason   string
 }
 
 func (e *ghAPIError) Error() string {
-	return fmt.Sprintf("gh api %s %s failed (exit %d)", e.method, e.endpoint, e.exitCode)
+	msg := fmt.Sprintf("gh api %s %s failed (exit %d)", e.method, e.endpoint, e.exitCode)
+	if e.reason != "" {
+		msg += ": " + e.reason
+	}
+	return msg
 }
 
 type ghClient struct {
@@ -49,11 +54,11 @@ func filterGHEnv(env []string) []string                 { return core.FilterGHEn
 func splitRepoSlug(slug string) (string, string, error) { return core.SplitRepoSlug(slug) }
 func escapeRefSegments(ref string) (string, error)      { return core.EscapeRefSegments(ref) }
 
-func (c *ghClient) api(method, endpoint string, body any, paginate bool) ([]byte, error) {
+func (c *ghClient) api(method, endpoint string, body any, paginate bool, flags ...string) ([]byte, error) {
 	if _, err := exec.LookPath(c.bin); err != nil {
 		return nil, fmt.Errorf("gh unavailable: %w", err)
 	}
-	args := []string{"api", "--method", method}
+	args := append([]string{"api", "--method", method}, flags...)
 	if paginate {
 		args = append(args, "--paginate")
 	}
@@ -76,7 +81,7 @@ func (c *ghClient) api(method, endpoint string, body any, paginate bool) ([]byte
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			return nil, &ghAPIError{method: method, endpoint: endpoint, exitCode: res.exitCode}
+			return nil, &ghAPIError{method: method, endpoint: endpoint, exitCode: res.exitCode, reason: core.GHFailureReason(string(res.stderr))}
 		}
 		return nil, fmt.Errorf("gh api %s %s: %w", method, endpoint, err)
 	}
@@ -568,6 +573,14 @@ type ghJob struct {
 	} `json:"steps"`
 }
 
+func (j ghJob) workflowJob() core.WorkflowJob {
+	wj := core.WorkflowJob{Name: j.Name, Steps: make([]core.JobStep, len(j.Steps))}
+	for i, s := range j.Steps {
+		wj.Steps[i] = core.JobStep{Name: s.Name, Conclusion: s.Conclusion}
+	}
+	return wj
+}
+
 func (c *ghClient) listAttemptJobs(slug string, runID int64, attempt int) ([]core.WorkflowJob, error) {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
@@ -587,43 +600,51 @@ func (c *ghClient) listAttemptJobs(slug string, runID int64, attempt int) ([]cor
 	var out []core.WorkflowJob
 	for _, p := range pages {
 		for _, j := range p.Jobs {
-			wj := core.WorkflowJob{Name: j.Name, Steps: make([]core.JobStep, len(j.Steps))}
-			for i, s := range j.Steps {
-				wj.Steps[i] = core.JobStep{Name: s.Name, Conclusion: s.Conclusion}
-			}
-			out = append(out, wj)
+			out = append(out, j.workflowJob())
 		}
 	}
 	return out, nil
 }
 
-func (c *ghClient) failedRunLogs(slug string, runID int64) string {
+func (c *ghClient) failedRun(slug string, runID int64) core.FailedRun {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
-		return ""
+		return core.FailedRun{Unread: []string{err.Error()}}
 	}
 	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs?per_page=100", nil, false)
 	if err != nil {
-		return ""
+		return core.FailedRun{Unread: []string{err.Error()}}
 	}
 	var resp struct {
 		Jobs []ghJob `json:"jobs"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return ""
+		return core.FailedRun{Unread: []string{fmt.Sprintf("decode jobs: %v", err)}}
 	}
-	var rawLogs []string
+	var failed core.FailedRun
 	for _, j := range resp.Jobs {
+		failed.Jobs = append(failed.Jobs, j.workflowJob())
 		if !core.IsFailedJobConclusion(j.Conclusion) {
 			continue
 		}
-		logs, err := c.api("GET", "repos/"+owner+"/"+repo+"/actions/jobs/"+strconv.FormatInt(j.ID, 10)+"/logs", nil, false)
+		log, err := c.jobLog("repos/" + owner + "/" + repo + "/actions/jobs/" + strconv.FormatInt(j.ID, 10) + "/logs")
 		if err != nil {
+			failed.Unread = append(failed.Unread, fmt.Sprintf("%s: %v", j.Name, err))
 			continue
 		}
-		rawLogs = append(rawLogs, string(logs))
+		failed.Logs = append(failed.Logs, core.JobLog{Job: j.Name, Text: core.StripJobLogPrefix(core.StripTerminalControls(string(log)))})
 	}
-	return core.JoinStrippedJobLogs(rawLogs)
+	return failed
+}
+
+// jobLog asks gh 2.97 or later to pass a log's colour codes through; an older gh has no such flag and always does.
+func (c *ghClient) jobLog(endpoint string) ([]byte, error) {
+	log, err := c.api("GET", endpoint, nil, false, "--allow-escape-sequences")
+	var apiErr *ghAPIError
+	if errors.As(err, &apiErr) && apiErr.reason == core.GHUnknownFlag {
+		return c.api("GET", endpoint, nil, false)
+	}
+	return log, err
 }
 
 func (c *ghClient) dispatchWorkflow(slug, workflow, ref string) error {

@@ -90,7 +90,7 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
    - Exit codes:
      - `0` — landed (or OK).
      - `1` — policy violation, build failure, or drift. Fix locally and land again.
-     - `2` — config, environment, usage, or fail-closed error (such as missing or tampered `tbd.lock`).
+     - `2` — config, environment, usage, or fail-closed error (such as missing or tampered `tbd.lock`); also when `tbd land` cannot read the CI logs and so cannot tell the result: check the run it names before landing again.
      - `3` — waiting in the queue for human approval. Stop and tell the user which issue to approve on, the exact `/tbd approve <sha>` line, and each `TBD-APPROVAL-REASON <sha> <id>` printed.
      - `4` — no result (lost runner, timeout, or cancelled job); prints `TBD-NO-RESULT <run>`. Do not resubmit and do not re-run it yourself: the queue entry stays, and a person checks the cause and runs `gh run rerun <run> --failed`.
    - If no `tbd-queue` run appears after 5 minutes, GitHub Actions is delayed. The change is already queued: do not resubmit; run `tbd land` once more to keep waiting.

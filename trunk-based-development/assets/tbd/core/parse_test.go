@@ -166,8 +166,37 @@ func TestParseGitAndLogHelpers(t *testing.T) {
 	if got := TailNonEmptyLines("a\n\nb\nc\n", 2); !slices.Equal(got, []string{"b", "c"}) {
 		t.Errorf("TailNonEmptyLines = %v", got)
 	}
-	if got := JoinStrippedJobLogs([]string{"2026-01-01T00:00:00Z hi"}); !strings.Contains(got, "hi") {
-		t.Errorf("JoinStrippedJobLogs = %q", got)
+	if got := StripJobLogPrefix("\xef\xbb\xbf2026-01-01T00:00:00.1234567Z hi"); got != "hi\n" {
+		t.Errorf("StripJobLogPrefix = %q", got)
+	}
+}
+
+func TestStripTerminalControls(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x1b[36;1mecho\x1b[0m":                        "echo",
+		"\x1b]0;title\x07a":                            "a",
+		"\x1b]8;;https://example.com\x1b\\link":        "link",
+		"\x1b]0;unterminated\nTBD-STALE":               "\nTBD-STALE",
+		"\x1b(Ba\x1bcb":                                "ab",
+		"col\tumn\r\n\u009b日本語 ✗":                      "col\tumn\n日本語 ✗",
+		"\x1b[38;5;1m--- FAIL\x1b[K: [not a sequence]": "--- FAIL: [not a sequence]",
+	} {
+		if got := StripTerminalControls(in); got != want {
+			t.Errorf("StripTerminalControls(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestGHFailureReason(t *testing.T) {
+	for in, want := range map[string]string{
+		"unknown flag: --allow-escape-sequences\n\nUsage:  gh api":                 GHUnknownFlag,
+		"the response contains terminal escape sequences; pass --allow-escape-seq": "terminal escape sequences",
+		"gh: Not Found (HTTP 404) token=xyz":                                       "HTTP 404",
+		"raw secret stderr token=xyz":                                              "",
+	} {
+		if got := GHFailureReason(in); got != want {
+			t.Errorf("GHFailureReason(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
