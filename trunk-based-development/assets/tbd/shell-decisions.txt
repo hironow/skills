@@ -461,6 +461,8 @@ gh.go	writeGitHubOutput	path == ""	branch	env/event: skips writing outputs when 
 gh.go	writeGitHubOutput	path == "" || len(pairs) == 0	branch	I/O guard: no-op when GITHUB_OUTPUT is unset or pairs is empty
 git.go	gitCheckAncestor	res.exitCode == 1	branch	git adapter: merge-base --is-ancestor exits 1 for no and 128 when it cannot answer
 git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
+git.go	gitGenuineRevert	err != nil || !ok	branch	git adapter: a target that is not an ancestor of the parent undoes nothing in this history; a git failure goes to the caller
+git.go	gitGenuineRevert	if err != nil || !ok	nesting	git adapter: a target that is not an ancestor of the parent undoes nothing in this history; a git failure goes to the caller
 git.go	gitGenuineRevert	len(targets) == 0	branch	I/O guard: returns false without creating a temporary worktree when no target SHAs are passed
 git.go	gitGenuineRevert	strings.TrimSpace(string(res.stdout)) == wantTree	branch	git adapter: verifies the replayed revert worktree produces the exact same tree hash as the commit
 git.go	gitIsAncestor	err == nil && ok	branch	git adapter: callers of the yes-or-no form treat a git failure as no

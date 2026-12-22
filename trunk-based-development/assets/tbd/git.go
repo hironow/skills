@@ -158,8 +158,9 @@ func gitShowFile(root, rev, relPath string) ([]byte, bool, error) {
 	return res.stdout, true, nil
 }
 
-// gitGenuineRevert reports whether sha only undoes targets. An error means that
-// git could not check it, which says nothing about the commit.
+// gitGenuineRevert reports whether sha only undoes targets, which are earlier
+// commits of its own history. An error means that git could not check it, which
+// says nothing about the commit.
 func gitGenuineRevert(root, sha string, targets []string) (bool, error) {
 	if len(targets) == 0 {
 		return false, nil
@@ -172,6 +173,17 @@ func gitGenuineRevert(root, sha string, targets []string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("git rev-parse %s^{tree}: %w", sha, err)
 	}
+	earlier := make([]string, 0, len(targets))
+	for _, target := range targets {
+		full, err := gitRevParse(root, target+"^{commit}")
+		if err != nil {
+			return false, nil //nolint:nilerr // the target is unknown or ambiguous
+		}
+		if ok, err := gitCheckAncestor(root, full, parent); err != nil || !ok {
+			return false, err
+		}
+		earlier = append(earlier, full)
+	}
 	tmp, err := os.MkdirTemp("", "tbd-revert-*")
 	if err != nil {
 		return false, err
@@ -183,9 +195,9 @@ func gitGenuineRevert(root, sha string, targets []string) (bool, error) {
 	if _, err := gitRun(defaultCmdTimeout, root, "worktree", "add", "--detach", "--quiet", tmp, parent); err != nil {
 		return false, fmt.Errorf("git worktree add: %w", err)
 	}
-	for _, target := range targets {
+	for _, target := range earlier {
 		if _, err := gitRun(defaultCmdTimeout, tmp, "revert", "--no-commit", target); err != nil {
-			return false, nil //nolint:nilerr // the target is unknown or does not revert cleanly
+			return false, nil //nolint:nilerr // the target does not revert cleanly
 		}
 	}
 	res, err := gitRun(defaultCmdTimeout, tmp, "write-tree")
