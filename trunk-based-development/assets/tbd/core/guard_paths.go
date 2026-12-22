@@ -11,6 +11,19 @@ const (
 	patDataFile  = `\.(md|txt|json|jsonl|yaml|csv|log|diff|patch)$`
 )
 
+// ignoresCase reports whether the system's usual file system finds a file by
+// its name in any letter case.
+func ignoresCase(goos string) bool {
+	return goos == "windows" || goos == "darwin"
+}
+
+func pathPattern(goos, pattern string) *regexp.Regexp {
+	if ignoresCase(goos) {
+		pattern = "(?i)" + pattern
+	}
+	return regexp.MustCompile(pattern)
+}
+
 func isASCIILetter(b byte) bool {
 	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
 }
@@ -102,9 +115,9 @@ func resolvePath(goos, cwd, target string) string {
 	return strings.Join(kept, "/")
 }
 
-func repoRoot(p string, dotGitDirs map[string]bool) string {
-	reWorktree := regexp.MustCompile(patWorktree)
-	reGuardPath := regexp.MustCompile(patGuardPath)
+func repoRoot(goos, p string, dotGitDirs map[string]bool) string {
+	reWorktree := pathPattern(goos, patWorktree)
+	reGuardPath := pathPattern(goos, patGuardPath)
 	dir := parentDir(p)
 	root := ""
 	for dir != "" {
@@ -128,11 +141,11 @@ func repoRoot(p string, dotGitDirs map[string]bool) string {
 func isGuardPath(goos, p string, dotGitDirs map[string]bool) bool {
 	rel := p
 	if isAbsPath(goos, p) {
-		if root := repoRoot(p, dotGitDirs); root != "" {
+		if root := repoRoot(goos, p, dotGitDirs); root != "" {
 			rel = strings.TrimPrefix(p, strings.TrimSuffix(root, "/")+"/")
 		}
 	}
-	return regexp.MustCompile(patGuardPath).MatchString(rel)
+	return pathPattern(goos, patGuardPath).MatchString(rel)
 }
 
 func isNonDataPath(goos, resolved string) bool {
@@ -157,9 +170,9 @@ func mentionsGuardPath(goos, cmd string) bool {
 			return false
 		}
 	})
-	reGuardPath := regexp.MustCompile(patGuardPath)
+	reGuardPath := pathPattern(goos, patGuardPath)
 	for _, f := range fields {
-		if reGuardPath.MatchString(f) {
+		if reGuardPath.MatchString(f) || reGuardPath.MatchString(resolvePath(goos, "", f)) {
 			return true
 		}
 	}

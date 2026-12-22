@@ -342,6 +342,9 @@ func (b *astBuilder) convertWord(w *syntax.Word) Word {
 		b.appendWordPart(p, false, &buf, &res)
 	}
 	res.Value = buf.String()
+	if start, end := int(w.Pos().Offset()), int(w.End().Offset()); start < end && end <= len(b.src) {
+		res.Source = b.src[start:end]
+	}
 	return res
 }
 

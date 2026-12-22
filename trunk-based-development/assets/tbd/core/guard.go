@@ -24,6 +24,7 @@ type GuardDecision struct {
 
 type Word struct {
 	Value        string
+	Source       string
 	HasExpansion bool
 	HasCmdSubst  bool
 }
@@ -158,6 +159,9 @@ func decideBash(in GuardInput) GuardDecision {
 
 	lines := strings.Split(stripLineContinuations(in.Command), "\n")
 	lines = append(lines, in.Script.Substitutions...)
+	for _, l := range s.commandLines {
+		lines = append(lines, strings.Split(stripLineContinuations(l), "\n")...)
+	}
 	if s.onlyDataCommands(in.Script) {
 		lines = in.Script.CodeLines
 	}
@@ -200,6 +204,7 @@ type evalState struct {
 	createsBranch    bool
 	remoteBranch     string
 	commands         []string
+	commandLines     []string
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
@@ -331,8 +336,13 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 			s.writeTarget(r.Target)
 		}
 	}
-	idx, wrappers := findCommand(ev.Words)
-	s.commands = append(s.commands, wrappers...)
+	idx, wrappers := findCommand(s.goos, ev.Words)
+	for _, w := range wrappers {
+		s.commands = append(s.commands, w.Value)
+		if w.HasCmdSubst {
+			s.runsUnseenCode = true
+		}
+	}
 	if idx >= len(ev.Words) {
 		return
 	}
@@ -342,7 +352,7 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		s.runsUnseenCode = true
 	}
 	args := ev.Words[idx+1:]
-	switch path.Base(cmd.Value) {
+	switch s.nameCommand(ev.Words[idx:]) {
 	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
 		s.writeAllOperands(args)
 	case "cp", "install", "ln":
@@ -363,15 +373,55 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		s.runsUnseenCode = true
 		s.judgeXargs(args)
 	case "cd", "pushd":
-		s.changeDirectory(args)
+		if movesShell(cmd, wrappers) {
+			s.changeDirectory(args)
+		}
 	case "popd":
-		s.cwdUnresolved = true
-		s.cdCount++
+		if movesShell(cmd, wrappers) {
+			s.cwdUnresolved = true
+			s.cdCount++
+		}
 	}
 }
 
-func findCommand(words []Word) (int, []string) {
-	var wrappers []string
+// movesShell reports whether the shell itself runs cd, pushd or popd. CD,
+// /usr/bin/cd or env cd leaves the shell in its directory.
+func movesShell(cmd Word, wrappers []Word) bool {
+	for _, w := range wrappers {
+		if w.Value != "command" && w.Value != "builtin" {
+			return false
+		}
+	}
+	return cmd.Value == "cd" || cmd.Value == "pushd" || cmd.Value == "popd"
+}
+
+// nameCommand returns the name of the command that words run. When the command
+// is spelled another way, the line rules also see the line with that name.
+func (s *evalState) nameCommand(words []Word) string {
+	name := commandName(s.goos, words[0].Value)
+	if words[0].Source != name {
+		line := []string{name}
+		for _, w := range words[1:] {
+			line = append(line, w.Source)
+		}
+		s.commandLines = append(s.commandLines, strings.Join(line, " "))
+	}
+	return name
+}
+
+func commandName(goos, word string) string {
+	name := path.Base(slashPath(goos, word))
+	if ignoresCase(goos) {
+		name = strings.ToLower(name)
+	}
+	if goos == "windows" {
+		name = strings.TrimSuffix(name, ".exe")
+	}
+	return name
+}
+
+func findCommand(goos string, words []Word) (int, []Word) {
+	var wrappers []Word
 	wrapper := ""
 	reAssignment := regexp.MustCompile(patAssignment)
 	i := 0
@@ -381,9 +431,9 @@ func findCommand(words []Word) (int, []string) {
 			i++
 			continue
 		}
-		if isWrapper(w) {
-			wrapper = w
-			wrappers = append(wrappers, w)
+		if name := commandName(goos, w); isWrapper(name) {
+			wrapper = name
+			wrappers = append(wrappers, words[i])
 			i++
 			continue
 		}
@@ -685,8 +735,8 @@ func (s *evalState) judgeXargs(args []Word) {
 	return
 found:
 	seg := args[i:]
-	idx, _ := findCommand(seg)
-	if idx >= len(seg) || path.Base(seg[idx].Value) != "git" {
+	idx, _ := findCommand(s.goos, seg)
+	if idx >= len(seg) || s.nameCommand(seg[idx:]) != "git" {
 		return
 	}
 	s.judgeGit(seg[idx+1:], true)
