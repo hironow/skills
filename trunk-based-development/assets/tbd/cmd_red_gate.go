@@ -52,7 +52,12 @@ func runRedGateWithConfig(root string, revArgs []string, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "tbd red-gate: %v\n", err)
 			return core.ExitConfigError
 		}
-		commits = append(commits, core.CommitRecord{SHA: sha, Subject: subject, Body: body})
+		genuine, err := gitGenuineRevert(root, sha, core.RevertTargets(subject, body))
+		if err != nil {
+			fmt.Fprintf(stderr, "tbd red-gate: %v\n", err)
+			return core.ExitConfigError
+		}
+		commits = append(commits, core.CommitRecord{SHA: sha, Subject: subject, Body: body, IsGenuineRevert: genuine})
 	}
 	res := core.EvalRedGate(openIssues, commits)
 	if !res.OK {

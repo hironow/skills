@@ -204,8 +204,11 @@ func TestEvalRedGateAndPrePushClassify(t *testing.T) {
 	if res := EvalRedGate([]int{10}, []CommitRecord{{SHA: "abcdef1", Subject: "fix: #10", Body: "fix: #10"}}); !res.OK {
 		t.Fatalf("expected #10 to pass: %s", res.Message)
 	}
-	if res := EvalRedGate([]int{10}, []CommitRecord{{SHA: "abcdef1", Subject: "Revert x", Body: "Revert x"}}); !res.OK {
-		t.Fatal("expected Revert to pass")
+	if res := EvalRedGate([]int{10}, []CommitRecord{{SHA: "abcdef1", Subject: "Revert x", Body: "Revert x"}}); res.OK {
+		t.Fatal("expected a commit that only says Revert to be refused")
+	}
+	if res := EvalRedGate([]int{10}, []CommitRecord{{SHA: "abcdef1", Subject: "Revert x", Body: "Revert x", IsGenuineRevert: true}}); !res.OK {
+		t.Fatalf("expected a genuine revert to pass: %s", res.Message)
 	}
 
 	cfg := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Mode: strPtr("queue")})

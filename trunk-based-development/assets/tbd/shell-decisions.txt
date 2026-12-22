@@ -372,6 +372,8 @@ cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an
 cmd_queue_verify.go	runQueueVerify	res.ExitCode != core.ExitOK	branch	orchestration: propagates non-OK exit code from evalCheckCommitsWithConfig
 cmd_queue_verify.go	runQueueVerify	res.ExitCode == core.ExitAwaiting	branch	orchestration: writes GITHUB_OUTPUT needs-approval fields only when check-commits returns ExitAwaiting
 cmd_red_gate.go	runRedGate	len(revArgs) == 0	branch	CLI input: defaults revision range to origin/<trunk>..HEAD when no range is provided
+cmd_red_gate.go	runRedGateWithConfig	core.EvalRedGate(openIssues, commits)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits
+cmd_red_gate.go	runRedGateWithConfig	core.RevertTargets(subject, body)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits
 cmd_red_gate.go	runRedGateWithConfig	len(openIssues) == 0	branch	I/O guard: skips git rev-list and metadata reads when there are zero open trunk-red issues
 cmd_release.go	gitPushReleaseManager	had	branch	env adapter: restores prior TBD_RELEASE_MANAGER value instead of unsetting it after git push
 cmd_release.go	releaseCut	!gitIsAncestor(root, sha, trunk)	branch	git adapter: refuses to cut a release branch from a commit not on origin/<trunk>

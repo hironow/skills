@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,6 +89,45 @@ func TestOnlyARevertOfAnEarlierCommitSkipsThePolicy(t *testing.T) {
 			tc.change(t)
 			var out, errOut bytes.Buffer
 			if code := run([]string{"check-commits", "origin/main..HEAD"}, nil, &out, &errOut); code != tc.want {
+				t.Errorf("exit %d, want %d\n%s%s", code, tc.want, out.String(), errOut.String())
+			}
+		})
+	}
+}
+
+func TestRedTrunkAcceptsOnlyRealRevertsAndFixes(t *testing.T) {
+	r := newRevertRepo(t)
+	fakeGH := buildFakeGH(t, `package main
+
+import "fmt"
+
+func main() { fmt.Print("[{\"number\":9}]") }
+`)
+	t.Setenv("PATH", fakeGH+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
+	for _, tc := range []struct {
+		name   string
+		change func(*testing.T)
+		want   int
+	}{
+		{"a feature", func(t *testing.T) { r.commit(t, "app.txt", "two\n", "feat: more #3") }, core.ExitViolation},
+		{"a feature with the subject of a revert", func(t *testing.T) { r.commit(t, "app.txt", "two\n", "Revert to two #3") }, core.ExitViolation},
+		{"more than the revert it names", func(t *testing.T) {
+			r.commit(t, "app.txt", "two\n", `Revert "feat: add the app"`, "This reverts commit "+r.app+".")
+		}, core.ExitViolation},
+		{"a revert", func(t *testing.T) { r.revert(t, r.app) }, core.ExitOK},
+		{"the automatic revert", func(t *testing.T) {
+			if rev, code := createAutoRevertCommit(r.dir, r.app[:7], 9, []string{r.app, r.protected}, func(string) {}); rev == "" {
+				t.Fatalf("no revert commit, exit %d", code)
+			}
+		}, core.ExitOK},
+		{"a fix", func(t *testing.T) { r.commit(t, "app.txt", "two\n", "fix: the app #9") }, core.ExitOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runGitOut(t, r.dir, "checkout", "--detach", "origin/main")
+			tc.change(t)
+			var out, errOut bytes.Buffer
+			if code := run([]string{"red-gate", "origin/main..HEAD"}, nil, &out, &errOut); code != tc.want {
 				t.Errorf("exit %d, want %d\n%s%s", code, tc.want, out.String(), errOut.String())
 			}
 		})

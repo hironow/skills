@@ -126,7 +126,7 @@ A person approves in one of two ways:
 
 ### When trunk is red
 
-- **Revert before fixing; target green within 10 minutes.** `tbd pre-push` and `tbd queue-verify` refuse everything except genuine reverts and commits referencing the open `trunk-red` issue.
+- **Revert before fixing; target green within 10 minutes.** `tbd pre-push` and `tbd queue-verify` refuse everything except genuine reverts and commits referencing the open `trunk-red` issue. A genuine revert is the unedited result of `git revert <sha>`; when you resolve a conflict by hand, add `Refs #<trunk-red issue>`.
 - **Flaky tests:** a failed build fails immediately. If a repository is actively fixing unstable tests, set `build.retries: 1` (0 or 1 only): CI retries a failed build once and logs a pass-on-retry to a `flaky-test` issue via `tbd report-flaky`. Return it to `0` once stable. Alternatively quarantine a test in `.tbd/quarantine` with an issue, owner, and expiry of at most 3 days (requires approval) and read `TBD_QUARANTINE_IDS` in the test runner.
 - **Auto-revert:** when a post-land stage fails, `tbd-trunk` opens `trunk-red` via `tbd on-red` and reverts commits after `refs/tbd/last-green` through the queue (never reverting its own revert).
 - **Post-land check without a result** (failed setup, timeout, lost runner): `tbd on-red no-result` only comments on the commit. A person finds the cause and runs `gh run rerun <run>` before the next change lands. If nobody does, a later red build also reverts this unverified commit (`queue`) or is not reverted automatically (`direct`).

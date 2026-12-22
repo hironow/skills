@@ -396,7 +396,7 @@ func EvalRedGate(openIssues []int, commits []CommitRecord) RedGateResult {
 		return RedGateResult{OK: true}
 	}
 	for _, c := range commits {
-		if strings.HasPrefix(c.Subject, "Revert") {
+		if c.IsGenuineRevert {
 			continue
 		}
 		if referencesAnyIssue(c.Body, openIssues) {
@@ -408,7 +408,7 @@ func EvalRedGate(openIssues []int, commits []CommitRecord) RedGateResult {
 		}
 		return RedGateResult{
 			OK:      false,
-			Message: fmt.Sprintf("trunk が赤（%s）。Revert か該当 issue を参照する修正コミットだけ許可（違反: %s）", strings.Join(labels, ", "), shortSHA(c.SHA)),
+			Message: fmt.Sprintf("trunk が赤（%s）。git revert のままのコミットか、該当 issue を参照するコミットだけ許可。衝突を手で直した revert も issue を参照する（違反: %s）", strings.Join(labels, ", "), shortSHA(c.SHA)),
 		}
 	}
 	return RedGateResult{OK: true}
