@@ -1,0 +1,60 @@
+package core
+
+import "testing"
+
+func TestDecideGuardReadsGitArguments(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		want    GuardDecisionKind
+	}{
+		{`git -C "$dir" push --force`, DecisionBlock},
+		{`git -C "/tmp/x" push --force origin main`, DecisionBlock},
+		{`git -C "$dir" push -f`, DecisionBlock},
+		{`git -C "$dir" push -uf origin x`, DecisionBlock},
+		{`git -C "$dir" push -fo ci.skip origin x`, DecisionBlock},
+		{`git -C "$dir" push origin x --force-with-lease=x`, DecisionBlock},
+		{`git -C "$dir" push origin "+HEAD:main"`, DecisionBlock},
+		{`git -C "$dir" push origin -- "+$sha:main"`, DecisionBlock},
+		{`echo "$(git -C "$dir" push -f)"`, DecisionBlock},
+		{`git "${opts[@]}" push --force origin x`, DecisionBlock},
+		{`git -C "$dir" "$flag" checkout -b x`, DecisionBlock},
+		{`git "${opts[@]}" push origin x`, DecisionAllow},
+		{`git -C "$dir" push origin HEAD:refs/heads/queue/x`, DecisionAllow},
+		{`git -C "$dir" push --follow-tags --force-if-includes origin x`, DecisionAllow},
+		{`git -C "$dir" push -o "-f" origin x`, DecisionAllow},
+		{`git -C "$dir" push --push-option "+x" origin x`, DecisionAllow},
+		{`git -C "$dir" stash push "+x"`, DecisionAllow},
+
+		{`git -C "$dir" merge x`, DecisionBlock},
+		{`git -C "$dir" merge-base a b`, DecisionAllow},
+
+		{`git -C "$dir" commit -n -m x`, DecisionBlock},
+		{`git -C "$dir" commit -anm x`, DecisionBlock},
+		{`git -C "$dir" commit -m "x (Refs #1)" -n`, DecisionBlock},
+		{`git -C "$dir" commit -m "how to push --force"`, DecisionAllow},
+		{`git -C "$dir" commit -m "-n"`, DecisionAllow},
+		{`git -C "$dir" commit -am "-n"`, DecisionAllow},
+		{`git -C "$dir" commit --message "-n"`, DecisionAllow},
+		{`git -C "$dir" commit -Fnotes.txt`, DecisionAllow},
+		{`git -C "$dir" commit -m x -- -n`, DecisionAllow},
+
+		{`git -C "$dir" worktree add ../wt`, DecisionBlock},
+		{`git -C "$dir" worktree add -b x ../wt`, DecisionBlock},
+		{`git -C "$dir" worktree add ../wt -- --detach`, DecisionBlock},
+		{`git -C "$dir" worktree add --detach ../wt origin/main`, DecisionAllow},
+		{`git -C "$dir" worktree add ../wt -d`, DecisionAllow},
+		{`git -C "$dir" worktree add -fd ../wt origin/main`, DecisionAllow},
+		{`git -C "$dir" worktree add --lock --reason --detach ../wt`, DecisionBlock},
+		{`git -C "$dir" worktree list`, DecisionAllow},
+		{`git -C "$dir" worktree remove ../wt`, DecisionAllow},
+
+		{`git -C "$dir" commit -m "x (Refs #1)" -m "Reviewed-by: me"`, DecisionBlock},
+		{`git -C "$dir" interpret-trailers --in-place "Reviewed-by: me" msg`, DecisionBlock},
+		{`git -C "$dir" log --grep "Reviewed-by"`, DecisionAllow},
+	} {
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command), DotGitDirs: map[string]bool{"/repo": true}}
+		if got := DecideGuard(in).Kind; got != tc.want {
+			t.Errorf("DecideGuard(%s) = %s, want %s", tc.command, got, tc.want)
+		}
+	}
+}

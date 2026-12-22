@@ -98,13 +98,13 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 	if anyLineMatches(lines, patNoVerify) {
 		return blockDecision("--no-verify でフックを飛ばさない。失敗の理由を直す"), true
 	}
-	if anyLineMatches(lines, patCommitN) {
+	if git.skipsHooks || anyLineMatches(lines, patCommitN) {
 		return blockDecision("git commit -n でフックを飛ばさない"), true
 	}
 	if hasHooksSwitch(lines) || anyLineMatches(lines, patFishHooks) {
 		return blockDecision("フックの無効化はしない"), true
 	}
-	if anyLineMatches(lines, patForcePush) {
+	if git.forcesPush || anyLineMatches(lines, patForcePush) {
 		return blockDecision("force push はしない（trunk は書き換えない。直すなら revert）"), true
 	}
 	if anyLineMatches(lines, patGhPrCreate) {
@@ -126,10 +126,10 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 		}
 		return blockDecision("リモートにだけある " + short + " を checkout / switch すると、同じ名前のブランチができる。見るだけなら git checkout --detach " + git.remoteBranch), true
 	}
-	if anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach) {
+	if git.branchesWorktree || anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach) {
 		return blockDecision("worktree はブランチを作らず git worktree add --detach <dir> origin/main で作る"), true
 	}
-	if anyLineMatches(lines, patGitMerge) {
+	if git.merges || anyLineMatches(lines, patGitMerge) {
 		return blockDecision("git merge はしない。同期は rebase（tbd land / git pull --rebase）"), true
 	}
 	if anyLineMatches(lines, patReleaseSh) || anyLineMatches(lines, patFishRelease) {
@@ -138,7 +138,7 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 	if anyLineMatches(lines, patTbdApprove) && anyLineMatches(lines, patHTTPCLI) {
 		return humanBlock("guard-approve", "/tbd approve は人が GitHub で付ける承認。エージェントは書かない（tbd land の案内を人に伝える）"), true
 	}
-	if anyLineMatches(lines, patTrailerCmd) && anyLineMatches(lines, patHumanTrailer) {
+	if (git.writesCommitText || anyLineMatches(lines, patTrailerCmd)) && anyLineMatches(lines, patHumanTrailer) {
 		return humanBlock("guard-trailer", "Reviewed-by: / TBD-Large-Change: は人が付ける。エージェントは付けない"), true
 	}
 	return GuardDecision{}, false

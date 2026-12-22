@@ -83,11 +83,17 @@ type GuardLookups struct {
 }
 
 const (
-	patAssignment      = `^[A-Za-z_][A-Za-z0-9_]*\+?=`
-	patDataCommand     = `^(cat|tee|echo|printf|mkdir|ls|wc|head|tail|cd|pwd|true)$`
-	patBranchKeeps     = `^(-[a-zA-Z]*[dDmMlaru]|--(delete|move|list|all|remotes|show-current|set-upstream-to|unset-upstream|edit-description|contains|no-contains|merged|no-merged|points-at)(=|$))`
-	patCheckoutCreates = `^(-[a-zA-Z]*[bBt]|--(orphan|track)(=|$))`
-	patSwitchCreates   = `^(-[a-zA-Z]*[cCt]|--(force-)?create(=|$)|--(orphan|track)(=|$))`
+	patAssignment       = `^[A-Za-z_][A-Za-z0-9_]*\+?=`
+	patDataCommand      = `^(cat|tee|echo|printf|mkdir|ls|wc|head|tail|cd|pwd|true)$`
+	patBranchKeeps      = `^(-[a-zA-Z]*[dDmMlaru]|--(delete|move|list|all|remotes|show-current|set-upstream-to|unset-upstream|edit-description|contains|no-contains|merged|no-merged|points-at)(=|$))`
+	patCheckoutCreates  = `^(-[a-zA-Z]*[bBt]|--(orphan|track)(=|$))`
+	patSwitchCreates    = `^(-[a-zA-Z]*[cCt]|--(force-)?create(=|$)|--(orphan|track)(=|$))`
+	patPushForces       = `^(--force$|--force-w[a-z-]*(=|$)|-[46dnquv]*f[46dfnquv]*(o|\$|$))`
+	patPushValue        = `^(-[46dfnquv]*o|--(push-option|repo|receive-pack|exec|recurse-submodules))$`
+	patCommitSkips      = `^-[aeiopqsvz]*n`
+	patCommitValue      = `^(-[aeinopqsvz]*[mFcCt]|--(message|file|author|date|template|reedit-message|reuse-message|fixup|squash|trailer|cleanup|pathspec-from-file))$`
+	patWorktreeNoBranch = `^(--detach|-[fq]*d[dfq]*)$`
+	patWorktreeValue    = `^(-[fq]*[bB]|--reason)$`
 )
 
 func hasNUL(values ...string) bool {
@@ -187,8 +193,13 @@ type cwdFrame struct {
 
 // gitFacts is what the git commands of a script do, read from their arguments.
 type gitFacts struct {
-	createsBranch bool
-	remoteBranch  string
+	createsBranch    bool
+	remoteBranch     string
+	skipsHooks       bool
+	forcesPush       bool
+	branchesWorktree bool
+	merges           bool
+	writesCommitText bool
 }
 
 type evalState struct {
@@ -614,14 +625,74 @@ func (s *evalState) judgeGit(args []Word, xargsAppends bool) {
 		case "branch", "checkout", "switch":
 			s.judgeBranchCreation(v, args[i+1:], xargsAppends)
 			return
+		case "push":
+			s.judgePush(args[i+1:])
+			return
+		case "commit":
+			s.writesCommitText = true
+			flags, _ := splitFlags(args[i+1:], patCommitValue)
+			s.skipsHooks = s.skipsHooks || anyLineMatches(flags, patCommitSkips)
+			return
+		case "interpret-trailers":
+			s.writesCommitText = true
+			return
+		case "worktree":
+			s.judgeWorktree(args[i+1:])
+			return
+		case "merge":
+			s.merges = true
+			return
 		default:
-			if strings.HasPrefix(v, "-") {
+			if strings.HasPrefix(v, "-") || args[i].HasExpansion {
 				i++
 				continue
 			}
 			return
 		}
 	}
+}
+
+func (s *evalState) judgePush(args []Word) {
+	flags, targets := splitFlags(args, patPushValue)
+	if anyLineMatches(flags, patPushForces) {
+		s.forcesPush = true
+	}
+	for _, t := range targets {
+		if strings.HasPrefix(t.Value, "+") {
+			s.forcesPush = true
+		}
+	}
+}
+
+func (s *evalState) judgeWorktree(args []Word) {
+	if len(args) == 0 || args[0].Value != "add" {
+		return
+	}
+	flags, _ := splitFlags(args[1:], patWorktreeValue)
+	if !anyLineMatches(flags, patWorktreeNoBranch) {
+		s.branchesWorktree = true
+	}
+}
+
+// splitFlags separates the flags before -- from the operands. The word after a
+// flag that matches takesValue is neither.
+func splitFlags(args []Word, takesValue string) (flags []string, rest []Word) {
+	reTakesValue := regexp.MustCompile(takesValue)
+	valueNext := false
+	for i, a := range args {
+		switch {
+		case valueNext:
+			valueNext = false
+		case a.Value == "--":
+			return flags, append(rest, args[i+1:]...)
+		case strings.HasPrefix(a.Value, "-"):
+			flags = append(flags, a.Value)
+			valueNext = reTakesValue.MatchString(a.Value)
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return flags, rest
 }
 
 func (s *evalState) judgeBranchCreation(sub string, args []Word, xargsAppends bool) {
