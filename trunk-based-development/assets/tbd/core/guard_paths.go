@@ -41,6 +41,16 @@ func parentDir(p string) string {
 	return p[:idx]
 }
 
+// slashPath reads a path from a Bash command the way Git Bash passes it on:
+// on Windows a backslash that survives quoting separates directories. A run of
+// them is one separator, escaped again for each shell the text goes through.
+func slashPath(goos, p string) string {
+	if goos != "windows" {
+		return p
+	}
+	return regexp.MustCompile(`\\+`).ReplaceAllString(p, "/")
+}
+
 func isAbsOrTilde(goos, p string) bool {
 	return isAbsPath(goos, p) || strings.HasPrefix(p, "~")
 }
@@ -138,8 +148,8 @@ func isNonDataPath(goos, resolved string) bool {
 	return !regexp.MustCompile(patDataFile).MatchString(resolved)
 }
 
-func mentionsGuardPath(cmd string) bool {
-	fields := strings.FieldsFunc(cmd, func(r rune) bool {
+func mentionsGuardPath(goos, cmd string) bool {
+	fields := strings.FieldsFunc(slashPath(goos, cmd), func(r rune) bool {
 		switch r {
 		case ' ', '\t', '\n', '\r', '"', '\'', '`', ';', '|', '&', '<', '>', '(', ')', '=', '{', '}', ',':
 			return true

@@ -168,7 +168,7 @@ func decideBash(in GuardInput) GuardDecision {
 		return askDecision("guard-guardrail-change", guardrailChangeReason)
 	}
 	if s.runsUnseenCode || s.targetUnresolved || in.Script.TooLarge {
-		if s.visitsGuardrail || mentionsGuardPath(in.Command) {
+		if s.visitsGuardrail || mentionsGuardPath(in.GOOS, in.Command) {
 			return askDecision("guard-guardrail-change", guardrailChangeReason)
 		}
 	}
@@ -286,11 +286,12 @@ func (s *evalState) writeTarget(w Word) {
 		s.targetUnresolved = true
 		return
 	}
-	if !isAbsOrTilde(s.goos, w.Value) && s.cwdUnresolved {
+	target := slashPath(s.goos, w.Value)
+	if !isAbsOrTilde(s.goos, target) && s.cwdUnresolved {
 		s.targetUnresolved = true
 		return
 	}
-	resolved := resolvePath(s.goos, s.cwd, w.Value)
+	resolved := resolvePath(s.goos, s.cwd, target)
 	if s.collectOnly {
 		addAncestorDirs(s.goos, s.seenDirs, resolved)
 		return
@@ -308,12 +309,13 @@ func (s *evalState) enterDirectory(w Word) {
 		s.cwdUnresolved = true
 		return
 	}
-	if isAbsOrTilde(s.goos, w.Value) {
+	target := slashPath(s.goos, w.Value)
+	if isAbsOrTilde(s.goos, target) {
 		s.cwdUnresolved = false
 	} else if s.cwdUnresolved {
 		return
 	}
-	s.cwd = resolvePath(s.goos, s.cwd, w.Value)
+	s.cwd = resolvePath(s.goos, s.cwd, target)
 	if s.collectOnly {
 		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
 		return

@@ -396,6 +396,45 @@ func TestDecideGuardDriveLikeSegments(t *testing.T) {
 	}
 }
 
+func TestDecideGuardBackslashPaths(t *testing.T) {
+	dotGit := map[string]bool{"/repo": true, "C:/repo": true}
+	for _, tc := range []struct {
+		goos, cwd, command string
+		want               GuardDecisionKind
+	}{
+		{"windows", "C:/repo", `rm '.githooks\pre-push'`, DecisionAsk},
+		{"windows", "C:/repo", `rm ".githooks\pre-push"`, DecisionAsk},
+		{"windows", "C:/repo", `rm .githooks\\pre-push`, DecisionAsk},
+		{"windows", "C:/repo", `echo x > '.tbd\config.yaml'`, DecisionAsk},
+		{"windows", "C:/repo", `cp a.txt '--target-directory=.tbd\bin'`, DecisionAsk},
+		{"windows", "C:/repo", `cd '.github\workflows' && rm ci.yaml`, DecisionAsk},
+		{"windows", "C:/repo", `cd '.github\workflows' && rm "$f"`, DecisionAsk},
+		{"windows", "C:/repo", `git -C '.githooks\sub' rm ../pre-push`, DecisionAsk},
+		{"windows", "C:/repo", `bash -c "rm '.githooks\pre-push'"`, DecisionAsk},
+		{"windows", "C:/repo", `bash -c 'echo x > .tbd\\config.yaml'`, DecisionAsk},
+		{"windows", "C:/repo", `bash -c "rm .tbd\\\\bin\\\\tbd"`, DecisionAsk},
+		{"windows", "C:/other", `rm 'C:\repo\.githooks\pre-push'`, DecisionAsk},
+		{"windows", "C:/repo/.githooks", `rm '..\src\main.go'`, DecisionAllow},
+		{"windows", "C:/repo/.githooks", `cd 'C:\other' && rm pre-push`, DecisionAllow},
+		{"windows", "C:/repo", `rm 'src\main.go'`, DecisionAllow},
+		{"windows", "C:/repo", `bash -c "rm 'src\main.go'"`, DecisionAllow},
+		{"linux", "/repo", `rm '.githooks\pre-push'`, DecisionAllow},
+		{"linux", "/repo", `echo x > '.tbd\config.yaml'`, DecisionAllow},
+		{"linux", "/repo", `bash -c "rm '.githooks\pre-push'"`, DecisionAllow},
+		{"linux", "/repo/.githooks", `rm '..\src\main.go'`, DecisionAsk},
+	} {
+		in := GuardInput{GOOS: tc.goos, ToolName: "Bash", CWD: tc.cwd, Command: tc.command, Script: ParseBashScript(tc.command), DotGitDirs: dotGit}
+		if got := DecideGuard(in).Kind; got != tc.want {
+			t.Errorf("%s, in %s: DecideGuard(%s) = %s, want %s", tc.goos, tc.cwd, tc.command, got, tc.want)
+		}
+	}
+
+	in := GuardInput{GOOS: "windows", ToolName: "Bash", CWD: "C:/other", Script: ParseBashScript(`rm 'D:\repo\.githooks\pre-push'`)}
+	if dirs := ResolveGuardLookups(in).Dirs; !slices.Contains(dirs, "D:/repo") {
+		t.Errorf("ResolveGuardLookups dirs = %v, want D:/repo among them", dirs)
+	}
+}
+
 func TestTrunkAuditBranchHelpers(t *testing.T) {
 	if got := ParseReleaseMaxAgeDays("30"); got != 30 {
 		t.Errorf("ParseReleaseMaxAgeDays = %d", got)
