@@ -55,6 +55,14 @@ func TestParseBashScript(t *testing.T) {
 		}
 	})
 
+	t.Run("each command starts a line", func(t *testing.T) {
+		facts := ParseBashScript("a 'x;y' | b && c; d \\\n -n & $(e; f)")
+		want := []string{"a 'x;y' ", "| b ", "&& c", "; d  -n ", "& $(e; f)"}
+		if !slices.Equal(facts.Lines, want) {
+			t.Fatalf("lines = %q, want %q", facts.Lines, want)
+		}
+	})
+
 	t.Run("heredoc unclosed and cmd subst", func(t *testing.T) {
 		if !ParseBashScript("cat <<EOF\n$(id)\nEOF\n").HasUnseenCode {
 			t.Fatal("expected HasUnseenCode for unquoted heredoc with cmd subst")

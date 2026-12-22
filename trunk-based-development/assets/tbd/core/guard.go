@@ -3,6 +3,7 @@ package core
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -51,6 +52,7 @@ type ScriptEvent struct {
 }
 
 type ScriptFacts struct {
+	Lines         []string
 	CodeLines     []string
 	Substitutions []string
 	Events        []ScriptEvent
@@ -163,8 +165,7 @@ func decideBash(in GuardInput) GuardDecision {
 	s.walkEvents(in.Script.Events)
 	s.walkSubstitutions(in.Script.SubstEvents)
 
-	lines := strings.Split(stripLineContinuations(in.Command), "\n")
-	lines = append(lines, in.Script.Substitutions...)
+	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions)
 	for _, l := range s.commandLines {
 		lines = append(lines, strings.Split(stripLineContinuations(l), "\n")...)
 	}

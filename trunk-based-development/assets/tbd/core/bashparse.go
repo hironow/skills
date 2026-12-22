@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,7 +17,7 @@ const (
 )
 
 func ParseBashScript(src string) ScriptFacts {
-	var facts ScriptFacts
+	facts := ScriptFacts{Lines: strings.Split(stripLineContinuations(src), "\n")}
 	if exceedsGuardLimit(src) {
 		facts.TooLarge = true
 		return facts
@@ -34,7 +35,9 @@ func ParseBashScript(src string) ScriptFacts {
 		}
 		return facts
 	}
-	facts.CodeLines = buildCodeLines(src, file)
+	starts := commandStarts(file)
+	facts.Lines = strings.Split(stripLineContinuations(breakLines(src, starts)), "\n")
+	facts.CodeLines = buildCodeLines(src, file, starts)
 	b := &astBuilder{src: src, printer: syntax.NewPrinter()}
 	facts.Events = b.walkStmts(file.Stmts)
 	facts.SubstEvents = b.substEvents
@@ -65,8 +68,46 @@ type byteRange struct {
 	end   uint
 }
 
-func buildCodeLines(src string, file *syntax.File) []string {
+// commandStarts returns, in order, the offset of each operator that ends one
+// command and starts the next. Command substitutions count as part of a word.
+func commandStarts(file *syntax.File) []uint {
+	var starts []uint
+	syntax.Walk(file, func(node syntax.Node) bool {
+		var operator syntax.Pos
+		switch n := node.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			return false
+		case *syntax.Stmt:
+			operator = n.Semicolon
+		case *syntax.BinaryCmd:
+			operator = n.OpPos
+		}
+		if operator.IsValid() {
+			starts = append(starts, operator.Offset())
+		}
+		return true
+	})
+	slices.Sort(starts)
+	return starts
+}
+
+func breakLines(src string, starts []uint) string {
+	var out strings.Builder
+	var pos uint
+	for _, start := range starts {
+		out.WriteString(src[pos:start])
+		out.WriteByte('\n')
+		pos = start
+	}
+	out.WriteString(src[pos:])
+	return out.String()
+}
+
+func buildCodeLines(src string, file *syntax.File, starts []uint) []string {
 	var ranges []byteRange
+	for _, start := range starts {
+		ranges = append(ranges, byteRange{start, start})
+	}
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch n := node.(type) {
 		case *syntax.SglQuoted:
@@ -97,6 +138,9 @@ func buildCodeLines(src string, file *syntax.File) []string {
 		}
 		if r.start > pos {
 			out.WriteString(src[pos:r.start])
+		}
+		if r.start == r.end {
+			out.WriteByte('\n')
 		}
 		end := min(r.end, n)
 		if end > pos {
