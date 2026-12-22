@@ -72,6 +72,11 @@ func TestOnlyARevertOfAnEarlierCommitSkipsThePolicy(t *testing.T) {
 		{"a change and its revert", func(t *testing.T) {
 			r.revert(t, r.commit(t, protectedPath, "loose\n", "ci: loosen #3"))
 		}, core.ExitAwaiting},
+		{"a revert of a revert, as git 2.43 names it", func(t *testing.T) {
+			r.revert(t, r.protected)
+			undone := runGitOut(t, r.dir, "rev-parse", "HEAD")
+			r.commit(t, protectedPath, "strict\nmore\n", `Reapply "ci: add a step #1"`, "This reverts commit "+undone+".")
+		}, core.ExitOK},
 		{"the automatic revert", func(t *testing.T) {
 			if rev, code := createAutoRevertCommit(r.dir, r.app[:7], 9, []string{r.app, r.protected}, func(string) {}); rev == "" {
 				t.Fatalf("no revert commit, exit %d", code)

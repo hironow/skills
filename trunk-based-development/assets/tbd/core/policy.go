@@ -134,8 +134,14 @@ func CanApprovePermission(perm string) bool {
 	return perm == "admin" || perm == "maintain"
 }
 
+// saysRevert reports whether subject has a form that git revert writes. Since
+// git 2.43 the revert of a revert is named Reapply.
+func saysRevert(subject string) bool {
+	return strings.HasPrefix(subject, "Revert") || strings.HasPrefix(subject, `Reapply "`)
+}
+
 func RevertTargets(subject, body string) []string {
-	if !strings.HasPrefix(subject, "Revert") {
+	if !saysRevert(subject) {
 		return nil
 	}
 	matches := regexp.MustCompile(patRevertTarget).FindAllStringSubmatch(body, -1)
@@ -169,7 +175,7 @@ type CommitMsgResult struct {
 func CheckCommitMsg(raw string, isAgent bool, issueRe *regexp.Regexp) CommitMsgResult {
 	cleaned := StripCommentLines(raw)
 	subject := FirstLine(cleaned)
-	isRevert := strings.HasPrefix(subject, "Revert")
+	isRevert := saysRevert(subject)
 	var errs []string
 	if isAgent {
 		if !isRevert && !HasTrailer("Assisted-by", cleaned) {

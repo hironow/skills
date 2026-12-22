@@ -61,6 +61,9 @@ func TestCheckCommitMsg(t *testing.T) {
 	if res := CheckCommitMsg("fix: ok owner/other#1\nAssisted-by: AI\n", true, cfg.IssuePatternRe); res.OK {
 		t.Fatal("expected cross-repo issue ref to be rejected")
 	}
+	if res := CheckCommitMsg("Reapply \"fix: bad\"\n\nThis reverts commit abcdef1234567.\n", true, cfg.IssuePatternRe); !res.OK {
+		t.Fatalf("a revert of a revert is refused: %v", res.Errors)
+	}
 	if res := CheckCommitMsg("Revert \"fix: bad\"\n\nThis reverts commit abcdef1234567.\n", true, cfg.IssuePatternRe); !res.OK {
 		t.Fatalf("expected Revert to skip Assisted-by and issue: %v", res.Errors)
 	}
