@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +13,13 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-const gitFetchTimeout = 120 * time.Second
+const (
+	gitFetchTimeout = 120 * time.Second
+	// queuePushTimeout covers the pre-push hook, which runs the repository's local build inside the push.
+	queuePushTimeout = 30 * time.Minute
+	// hookOutputWait is how long a push waits for output of a process that its hook left running.
+	hookOutputWait = time.Second
+)
 
 func withoutGitEnv(env []string) []string           { return core.WithoutGitEnv(env, false) }
 func withoutGitEnvKeepConfig(env []string) []string { return core.WithoutGitEnv(env, true) }
@@ -29,6 +36,22 @@ func gitRun(timeout time.Duration, dir string, args ...string) (cmdResult, error
 	}
 	full = append(full, args...)
 	return runExec(ctx, "", withoutGitEnv(os.Environ()), nil, "git", full...)
+}
+
+func gitPushQueueRef(ctx context.Context, root, ref string) (output string, err error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "push", "--quiet", "origin", "HEAD:refs/heads/"+ref) //nolint:gosec // G204: fixed binary, ref is the queue prefix and a sha
+	cmd.Env = withoutGitEnv(os.Environ())
+	cmd.WaitDelay = hookOutputWait
+	out := &tailBuffer{limit: maxStderrBytes}
+	cmd.Stdout, cmd.Stderr = out, out
+	err = cmd.Run()
+	switch {
+	case errors.Is(err, exec.ErrWaitDelay):
+		err = nil
+	case err != nil && ctx.Err() != nil:
+		err = ctx.Err()
+	}
+	return out.String(), err
 }
 
 func gitRepoRoot(dir string) (string, error) {

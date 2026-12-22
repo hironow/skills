@@ -257,11 +257,9 @@ cmd_land.go	runLand	fs.NArg() != 0	branch	CLI usage: land accepts only --no-wait
 cmd_land.go	runLand	gitIsAncestor(root, sha, "origin/"+cfg.Trunk)	branch	git adapter: confirms pushed SHA landed on origin/<trunk> before rebasing local branch and returning ExitOK
 cmd_land.go	runLand	if *noWait	nesting	orchestration: returns immediately after pushing the queue ref when --no-wait is set
 cmd_land.go	runLand	if gitIsAncestor(root, sha, "origin/"+cfg.Trunk)	nesting	git adapter: confirms pushed SHA landed on origin/<trunk> before rebasing local branch and returning ExitOK
-cmd_land.go	runLand	if len(res.stderr) > 0	nesting	report: forwards git push stderr to stderr only when non-empty on push failure
 cmd_land.go	runLand	if len(shas) == 0	nesting	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 cmd_land.go	runLand	if runID == 0	nesting	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
 cmd_land.go	runLand	if runInfo.Conclusion == "success"	nesting	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
-cmd_land.go	runLand	len(res.stderr) > 0	branch	report: forwards git push stderr to stderr only when non-empty on push failure
 cmd_land.go	runLand	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 cmd_land.go	runLand	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
 cmd_land.go	runLand	runInfo.Conclusion == "success"	branch	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success

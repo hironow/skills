@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -162,5 +165,106 @@ func TestLandReadsTheQueueResult(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func repoToLand(t *testing.T, prePushHook string) string {
+	t.Helper()
+	repo := initTestRepo(t)
+	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	runGitOut(t, repo, "add", ".")
+	runGitOut(t, repo, "commit", "-m", "chore: init #1")
+	runGitOut(t, repo, "push", "-u", "origin", "main")
+	runGitOut(t, repo, "commit", "--allow-empty", "-m", "feat: x #2")
+	writeFile(t, filepath.Join(repo, ".git/hooks/pre-push"), "#!/bin/sh\n"+prePushHook, 0o755)
+	return repo
+}
+
+func TestLandShowsWhyTheLocalBuildFailed(t *testing.T) {
+	withCWD(t, repoToLand(t, "echo '--- FAIL: TestExample'\necho 'build stopped' >&2\nexit 1\n"))
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"land", "--no-wait"}, nil, &out, &errBuf); code != core.ExitViolation {
+		t.Fatalf("exit = %d, want %d", code, core.ExitViolation)
+	}
+	for _, w := range []string{"--- FAIL: TestExample", "build stopped", "queue に出せなかった"} {
+		if !strings.Contains(errBuf.String(), w) {
+			t.Errorf("stderr lacks %q:\n%s", w, errBuf.String())
+		}
+	}
+}
+
+// waitForRelease keeps a hook's process alive, holding git's output open, until the test writes the release file.
+const waitForRelease = `n=0; while [ ! -e release ] && [ "$n" -lt 1200 ]; do sleep 0.1; n=$((n+1)); done; : > finished`
+
+func releaseHook(t *testing.T, repo string) {
+	t.Helper()
+	writeFile(t, filepath.Join(repo, "release"), "", 0o644)
+	waitForFile(t, filepath.Join(repo, "finished"))
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for range 600 {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Errorf("%s did not appear", filepath.Base(path))
+}
+
+func TestPushQueueRefStopsWhileTheHookRuns(t *testing.T) {
+	t.Parallel()
+	repo := repoToLand(t, "echo 'compiling'\n: > started\n"+waitForRelease+"\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		waitForFile(t, filepath.Join(repo, "started"))
+		cancel()
+	}()
+	out, err := gitPushQueueRef(ctx, repo, "queue/x")
+	if _, statErr := os.Stat(filepath.Join(repo, "finished")); statErr == nil {
+		t.Error("the push waited for the hook to end")
+	}
+	releaseHook(t, repo)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(out, "compiling") {
+		t.Fatalf("got err=%v out=%q, want the context's error and the hook's output", err, out)
+	}
+}
+
+func TestReportFailedPush(t *testing.T) {
+	var errBuf bytes.Buffer
+	reportFailedPush("\x1b[2Jcompiling\n", context.DeadlineExceeded, &errBuf)
+	for _, w := range []string{"compiling\n", "時間切れ", queuePushTimeout.String()} {
+		if !strings.Contains(errBuf.String(), w) {
+			t.Errorf("stderr lacks %q:\n%s", w, errBuf.String())
+		}
+	}
+	if strings.Contains(errBuf.String(), "\x1b") {
+		t.Errorf("stderr holds a control sequence: %q", errBuf.String())
+	}
+}
+
+func TestTailBufferKeepsTheEnd(t *testing.T) {
+	b := &tailBuffer{limit: 4}
+	for _, w := range []string{"ab", "cdefghijkl", "m", "n"} {
+		if n, err := b.Write([]byte(w)); n != len(w) || err != nil {
+			t.Fatalf("Write(%q) = (%d, %v)", w, n, err)
+		}
+	}
+	if got := b.String(); got != "klmn" {
+		t.Errorf("kept %q, want klmn", got)
+	}
+}
+
+func TestPushQueueRefIgnoresAProcessTheHookLeftBehind(t *testing.T) {
+	t.Parallel()
+	repo := repoToLand(t, "("+waitForRelease+") &\nexit 0\n")
+	_, err := gitPushQueueRef(context.Background(), repo, "queue/x")
+	releaseHook(t, repo)
+	if err != nil {
+		t.Fatalf("push failed: %v", err)
+	}
+	if got := runGitOut(t, repo, "ls-remote", "origin", "refs/heads/queue/x"); got == "" {
+		t.Fatal("the queue ref was not pushed")
 	}
 }

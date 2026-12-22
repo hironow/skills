@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -71,12 +73,11 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 			return core.ExitConfigError
 		}
 		ref := cfg.QueuePrefix + sha[:min(12, len(sha))]
-		// gitRun returns a cmdResult value struct, never a nil pointer; stderr is safe to read on error
-		// nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable
-		if res, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", "HEAD:refs/heads/"+ref); err != nil {
-			if len(res.stderr) > 0 {
-				fmt.Fprint(stderr, string(res.stderr))
-			}
+		pushCtx, cancel := context.WithTimeout(context.Background(), queuePushTimeout)
+		output, err := gitPushQueueRef(pushCtx, root, ref)
+		cancel()
+		if err != nil {
+			reportFailedPush(output, err, stderr)
 			return core.ExitViolation
 		}
 		if *noWait {
@@ -137,6 +138,17 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stderr, "✗ TBD: 3 回続けて trunk に追い越された。少し待ってから再実行する")
 	return core.ExitViolation
+}
+
+func reportFailedPush(output string, err error, stderr io.Writer) {
+	for _, line := range core.TailNonEmptyLines(core.StripTerminalControls(output), 40) {
+		fmt.Fprintln(stderr, line)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		fmt.Fprintf(stderr, "✗ TBD: 時間切れ。push（pre-push フックの手元のビルドを含む）が制限時間 %s で終わらず、queue に出せなかった。ビルドはまだ動いていることがある\n", queuePushTimeout)
+		return
+	}
+	fmt.Fprintf(stderr, "✗ TBD: push に失敗し、queue に出せなかった（上記。%v）\n", err)
 }
 
 func waitForQueueRun(gh *ghClient, slug, sha string, pollSec int) int64 {

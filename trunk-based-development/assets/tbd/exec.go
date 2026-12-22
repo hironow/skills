@@ -40,6 +40,20 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// tailBuffer keeps the last limit bytes, where a build says why it failed.
+type tailBuffer struct {
+	buf   []byte
+	limit int
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.buf = append(t.buf, p...)
+	t.buf = t.buf[max(0, len(t.buf)-t.limit):]
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string { return string(t.buf) }
+
 func runExec(ctx context.Context, dir string, env []string, stdin io.Reader, name string, args ...string) (cmdResult, error) {
 	// callers pass fixed binary names (git, gh, bash)
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command

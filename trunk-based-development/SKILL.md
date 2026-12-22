@@ -85,7 +85,7 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
    - Ask it to read tests first, skip style, and return `pass`, `fix: <items>`, or `needs-human: <why>`.
    - Reviewing your own change does not count. If you cannot start an independent reviewer, land anyway only when no sensitive path changed, and state clearly in your report that it had no independent review.
 8. **Land.** `bash .tbd/bin/tbd land` (or `git land`).
-   - Rebases onto `origin/main`, runs the `pre-push` hook (policy, red gate, local build), pushes to `queue/<sha>`, and waits for `tbd-queue`. If the trunk moves meanwhile, it rebases and resubmits up to 3 times.
+   - Rebases onto `origin/main`, runs the `pre-push` hook (policy, red gate, local build), pushes to `queue/<sha>` (the push, local build included, may take up to 30 minutes), and waits for `tbd-queue`. If the trunk moves meanwhile, it rebases and resubmits up to 3 times.
    - On a rebase conflict, understand both changes, resolve, re-run the build, and re-review the combined diff.
    - Exit codes:
      - `0` — landed (or OK).
