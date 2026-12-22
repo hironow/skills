@@ -109,27 +109,34 @@ control-check:
 # `quint verify`, through the one entry every check uses. Quint starts the Apalache server it needs by
 # itself, except on Windows: there it spawns apalache-mc.bat without a shell, which Node and Bun refuse
 # (EINVAL). On Windows this recipe starts the server with java, waits until it accepts connections, runs
-# the verification against it, and stops only the server it started. A server already listening on the
-# port is used and left running. QUINT_APALACHE_SERVER=manage forces this path elsewhere (the skill's
-# tests use it); =quint leaves the server to Quint. On this path, APALACHE_PORT and
-# APALACHE_WAIT_SECONDS override the port (8822) and the wait (60 s).
+# the verification against it, and stops only the server it started. QUINT_APALACHE_SERVER=manage forces
+# this path elsewhere (the skill's tests use it); =quint leaves the server to Quint.
+# Quint uses any server on its port without asking its version, and another repository's Quint may want
+# another Apalache. So each run takes a free port. APALACHE_PORT names one instead, and a server already
+# listening there is used and left running. APALACHE_WAIT_SECONDS overrides the managed wait (60 s).
 [positional-arguments]
 quint-verify *args:
     #!/usr/bin/env bash
     set -euo pipefail
     mode="${QUINT_APALACHE_SERVER:-{{ if os() == "windows" { "manage" } else { "quint" } }}}"
-    if [[ "$mode" != manage ]]; then
-      exec {{quint}} verify "$@"
-    fi
-    port="${APALACHE_PORT:-8822}"
-    wait_s="${APALACHE_WAIT_SECONDS:-60}"
     accepts() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
+    port="${APALACHE_PORT:-}"
+    if [[ -z "$port" ]]; then
+      # Below 32768, where Linux starts to hand out ports to outgoing connections.
+      port=$((20000 + RANDOM % 12768))
+      while accepts; do port=$((20000 + RANDOM % 12768)); done
+    fi
+    if [[ "$mode" != manage ]]; then
+      exec {{quint}} verify --server-endpoint="localhost:$port" "$@"
+    fi
+    wait_s="${APALACHE_WAIT_SECONDS:-60}"
     started=""
     stop() { if [[ -n "$started" ]]; then kill "$started" 2>/dev/null || true; fi; }
     trap stop EXIT
     if ! accepts; then
-      # The Apalache version the pinned Quint asks for, as `quint verify --help` prints it.
-      version="$({{quint}} verify --help | awk '/--apalache-version/ {seen=1} seen && match($0, /default: "[^"]+"/) {print substr($0, RSTART + 10, RLENGTH - 11); exit}')"
+      # The Apalache version the pinned Quint asks for, as `quint verify --help` prints it. The help
+      # follows the locale (`default:` is `デフォルト:` in Japanese), so look for the quoted version.
+      version="$({{quint}} verify --help | awk '/--apalache-version/ {seen=1} seen && match($0, /"[0-9]+\.[0-9]+\.[0-9]+[^"]*"/) {print substr($0, RSTART + 1, RLENGTH - 2); exit}')"
       [[ -n "$version" ]] || { echo "quint-verify: cannot read the Apalache version from 'quint verify --help'" >&2; exit 1; }
       jar="$HOME/.quint/apalache-dist-$version/apalache/lib/apalache.jar"
       # Quint would fetch a missing distribution from GitHub with no checksum. Do not let it.

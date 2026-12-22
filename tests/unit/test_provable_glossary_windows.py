@@ -22,6 +22,7 @@ The server handling is chosen by `os()` and can be forced with
 import ast
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -36,6 +37,7 @@ TEMPLATE = SKILL / "assets" / "template"
 HOOK = TEMPLATE / "dot-claude" / "hooks" / "protect_generated.py"
 JUSTFILE = TEMPLATE / "justfile"
 APALACHE = "0.56.1"
+QUINT_DEFAULT_PORT = 8822
 # The exit code with which a Claude Code hook stops a tool call.
 HOOK_STOPS = 2
 # The exit code the fake Quint returns when a test asks its verification to fail.
@@ -179,9 +181,14 @@ args = sys.argv[1:]
 with open(os.environ["FAKE_QUINT_LOG"], "a") as log:
     log.write(" ".join(args) + "\n")
 if args[:2] == ["verify", "--help"]:
+    sys.stdout.reconfigure(encoding="utf-8")
     print('  --apalache-version     The version of Apalache to use, if no running server is')
     print('                         found (using this option may result in incompatibility)')
-    print('                                                    [string] [default: "0.56.1"]')
+    if os.environ.get("FAKE_QUINT_HELP") == "ja":
+        print('                                                    [文字列] [デフォルト: "0.56.1"]')
+    else:
+        print('                                                    [string] [default: "0.56.1"]')
+    print('  --server-endpoint      Apalache server endpoint hostname:port')
     sys.exit(0)
 if args == ["--version"]:
     print("0.32.0")
@@ -272,13 +279,18 @@ class World:
             "FAKE_QUINT_ENDPOINT": f"localhost:{self.port}",
         }
 
-    def run(self, **env: str) -> subprocess.CompletedProcess:
+    def run(
+        self, *, unset: tuple[str, ...] = (), **env: str
+    ) -> subprocess.CompletedProcess:
         just = shutil.which("just")
         assert just is not None
+        merged = {**self.env, **env}
+        for name in unset:
+            merged.pop(name, None)
         return subprocess.run(
             [just, "quint-verify", "--backend", "tlc", "--main=guarded", "spec.qnt"],
             cwd=self.project,
-            env={**self.env, **env},
+            env=merged,
             capture_output=True,
             text=True,
             timeout=120,
@@ -511,14 +523,46 @@ def test_quint_verify_leaves_the_server_to_quint_outside_windows_unless_asked(
 
     ran = world.run(QUINT_APALACHE_SERVER="quint")
 
-    # Quint is called with the arguments as given; nothing starts a server. The recipe named
-    # no server, so the double fell back to this world's own free port and found nothing
-    # there, as Quint does on Windows.
-    assert world.verify_calls() == ["verify --backend tlc --main=guarded spec.qnt"]
+    # The recipe names the port and starts nothing: Quint starts its own server there. The
+    # double starts none, so it finds nothing, as Quint does on Windows.
+    assert world.verify_calls() == [
+        f"verify --server-endpoint=localhost:{world.port} --backend tlc --main=guarded spec.qnt"
+    ]
     assert not world.java_log.exists()
     assert ran.returncode == 1, world.explain(ran)
     assert "error: spawn apalache-mc.bat EINVAL" in ran.stdout
     assert "[ok] fake verification" not in ran.stdout
+
+
+def test_quint_verify_reads_the_apalache_version_from_a_help_text_in_japanese(
+    tmp_path: Path,
+) -> None:
+    """Quint's help follows the locale: on a Japanese system "default:" is "デフォルト:"."""
+    world = World(tmp_path)
+
+    ran = world.run(FAKE_QUINT_HELP="ja")
+
+    assert ran.returncode == 0, world.explain(ran)
+    assert f"apalache-dist-{APALACHE}" in world.java_log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", ["quint", "manage"])
+def test_quint_verify_picks_its_own_port_when_none_is_named(
+    tmp_path: Path, mode: str
+) -> None:
+    """Quint uses any server on its default port without asking its version, so another
+    repository's Apalache there fails this one's verification."""
+    world = World(tmp_path)
+
+    ran = world.run(unset=("APALACHE_PORT",), QUINT_APALACHE_SERVER=mode)
+
+    (call,) = world.verify_calls()
+    named = re.search(r"--server-endpoint=localhost:(\d+) ", call)
+    assert named is not None, call
+    assert int(named[1]) != QUINT_DEFAULT_PORT
+    if mode == "manage":
+        assert ran.returncode == 0, world.explain(ran)
+        assert f"--port={named[1]}" in world.java_log.read_text(encoding="utf-8")
 
 
 def test_the_template_manages_the_server_on_windows_and_spec_check_goes_through_it() -> (
