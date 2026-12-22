@@ -21,6 +21,7 @@ jobs:
           ref: main
           fetch-depth: 0
       - name: Ensure gh
+        if: hashFiles('.tbd/config.yaml') != ''
         run: bash .tbd/bin/ensure-gh
       - name: Guard
         if: hashFiles('.tbd/config.yaml') != ''
