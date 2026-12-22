@@ -149,6 +149,8 @@ func TestOSFilesReadsTheDecisionList(t *testing.T) {
 
 func TestTheBinaryLinksNoFake(t *testing.T) {
 	// when the binary's dependencies are listed
+	// The go command the test resolved, with fixed arguments. No shell.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	out, err := exec.Command(goBinary(t), "list", "-deps", ".").Output()
 	if err != nil {
 		t.Fatalf("go list -deps: %v", err)

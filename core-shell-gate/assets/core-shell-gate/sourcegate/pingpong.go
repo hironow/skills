@@ -23,6 +23,8 @@ func (a inspection) ioBuiltins() {
 // may not import as I/O.
 func (a inspection) ioImport(n syntax, esm bool) {
 	imports := a
+	// It starts empty on purpose: jsBindings or requireNames fills it next.
+	// nosemgrep: trailofbits.go.iterate-over-empty-map.iterate-over-empty-map
 	imports.bindings = map[string]string{}
 	if esm {
 		imports.jsBindings(n)

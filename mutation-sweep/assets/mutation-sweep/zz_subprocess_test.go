@@ -46,6 +46,7 @@ func fakeFamilyMain() int {
 		return fakeFailed(err)
 	}
 	heartbeat := os.Getenv("SWEEP_FAKE_HEARTBEAT")
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	child := exec.Command(exe) //nolint:gosec // G204: the test binary itself, as a fake child
 	child.Env = append(os.Environ(), "SWEEP_FAKE_RUNNER=heartbeat")
 	start, ok := childStarts[os.Getenv("SWEEP_FAKE_CHILD")]

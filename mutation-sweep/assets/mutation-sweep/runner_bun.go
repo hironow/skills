@@ -133,6 +133,7 @@ func runStagedJUnit(ctx context.Context, cfg stagedRun) (testrun.Result, error) 
 	args := cfg.buildArgs(runDir, reportPath)
 	// G204: bin is the test runner binary resolved by the caller; arguments are
 	// fixed flags, a temp report path made by this process, and the target path.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(runCtx, cfg.bin, args...) //nolint:gosec // G204: see above
 	cmd.Dir = work
 	// os/exec sets PWD to Dir only when Env is nil, and the inherited PWD names

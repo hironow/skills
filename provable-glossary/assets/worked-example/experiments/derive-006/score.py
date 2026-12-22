@@ -40,6 +40,8 @@ def main():
             for v in variants:
                 env = {n: (bool(int(d)) if n in ("FREEZE", "REACQUIRE") else int(d))
                        for n, d in zip(NAMES, v)}
+                # code は compile_condition が許した構文と名前だけの式で、eval には組み込み関数を渡さない
+                # nosemgrep: python.lang.security.audit.eval-detected.eval-detected
                 hits += bool(eval(code, {"__builtins__": {}}, env)) == truth[v, prop]
             lines.append(f"{path.stem}\t{prop}\t{hits}/{len(variants)}\t{cond}")
         except Exception as err:  # 答えの形が崩れている場合は、そのまま記録する

@@ -117,6 +117,7 @@ func (g GoTest) Run(ctx context.Context, replace map[string][]byte) (testrun.Res
 	// G204: Go is the go binary the recipe resolved; the arguments are fixed
 	// flags, a file this process wrote and the package the recipe names. No
 	// shell.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(ctx, g.Go, args...) //nolint:gosec // G204: see above
 	cmd.Dir = g.Dir
 	// appended last, so it wins over a variable of that name the run inherits

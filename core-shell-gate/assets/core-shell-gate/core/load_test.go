@@ -38,6 +38,8 @@ var testedStd = []string{
 
 // stdExports maps each standard package the tests have read to its export
 // data file.
+// It starts empty on purpose: stdImporter fills it as the tests read packages.
+// nosemgrep: trailofbits.go.iterate-over-empty-map.iterate-over-empty-map
 var stdExports = map[string]string{}
 
 // standardPackages is the set of standard packages the tests have read. Every
@@ -58,6 +60,9 @@ var stdImporter = sync.OnceValue(func() types.Importer {
 	exports := stdExports
 	list := func(paths ...string) error {
 		goBin := filepath.Join(build.Default.GOROOT, "bin", "go")
+		// goBin is the go command of the Go that built the test; the flags are fixed and
+		// the paths are standard packages. No shell.
+		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 		out, err := exec.Command(goBin, append([]string{"list", "-export", "-deps", "-f", "{{.ImportPath}}={{.Export}}"}, paths...)...).Output()
 		if err != nil {
 			return fmt.Errorf("go list -export %v: %w", paths, err)

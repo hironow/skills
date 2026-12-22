@@ -28,6 +28,7 @@ func startProcessGroup(cmd *exec.Cmd) {
 		taskkill := filepath.Join(os.Getenv("SystemRoot"), "System32", "taskkill.exe")
 		// G204: taskkill from the system directory, with fixed flags and the
 		// run's pid
+		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 		return exec.CommandContext(ctx, taskkill, "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)).Run() //nolint:gosec // G204: see above
 	}
 }

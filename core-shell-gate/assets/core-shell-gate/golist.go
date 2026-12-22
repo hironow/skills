@@ -153,6 +153,9 @@ func runGo(goBin, dir string, args ...string) ([]byte, error) {
 // runGoEnv runs the go command in dir with env added to this process's
 // environment, and returns its standard output.
 func runGoEnv(goBin, dir string, env []string, args ...string) ([]byte, error) {
+	// goBin is the go command the caller resolved; args are this file's own go env and
+	// go list arguments with the patterns the gate was given. No shell.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(goBin, args...)
 	cmd.Dir = dir
 	// Environ, while Env is still nil, is this process's environment with PWD

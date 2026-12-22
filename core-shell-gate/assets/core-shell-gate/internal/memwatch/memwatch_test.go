@@ -69,6 +69,7 @@ func runChild(t *testing.T, mode string) (int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(exe) //nolint:gosec // G204: the test binary itself, as a child
 	// the child's own memory knobs are fixed, so what the tests see does not
 	// depend on the shell's GOMEMLIMIT or GOGC

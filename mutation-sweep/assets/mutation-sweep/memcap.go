@@ -125,6 +125,7 @@ func goWatcherTestSource(name, importPath string) string {
 func goPackageOf(goBin, dir, pkg string, env []string) (string, string, error) {
 	// G204: goBin is the go binary the recipe resolved; the arguments are a
 	// fixed format and the package the recipe names. No shell.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(goBin, "list", "-f", "{{.ImportPath}} {{.Name}}", pkg) //nolint:gosec // G204: see above
 	cmd.Dir = dir
 	// PWD for the reason GoTest.Run gives; a new slice, as env is the caller's
