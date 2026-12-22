@@ -66,7 +66,7 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return err
 	})
 	var shard Shard
-	fs.Func("shard", "sweep only part i of n, as i/n: the mutants and survivor-list entries whose key hashes to it; the n parts together judge like the whole sweep", func(s string) error {
+	fs.Func("shard", "sweep only part i of n, as i/n: the mutants and survivor-list entries whose key is dealt to it; the n parts together judge like the whole sweep", func(s string) error {
 		var err error
 		shard, err = ParseShard(s)
 		return err

@@ -338,12 +338,17 @@ non-skipped test executed (`tests > skipped`).
   entry: `file<TAB>declaration<TAB>expression<TAB>operator<TAB>reason`. Blank
   lines and `#` comments are ignored.
 - Equal keys are compared as multisets (by count).
-- `-shard i/n` (1 <= i <= n) sweeps one of n parts: the mutants and list
-  entries whose key's FNV-1a hash, modulo n, is i-1. Every mutant with a key
-  and every entry naming it fall in the same part, so the n parts' problems
-  together are the whole sweep's. Each part runs the baseline and fails on 0
-  mutants or 0 caught by itself. The first report line says
-  `shard i/n: X of N mutants`.
+- `-shard i/n` (1 <= i <= n) sweeps one of n parts. Each part lists all the
+  mutants, then deals their keys to the parts in turn, the keys with the most
+  mutants first, so any two parts differ by at most one key's mutants. Keys
+  with as many mutants go in the order of their FNV-1a hash, so a part is not
+  one run of the source. A list entry whose key no mutant has goes to the part
+  its hash, modulo n, picks. Every mutant with a key and every entry naming it
+  fall in the same part, so the n parts' problems together are the whole
+  sweep's, as long as every part sweeps the same mutants: the same commit,
+  tool, GOOS, GOARCH and build tags. Each part runs the baseline and fails on
+  0 mutants or 0 caught by itself, so a small package may need fewer parts.
+  The first report line says `shard i/n: X of N mutants`.
 - Exit codes: `0` pass, `1` survivor mismatch (or 0 mutants, or 0 caught), `2`
   tool error.
 - A signal to stop (Ctrl-C, SIGTERM or SIGHUP on Unix; Ctrl-C, Ctrl-Break

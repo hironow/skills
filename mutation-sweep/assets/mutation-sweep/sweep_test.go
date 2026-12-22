@@ -588,9 +588,10 @@ func shardedFixture(t *testing.T) (checksOnly, []Expected, [3]struct{ mutants, c
 	var listed []Expected
 	var want [3]struct{ mutants, caught int }
 	survivors := [3]int{}
+	first := Shard{Index: 1, Count: 2}.Members(mutants)
 	for _, m := range mutants {
 		part := 2
-		if (Shard{Index: 1, Count: 2}).Has(m.Key) {
+		if first(m.Key) {
 			part = 1
 		}
 		want[part].mutants++
@@ -648,9 +649,13 @@ func TestShardedSweepsTogetherJudgeLikeTheWholeSweep(t *testing.T) {
 func TestShardedSweepFailsOnlyInTheShardOfAnUnlistedSurvivor(t *testing.T) {
 	// given the list leaves out one survivor
 	runner, listed, _ := shardedFixture(t)
+	mutants, err := GoLanguage().Mutants(eightSites)
+	if err != nil {
+		t.Fatal(err)
+	}
 	missing := listed[0].Key
 	own := 2
-	if (Shard{Index: 1, Count: 2}).Has(missing) {
+	if (Shard{Index: 1, Count: 2}).Members(mutants)(missing) {
 		own = 1
 	}
 

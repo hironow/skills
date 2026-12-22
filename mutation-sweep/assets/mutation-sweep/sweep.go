@@ -70,8 +70,9 @@ func (s Sweep) Run(ctx context.Context, files []SourceFile, expected []Expected)
 		s.printf("mutation sweep: %d mutants in %d files\n", len(mutants), len(files))
 	} else {
 		total := len(mutants)
-		mutants = slices.DeleteFunc(mutants, func(m Mutant) bool { return !s.Shard.Has(m.Key) })
-		expected = slices.DeleteFunc(slices.Clone(expected), func(e Expected) bool { return !s.Shard.Has(e.Key) })
+		in := s.Shard.Members(mutants)
+		mutants = slices.DeleteFunc(mutants, func(m Mutant) bool { return !in(m.Key) })
+		expected = slices.DeleteFunc(slices.Clone(expected), func(e Expected) bool { return !in(e.Key) })
 		s.printf("mutation sweep: shard %s: %d of %d mutants in %d files\n", s.Shard, len(mutants), total, len(files))
 	}
 
