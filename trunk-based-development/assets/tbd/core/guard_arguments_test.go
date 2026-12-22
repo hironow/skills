@@ -57,6 +57,10 @@ func TestDecideGuardReadsGitArguments(t *testing.T) {
 		{`git -c core.hookspath=/dev/null commit -m "x (Refs #1)"`, DecisionBlock},
 		{`git config core.hookspath`, DecisionAllow},
 		{`git config --get core.hookspath`, DecisionAllow},
+
+		{`cd .githooks; command -v cd /tmp; rm pre-push`, DecisionAsk},
+		{`cd .githooks; command -pV cd /tmp; rm pre-push`, DecisionAsk},
+		{`cd .githooks; command -p cd /tmp; rm pre-push`, DecisionAllow},
 	} {
 		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command), DotGitDirs: map[string]bool{"/repo": true}}
 		if got := DecideGuard(in).Kind; got != tc.want {

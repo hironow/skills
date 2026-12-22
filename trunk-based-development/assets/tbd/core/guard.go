@@ -389,22 +389,28 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		s.runsUnseenCode = true
 		s.judgeXargs(args)
 	case "cd", "pushd":
-		if movesShell(cmd, wrappers) {
+		if movesShell(cmd, wrappers, ev.Words[:idx]) {
 			s.changeDirectory(args)
 		}
 	case "popd":
-		if movesShell(cmd, wrappers) {
+		if movesShell(cmd, wrappers, ev.Words[:idx]) {
 			s.cwdUnresolved = true
 			s.cdCount++
 		}
 	}
 }
 
-// movesShell reports whether the shell itself runs cd, pushd or popd. CD,
-// /usr/bin/cd or env cd leaves the shell in its directory.
-func movesShell(cmd Word, wrappers []Word) bool {
+// movesShell reports whether the shell itself runs cd, pushd or popd, given the
+// words before it. CD, /usr/bin/cd or env cd leaves the shell in its directory,
+// and command -v cd only prints what cd is.
+func movesShell(cmd Word, wrappers, before []Word) bool {
 	for _, w := range wrappers {
 		if w.Value != "command" && w.Value != "builtin" {
+			return false
+		}
+	}
+	for _, w := range before {
+		if strings.HasPrefix(w.Value, "-") && strings.ContainsAny(w.Value, "vV") {
 			return false
 		}
 	}
