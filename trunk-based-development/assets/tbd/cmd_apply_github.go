@@ -99,7 +99,7 @@ func runApplyGitHub(args []string, stdout, stderr io.Writer) int {
 			"parameters": map[string]any{
 				"strict_required_status_checks_policy": false,
 				"do_not_enforce_on_create":             false,
-				"required_status_checks":               []map[string]string{{"context": core.VerifyCheckContext}},
+				"required_status_checks":               []map[string]any{{"context": core.VerifyCheckContext, "integration_id": core.GitHubActionsAppID}},
 			},
 		})
 	}
