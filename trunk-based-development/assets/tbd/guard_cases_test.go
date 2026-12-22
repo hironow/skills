@@ -120,8 +120,8 @@ func TestGuardCasesFile(t *testing.T) {
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if count != 348 {
-		t.Errorf("expected 348 cases, got %d", count)
+	if count != 384 {
+		t.Errorf("expected 384 cases, got %d", count)
 	}
 }
 

@@ -460,6 +460,11 @@ func findCommand(goos string, words []Word) (int, []Word) {
 			i++
 			continue
 		}
+		if wrapper == "rtk" && isRtkPassThrough(w) {
+			wrapper = "rtk " + w
+			i++
+			continue
+		}
 		if isShellKeyword(w) {
 			i++
 			continue
@@ -479,7 +484,17 @@ func findCommand(goos string, words []Word) (int, []Word) {
 
 func isWrapper(w string) bool {
 	switch w {
-	case "env", "command", "builtin", "exec", "nohup", "sudo", "doas", "time", "nice", "timeout", "stdbuf":
+	case "env", "command", "builtin", "exec", "nohup", "sudo", "doas", "time", "nice", "timeout", "stdbuf", "rtk":
+		return true
+	default:
+		return false
+	}
+}
+
+// isRtkPassThrough reports whether rtk runs the words after this subcommand as a command.
+func isRtkPassThrough(w string) bool {
+	switch w {
+	case "proxy", "bypass", "run", "err", "test", "summary":
 		return true
 	default:
 		return false
