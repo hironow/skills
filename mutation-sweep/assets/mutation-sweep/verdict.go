@@ -91,19 +91,45 @@ func Verdict(events []TestEvent, exitCode int) (Outcome, error) {
 			skipped = skipped || e.Test == ""
 		}
 	}
+	lastPassed, onlyItsOutputFailed := lastCheck(events)
 	switch {
 	case skipped:
 		return 0, errors.New("go test skipped the package (no test files?)")
 	case failed && exitCode == 0:
 		return 0, errors.New("a test failed but go test exited 0")
+	case onlyItsOutputFailed && exitCode == 1:
+		return Survived, nil
 	case failed:
 		return Caught, nil
 	case passed && exitCode != 0:
 		return 0, fmt.Errorf("the package passed but go test exited %d", exitCode)
+	case passed && !lastPassed:
+		return 0, errors.New("go test passed, but the memory watcher's last check did not run, so the run's memory use is unknown")
 	case passed:
 		return Survived, nil
 	}
 	return 0, fmt.Errorf("go test reported no package result (exit %d)", exitCode)
+}
+
+// lastCheck reads the events of the memory watcher's last check, the example
+// goWatcherExample: whether it passed, and whether it is the only test that
+// failed and failed on go test's report that its output differs (`got:`),
+// which a goroutine a test left printing causes after the check ran.
+func lastCheck(events []TestEvent) (passed, onlyItsOutputFailed bool) {
+	var failed, got, otherFailed bool
+	for _, e := range events {
+		mine := e.Test == goWatcherExample
+		switch e.Action {
+		case "pass":
+			passed = passed || mine
+		case "fail":
+			failed = failed || mine
+			otherFailed = otherFailed || !mine && e.Test != ""
+		case "output":
+			got = got || mine && e.Output == "got:\n"
+		}
+	}
+	return passed, failed && got && !otherFailed
 }
 
 // Baseline checks the run of the unchanged package.
@@ -117,7 +143,7 @@ func Baseline(events []TestEvent, exitCode int) error {
 	}
 	var ran, passed bool
 	for _, e := range events {
-		if e.Test == "" {
+		if e.Test == "" || e.Test == goWatcherExample {
 			continue
 		}
 		ran = ran || e.Action == "run"

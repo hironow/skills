@@ -45,7 +45,28 @@ func TestGoTestStopsARunPastItsMemoryCap(t *testing.T) {
 
 	// then its watcher stopped it, and the sweep reads that from the mark
 	if limit, err := sweepcore.Overrun(res); limit != "memory" || err != nil {
-		t.Fatalf("Overrun = %q, %v, want memory; mark %q, stderr %s", limit, err, res.Mark, res.Stderr)
+		t.Fatalf("Overrun = %q, %v, want memory; exit %d, mark %q, stderr %s, stream %s", limit, err, res.ExitCode, res.Mark, res.Stderr, res.Stream)
+	}
+}
+
+func TestGoTestStopsARunPastItsCapWhoseFinalizersNeverRun(t *testing.T) {
+	t.Parallel()
+	// given a package that holds the one finalizer goroutine while its
+	// package variables are initialized and then grows to 48 MiB, so no check
+	// the watcher queues at a GC can run: what a loaded machine does when the
+	// process ends before that goroutine is scheduled
+	runner := capRunner(t, ".", "./testdata/memcap/stuck")
+	runner.MemoryCap = 32 << 20
+
+	// when it runs under a 32 MiB cap
+	res, err := runner.Run(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	// then the watcher's last check, after the tests, stopped it
+	if limit, err := sweepcore.Overrun(res); limit != "memory" || err != nil {
+		t.Fatalf("Overrun = %q, %v, want memory; exit %d, mark %q, stderr %s, stream %s", limit, err, res.ExitCode, res.Mark, res.Stderr, res.Stream)
 	}
 }
 

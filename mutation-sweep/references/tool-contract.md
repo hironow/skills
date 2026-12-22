@@ -247,7 +247,20 @@ otherwise regroup the expression.
   the Go memory limit to the cap and, at every GC, reads `runtime/metrics`
   (total minus released) from a finalizer. Past half the cap it writes
   `half <used> <cap>` to the run's mark file; past the cap it writes
-  `exceeded <used> <cap>` and exits 3. The mark file's path reaches it
+  `exceeded <used> <cap>` and exits 3. A check a finalizer queued can still
+  be waiting when the process ends, so the test file also has an example,
+  `Example_zzMutationSweepMemoryCap`, that makes the same check once more:
+  its empty output comment makes go test run it after every test function.
+  Examples in an external test package (`foo_test`), or in a file whose name
+  sorts after it, run later still: memory that only they grow past the cap is
+  seen only if a finalizer's check runs in time. That example's `pass` is what
+  tells a run checked inside the cap from one never checked. Since go test
+  compares an example's output, a run that writes to standard output after its
+  tests fails it with a `got:` report and exit 1; that failure alone still
+  counts as the tests' pass, even when a `TestMain` also returned 1 after
+  `m.Run` (a leak check, say), since go test then reports no test of its own
+  as failed. The mark file's path
+  reaches it
   through `MUTATION_SWEEP_MEMORY_MARK`, so its source is the same for every
   run of a sweep and go builds it once. A file of either name on disk is a
   tool error. It builds in a module that declares any go version and
@@ -310,8 +323,8 @@ otherwise regroup the expression.
 | verdict | Go (`go test -json`) | TypeScript/JS & Python (JUnit XML) |
 | --- | --- | --- |
 | caught | non-build `fail` event and non-zero exit | JUnit report with `failures + errors > 0` (no `collection failure`) and non-zero exit, or per-run process timeout |
-| survived | package `pass`, no `fail`, exit 0 | JUnit report with `tests > 0`, `failures == 0`, `errors == 0`, exit 0 |
-| tool error | build failure (`-vet=off` avoids vet rejections), skipped package, empty/broken stream, exit-code mismatch | missing/malformed JUnit XML (e.g. `bun test` syntax/compile error), pytest `collection failure` (`SyntaxError` / `ImportError`), `tests == 0`, or exit-code mismatch |
+| survived | package `pass`, the watcher's last check `pass`, no `fail`, exit 0; or only that check failed, on its `got:` output report, with exit 1 | JUnit report with `tests > 0`, `failures == 0`, `errors == 0`, exit 0 |
+| tool error | build failure (`-vet=off` avoids vet rejections), skipped package, empty/broken stream, exit-code mismatch, a package `pass` without the watcher's last check | missing/malformed JUnit XML (e.g. `bun test` syntax/compile error), pytest `collection failure` (`SyntaxError` / `ImportError`), `tests == 0`, or exit-code mismatch |
 
 A caught run is reported as a **timeout** when:
 - Go: `panic: test timed out after 2m0s` appears and package elapsed `>= 2m`;
@@ -330,7 +343,8 @@ those 64 MiB. A cut mutant run is caught and reported as **output**; a cut
 baseline is a tool error.
 
 The unmutated baseline must have the `survived` shape with at least one
-non-skipped test executed (`tests > skipped`).
+non-skipped test executed (`tests > skipped`); the Go watcher's last check
+does not count as a test.
 
 ## The survivor list, exit codes, and report
 

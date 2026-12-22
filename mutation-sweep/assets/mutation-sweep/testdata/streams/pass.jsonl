@@ -7,6 +7,10 @@
 {"Time":"2026-11-18T18:55:49.803272+09:00","Action":"output","Package":"example.com/fixture/pass","Test":"TestThree","Output":"=== RUN   TestThree\n","OutputType":"frame"}
 {"Time":"2026-11-18T18:55:49.803278+09:00","Action":"output","Package":"example.com/fixture/pass","Test":"TestThree","Output":"--- PASS: TestThree (0.00s)\n","OutputType":"frame"}
 {"Time":"2026-11-18T18:55:49.80329+09:00","Action":"pass","Package":"example.com/fixture/pass","Test":"TestThree","Elapsed":0}
+{"Time":"2026-11-18T18:55:49.803291+09:00","Action":"run","Package":"example.com/fixture/pass","Test":"Example_zzMutationSweepMemoryCap"}
+{"Time":"2026-11-18T18:55:49.803292+09:00","Action":"output","Package":"example.com/fixture/pass","Test":"Example_zzMutationSweepMemoryCap","Output":"=== RUN   Example_zzMutationSweepMemoryCap\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:49.803293+09:00","Action":"output","Package":"example.com/fixture/pass","Test":"Example_zzMutationSweepMemoryCap","Output":"--- PASS: Example_zzMutationSweepMemoryCap (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-18T18:55:49.803294+09:00","Action":"pass","Package":"example.com/fixture/pass","Test":"Example_zzMutationSweepMemoryCap","Elapsed":0}
 {"Time":"2026-11-18T18:55:49.803296+09:00","Action":"output","Package":"example.com/fixture/pass","Output":"PASS\n","OutputType":"frame"}
 {"Time":"2026-11-18T18:55:49.803571+09:00","Action":"output","Package":"example.com/fixture/pass","Output":"ok  \texample.com/fixture/pass\t0.324s\n"}
 {"Time":"2026-11-18T18:55:49.803599+09:00","Action":"pass","Package":"example.com/fixture/pass","Elapsed":0.325}

@@ -14,7 +14,10 @@ import (
 // one-function package and its two tests, with the host paths replaced. Each
 // was run as the sweep runs a mutant
 // (-count=1 -vet=off -failfast -timeout=2m), except vet-rejects (vet left on)
-// and timeout (-timeout=2s, so the capture did not wait two minutes).
+// and timeout (-timeout=2s, so the capture did not wait two minutes). pass
+// also holds the four events of the memory watcher's last check, copied from
+// a capture of the same package with the watcher's example on 2026-12-17
+// (Go 1.27.5): the run the sweep starts now writes them.
 
 // stream reads one captured stream.
 func stream(t *testing.T, name string) []byte {
@@ -60,7 +63,44 @@ func TestVerdict(t *testing.T) {
 		{"a test skips and the package passes", inline(
 			`{"Action":"run","Package":"p","Test":"TestOne"}`,
 			`{"Action":"skip","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckPass,
 			`{"Action":"pass","Package":"p"}`), 0, Survived},
+		{"a pass the memory watcher did not check at its end", func(t *testing.T) []byte {
+			return lines(stream(t, "pass"), func(l string) bool { return !strings.Contains(l, goWatcherExample) })
+		}, 0, 0},
+		{"only the memory watcher's last check failed, on output written after the tests", inline(
+			`{"Action":"run","Package":"p","Test":"TestOne"}`,
+			`{"Action":"pass","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckGot, lastCheckFail,
+			`{"Action":"fail","Package":"p"}`), 1, Survived},
+		{"only the memory watcher's last check failed, and the binary crashed", inline(
+			`{"Action":"run","Package":"p","Test":"TestOne"}`,
+			`{"Action":"pass","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckFail,
+			`{"Action":"fail","Package":"p"}`), 2, Caught},
+		{"only the memory watcher's last check failed, on output, and the binary crashed", inline(
+			`{"Action":"run","Package":"p","Test":"TestOne"}`,
+			`{"Action":"pass","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckGot, lastCheckFail,
+			`{"Action":"fail","Package":"p"}`), 2, Caught},
+		{"only the memory watcher's last check failed, not on output", inline(
+			`{"Action":"run","Package":"p","Test":"TestOne"}`,
+			`{"Action":"pass","Package":"p","Test":"TestOne"}`,
+			lastCheckRun,
+			`{"Action":"output","Package":"p","Test":"`+goWatcherExample+`","Output":"--- FAIL: `+goWatcherExample+` (0.00s)\n"}`,
+			`{"Action":"output","Package":"p","Output":"got:\n"}`,
+			lastCheckFail,
+			`{"Action":"fail","Package":"p"}`), 1, Caught},
+		{"a test and the memory watcher's last check failed", inline(
+			`{"Action":"run","Package":"p","Test":"TestOne"}`,
+			`{"Action":"fail","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckFail,
+			`{"Action":"fail","Package":"p"}`), 1, Caught},
+		{"a test failed and the last check failed on its output", inline(
+			`{"Action":"run","Package":"p","Test":"TestOne"}`,
+			`{"Action":"fail","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckGot, lastCheckFail,
+			`{"Action":"fail","Package":"p"}`), 1, Caught},
 		{"a pass with no package-level pass event", func(t *testing.T) []byte {
 			return lines(stream(t, "pass"), func(l string) bool {
 				return !strings.Contains(l, `"Action":"pass","Package":"example.com/fixture/pass","Elapsed"`)
@@ -121,12 +161,17 @@ func TestBaselineWantsAPassingTest(t *testing.T) {
 		{"no test ran", func(t *testing.T) []byte {
 			return lines(stream(t, "pass"), func(l string) bool { return !strings.Contains(l, `"Test":`) })
 		}, 0, false},
+		{"only the memory watcher's last check ran", inline(
+			lastCheckRun, lastCheckPass,
+			`{"Action":"pass","Package":"p"}`), 0, false},
 		{"every test that ran skipped", inline(
 			`{"Action":"run","Package":"p","Test":"TestOne"}`,
 			`{"Action":"skip","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckPass,
 			`{"Action":"pass","Package":"p"}`), 0, false},
 		{"a test passed that never ran", inline(
 			`{"Action":"pass","Package":"p","Test":"TestOne"}`,
+			lastCheckRun, lastCheckPass,
 			`{"Action":"pass","Package":"p"}`), 0, false},
 	}
 	for _, tt := range tests {
@@ -151,6 +196,31 @@ func TestBaselineWantsAPassingTest(t *testing.T) {
 // named reads the captured stream of that name.
 func named(name string) func(t *testing.T) []byte {
 	return func(t *testing.T) []byte { return stream(t, name) }
+}
+
+// The events of the memory watcher's last check, the example the Go adapter
+// adds to every run, in a stream written out in a test.
+const (
+	lastCheckRun  = `{"Action":"run","Package":"p","Test":"` + goWatcherExample + `"}`
+	lastCheckPass = `{"Action":"pass","Package":"p","Test":"` + goWatcherExample + `"}`
+	lastCheckFail = `{"Action":"fail","Package":"p","Test":"` + goWatcherExample + `"}`
+	// lastCheckGot starts go test's report of an example whose output
+	// differs from its comment (captured from a run whose test left a
+	// goroutine printing).
+	lastCheckGot = `{"Action":"output","Package":"p","Test":"` + goWatcherExample + `","Output":"got:\n"}`
+)
+
+func TestBaselineDoesNotCountTheMemoryWatchersLastCheckAsATest(t *testing.T) {
+	// given a package whose only test event is the watcher's last check
+	events, err := ParseEvents(inline(lastCheckRun, lastCheckPass, `{"Action":"pass","Package":"p"}`)(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when it is the baseline, then it is refused as a pass with no test
+	if err := Baseline(events, 0); err == nil || !strings.Contains(err.Error(), "without running a test") {
+		t.Fatalf("Baseline: %v, want passed without running a test", err)
+	}
 }
 
 func TestTimedOut(t *testing.T) {
