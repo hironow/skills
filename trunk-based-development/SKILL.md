@@ -91,7 +91,7 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
      - `0` — landed (or OK).
      - `1` — policy violation, build failure, or drift. Fix locally and land again.
      - `2` — config, environment, usage, or fail-closed error (such as missing or tampered `tbd.lock`); also when `tbd land` cannot read the CI logs and so cannot tell the result: check the run it names before landing again.
-     - `3` — waiting in the queue for human approval. Stop and tell the user which issue to approve on, the exact `/tbd approve <sha>` line, and each `TBD-APPROVAL-REASON <sha> <id>` printed.
+     - `3` — waiting in the queue for human approval. Stop and tell the user which issue to approve on, the exact `/tbd approve <sha>` line with all 40 digits, and each `TBD-APPROVAL-REASON <sha> <id>` printed.
      - `4` — no result (lost runner, timeout, or cancelled job); prints `TBD-NO-RESULT <run>`. Do not resubmit and do not re-run it yourself: the queue entry stays, and a person checks the cause and runs `gh run rerun <run> --failed`.
    - If no `tbd-queue` run appears after 5 minutes, GitHub Actions is delayed. The change is already queued: do not resubmit; run `tbd land` once more to keep waiting.
    - If a queued check stays stuck during an outage, remake the commit with `git commit --amend --no-edit`, land again, and delete the old ref (`git push origin --delete refs/heads/queue/<old sha>`). The SHA changes, so any prior approval must be re-issued. Never amend a commit carrying `Reviewed-by:` or `TBD-Large-Change:`.
@@ -113,7 +113,7 @@ Name a single issue in a commit that needs approval so the bot asks in one place
 
 A person approves in one of two ways:
 
-- **On GitHub (queue mode).** Land as usual. CI keeps the queue entry and posts on the referenced issue. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs the queue (immediately or when a running check ends) and the commit lands. Bots and logins listed in `policy.agent_logins` never count.
+- **On GitHub (queue mode).** Land as usual. CI keeps the queue entry and posts on the referenced issue. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs the queue (immediately or when a running check ends) and the commit lands. Bots and logins listed in `policy.agent_logins` never count. The line needs all 40 digits of the SHA; the request ends with the line to copy. An edited comment does not count.
 - **In their own terminal.** `git commit --amend --no-edit --trailer "Reviewed-by: Name <email>"` (plus `--trailer "TBD-Large-Change: <reason>"` for size), then land. This is the only way in `direct` mode.
 
 **Test changes.** Deleting test files (`policy.test_paths`) or adding skip markers (`policy.skip_patterns`) requires `TBD-Test-Change: <reason>`. The daily audit lists those commits for human review.

@@ -29,25 +29,6 @@ func TestIssuesOfAndApprovalSHA(t *testing.T) {
 	}
 }
 
-func TestIsApprovalCandidate(t *testing.T) {
-	full := "abcdef1234567890abcdef1234567890abcdef12"
-	c := IssueComment{UserLogin: "alice", UserType: "User", CreatedAt: "2026-12-18T10:00:00Z", Body: "/tbd approve abcdef1"}
-	if !IsApprovalCandidate(c, full, "2026-12-18T09:00:00Z", []string{"bot-agent"}) {
-		t.Fatal("expected approval candidate")
-	}
-	if IsApprovalCandidate(c, full, "2026-12-18T11:00:00Z", nil) {
-		t.Fatal("expected comment before since to be ignored")
-	}
-	if IsApprovalCandidate(c, full, "", []string{"alice"}) {
-		t.Fatal("expected agent login to be rejected")
-	}
-	bot := c
-	bot.UserType = "Bot"
-	if IsApprovalCandidate(bot, full, "", nil) {
-		t.Fatal("expected Bot user to be rejected")
-	}
-}
-
 func TestCheckCommitMsg(t *testing.T) {
 	cfg := mustCompile(t, RawConfig{SchemaVersion: intPtr(1)})
 	if res := CheckCommitMsg("fix: ok #1\n# comment\n", false, cfg.IssuePatternRe); !res.OK {
@@ -284,5 +265,13 @@ func TestIsValidReleaseTag(t *testing.T) {
 		if IsValidReleaseTag(ver) {
 			t.Fatalf("expected invalid release tag: %q", ver)
 		}
+	}
+}
+
+func TestACommitDoesNotTakeItsAuthorOffTheListOfAgents(t *testing.T) {
+	listing := func(login string) *Config { return &Config{Policy: PolicyConfig{AgentLogins: []string{login}}} }
+	in := CheckCommitsInput{CurrentCfg: listing("now"), BaseCfg: listing("before"), Commits: []CommitRecord{{CommitCfg: listing("between")}, {}}}
+	if got := in.AgentLogins(); !slices.Equal(got, []string{"now", "before", "between"}) {
+		t.Errorf("got %v", got)
 	}
 }
