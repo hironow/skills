@@ -21,7 +21,7 @@ const (
 
 const (
 	patIssueRef         = `(?m)(^|[^[:alnum:]_./-])#([0-9]+)`
-	patApprovalLine     = `^[[:space:]]*/tbd +approve +([0-9a-f]{7,40})([^0-9A-Za-z_]|$)`
+	patApprovalLine     = `^[[:space:]]*/tbd +approve +([0-9A-Fa-f]{1,40})([^0-9A-Za-z_]|$)`
 	patRevertTarget     = `This reverts commit ([0-9a-f]{7,40})`
 	patGitHubSlugURL    = `github\.com[:/]([^/\s]+)/([^/\s]+)`
 	patFixupPrefix      = `^(fixup|squash|amend)!`
@@ -107,13 +107,14 @@ func ApprovalSHA(body string) string {
 	if len(m) < 2 {
 		return ""
 	}
-	return m[1]
+	return strings.ToLower(m[1])
 }
 
 type IssueComment struct {
 	UserLogin string
 	UserType  string
 	CreatedAt string
+	UpdatedAt string
 	Body      string
 }
 
@@ -129,6 +130,10 @@ func IsApprovalCandidate(c IssueComment, fullSHA, since string, agentLogins []st
 	}
 	got := ApprovalSHA(c.Body)
 	return got != "" && strings.HasPrefix(fullSHA, got)
+}
+
+func (c IssueComment) byPerson(agentLogins []string) bool {
+	return c.UserType == "User" && c.UserLogin != "" && !slices.ContainsFunc(agentLogins, func(l string) bool { return strings.EqualFold(l, c.UserLogin) })
 }
 
 func CanApprovePermission(perm string) bool {
