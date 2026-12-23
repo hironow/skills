@@ -75,7 +75,7 @@ func runOnGreen(args []string, stdout, stderr io.Writer) int {
 }
 
 func closeRedIssue(gh *ghClient, slug string, num int, greenShort string, stdout io.Writer) {
-	_, _ = gh.createIssueComment(slug, num, fmt.Sprintf("🟢 `%s` で緑に戻った", greenShort))
+	_ = gh.createIssueComment(slug, num, fmt.Sprintf("🟢 `%s` で緑に戻った", greenShort))
 	if err := gh.patchIssue(slug, num, map[string]any{"state": "closed"}); err == nil {
 		fmt.Fprintf(stdout, "closed #%d\n", num)
 	}
