@@ -424,6 +424,7 @@ func (c *ghClient) issueEvents(slug string, issueNum int) ([]ghIssueEvent, error
 	return decodePaginatedArrays[ghIssueEvent](raw)
 }
 
+// collaboratorPermission returns the role, because the field permission says write for a maintainer.
 func (c *ghClient) collaboratorPermission(slug, login string) (string, error) {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
@@ -435,12 +436,12 @@ func (c *ghClient) collaboratorPermission(slug, login string) (string, error) {
 		return "", err
 	}
 	var resp struct {
-		Permission string `json:"permission"`
+		RoleName string `json:"role_name"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return "", fmt.Errorf("decode permission: %w", err)
 	}
-	return resp.Permission, nil
+	return resp.RoleName, nil
 }
 
 type ghWorkflowRun struct {
