@@ -190,7 +190,8 @@ func requeueIfApproved(root string, cfg *core.Config, gh *ghClient, slug string,
 	for _, sha := range shas {
 		_, _, _, body, err := gitCommitMeta(root, sha)
 		if err != nil {
-			continue
+			fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
+			return core.ExitViolation
 		}
 		who := approverOf(gh, slug, sha, core.IssuesOf(body), att.RunStartedAt, cfg.Policy.AgentLogins, stdout)
 		if who == "" {
