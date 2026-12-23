@@ -11,14 +11,21 @@ func TestIssuesOfAndApprovalSHA(t *testing.T) {
 	if got := IssuesOf(msg); !slices.Equal(got, []int{3, 12}) {
 		t.Fatalf("IssuesOf = %v, want [3 12]", got)
 	}
-	if got := ApprovalSHA("  /tbd\n  approve   abcdef1234567! "); got != "abcdef1234567" {
-		t.Fatalf("ApprovalSHA = %q", got)
-	}
-	if got := ApprovalSHA("not first /tbd approve abcdef1"); got != "" {
-		t.Fatalf("expected empty ApprovalSHA, got %q", got)
-	}
-	if got := ApprovalSHA("/tbd approve abcdef1extra"); got != "" {
-		t.Fatalf("expected word boundary check, got %q", got)
+	for body, want := range map[string]string{
+		"/tbd approve abcdef1234567":                        "abcdef1234567",
+		"/tbd approve abcdef1234567\r\n":                    "abcdef1234567",
+		"\r\n  /tbd  approve   abcdef1234567! ":             "abcdef1234567",
+		"/tbd approve abcdef1234567\r\n\r\nI read the diff": "abcdef1234567",
+		"/tbd approve abcdef1extra":                         "",
+		"not first /tbd approve abcdef1":                    "",
+		"I read the diff\n/tbd approve abcdef1":             "",
+		"/tbd\napprove abcdef1":                             "",
+		"/tbd approve\nabcdef1":                             "",
+		"/tbd\u3000approve abcdef1":                         "",
+	} {
+		if got := ApprovalSHA(body); got != want {
+			t.Errorf("ApprovalSHA(%q) = %q, want %q", body, got, want)
+		}
 	}
 }
 
