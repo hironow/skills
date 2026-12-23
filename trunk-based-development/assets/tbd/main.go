@@ -75,7 +75,7 @@ func runCICommand(cmd string, args []string, stdout, stderr io.Writer) (int, boo
 	case "queue-reject":
 		return runQueueReject(args, stderr), true
 	case "ask-approval":
-		return runAskApproval(args, stdout, stderr), true
+		return runAskApproval(args, stderr), true
 	case "approve-requeue":
 		return runApproveRequeue(args, stdout, stderr), true
 	case "called-checks":

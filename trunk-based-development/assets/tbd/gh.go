@@ -281,15 +281,6 @@ func (c *ghClient) createIssueComment(slug string, num int, body string) (int64,
 	return resp.ID, nil
 }
 
-func (c *ghClient) updateIssueComment(slug string, commentID int64, body string) error {
-	owner, repo, err := splitRepoSlug(slug)
-	if err != nil {
-		return err
-	}
-	_, err = c.api("PATCH", "repos/"+owner+"/"+repo+"/issues/comments/"+strconv.FormatInt(commentID, 10), map[string]string{"body": body}, false)
-	return err
-}
-
 func (c *ghClient) createCommitComment(slug, sha, body string) error {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
@@ -389,6 +380,7 @@ type ghCommentItem struct {
 		Type  string `json:"type"`
 	} `json:"user"`
 	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 	Body      string `json:"body"`
 }
 
@@ -412,6 +404,7 @@ func (c *ghClient) issueComments(slug string, issueNum int) ([]core.IssueComment
 			UserLogin: it.User.Login,
 			UserType:  it.User.Type,
 			CreatedAt: it.CreatedAt,
+			UpdatedAt: it.UpdatedAt,
 			Body:      it.Body,
 		}
 	}
