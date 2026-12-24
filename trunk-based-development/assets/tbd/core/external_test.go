@@ -27,3 +27,22 @@ func TestGHArchive(t *testing.T) {
 		}
 	}
 }
+
+func TestAlignCheckout(t *testing.T) {
+	pins := External{CheckoutSHA: strings.Repeat("b", 40), CheckoutVersion: "v9.1.0"}
+	old, pinned := strings.Repeat("a", 40), pins.CheckoutSHA
+	for from, want := range map[string]string{
+		"      - uses: actions/checkout@" + old + " # v7.0.1\n        with:\n": "      - uses: actions/checkout@" + pinned + " # v9.1.0\n        with:\n",
+		"        uses: actions/checkout@v4\n":                                  "        uses: actions/checkout@" + pinned + "\n",
+		"- uses: 'actions/checkout@" + old + "' # v7":                          "- uses: 'actions/checkout@" + pinned + "' # v9.1.0",
+		"- {uses: actions/checkout@" + old + ", with: {ref: main}}":            "- {uses: actions/checkout@" + pinned + ", with: {ref: main}}",
+		"- uses: actions/checkout@" + old + " # our mirror\n":                  "- uses: actions/checkout@" + pinned + " # our mirror\n",
+		"- uses: actions/checkout-more@" + old + "\n":                          "- uses: actions/checkout-more@" + old + "\n",
+		"- uses: me/actions/checkout@" + old + "\n":                            "- uses: me/actions/checkout@" + old + "\n",
+		"# - uses: actions/checkout@" + old + "\n":                             "# - uses: actions/checkout@" + old + "\n",
+	} {
+		if got := string(AlignCheckout([]byte(from), pins)); got != want {
+			t.Errorf("AlignCheckout(%q) = %q, want %q", from, got, want)
+		}
+	}
+}

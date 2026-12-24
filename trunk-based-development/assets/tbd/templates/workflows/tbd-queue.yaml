@@ -24,7 +24,7 @@ jobs:
       flaky: ${{ steps.build.outputs.flaky }}
       judged: ${{ steps.build.outputs.judged }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v0.0.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -56,7 +56,7 @@ jobs:
         run: |
           echo "build: $BUILD"
           [ "$BUILD" = success ]
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v0.0.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest # light job
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v0.0.0
         with:
           fetch-depth: 0
       - name: Ensure gh
@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest # light job
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v0.0.0
         with:
           fetch-depth: 0
       - name: Ensure gh

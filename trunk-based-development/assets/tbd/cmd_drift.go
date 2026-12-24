@@ -58,7 +58,7 @@ func reportDrift(root, runsOn, lightRunsOn string, stdout, stderr io.Writer) int
 			return core.ExitConfigError
 		}
 		if strings.HasPrefix(mt.dst, ".github/workflows/") {
-			want = core.ApplyRunsOn(want, runsOn, lightRunsOn)
+			want = core.RenderWorkflow(want, runsOn, lightRunsOn, core.ReleaseExternal())
 		}
 		p := filepath.Join(root, filepath.FromSlash(mt.dst))
 		info, err := os.Stat(p)

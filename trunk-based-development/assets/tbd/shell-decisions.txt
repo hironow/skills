@@ -191,8 +191,7 @@ cmd_drift.go	collectExtraManagedPaths	e.IsDir() || !strings.HasPrefix(e.Name(), 
 cmd_drift.go	collectExtraManagedPaths	err != nil || d.IsDir()	branch	filesystem adapter: skips walk errors and directories while scanning .tbd/bin and .githooks for extra files
 cmd_drift.go	collectExtraManagedPaths	if !known[rel]	nesting	filesystem adapter: appends unknown .github/workflows/tbd-*.yaml path inside ReadDir loop
 cmd_drift.go	collectExtraManagedPaths	if e.IsDir() || !strings.HasPrefix(e.Name(), "tbd-") || !strings.HasSuffix(e.Name(), ".yaml")	nesting	filesystem adapter: filters .github/workflows entries to tbd-*.yaml files managed by tbd
-cmd_drift.go	reportDrift	core.ApplyRunsOn(want, runsOn, lightRunsOn)	pingpong	pingpong: reads each embedded template and rewrites runs-on before comparing bytes against the file on disk
-cmd_drift.go	reportDrift	core.EvalDrift(in)	pingpong	pingpong: evaluates collected DriftInput after per-template ApplyRunsOn and filesystem/settings reads complete
+cmd_drift.go	reportDrift	core.EvalDrift(in)	pingpong	pingpong: evaluates collected DriftInput after per-template rendering and filesystem/settings reads complete
 cmd_drift.go	runDrift	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for drift
 cmd_drift.go	reportDrift	err == nil && !info.IsDir()	branch	filesystem adapter: marks a managed template as existing and reads it only when stat succeeds and it is not a directory
 cmd_drift.go	runDrift	fs.NArg() != 0	branch	CLI usage: drift accepts only flags and no positional arguments
@@ -201,6 +200,7 @@ cmd_drift.go	reportDrift	if strings.HasPrefix(mt.dst, ".github/workflows/")	nest
 cmd_drift.go	reportDrift	info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: inspects executable mode bits to populate ManagedFileState.Executable
 cmd_drift.go	reportDrift	res.Problems == 0	branch	report: prints OK summary and returns ExitOK when core.EvalDrift reports zero problems
 cmd_drift.go	reportDrift	strings.HasPrefix(mt.dst, ".github/workflows/")	branch	template adapter: substitutes runs-on only for workflow templates under .github/workflows/
+cmd_drift.go	reportDrift	core.ReleaseExternal()	pingpong	I/O order: each template is read, rendered by the core, and compared with the file that is there
 cmd_ensure_gh.go	fileInTarGz	file.Name == name	branch	archive adapter: looks for one file in the archive
 cmd_ensure_gh.go	fileInTarGz	if file.Name == name	nesting	archive adapter: looks for one file in the archive
 cmd_ensure_gh.go	installGH	archive.Check(data)	pingpong	I/O order: the lock says what to download, and the download is checked before it is unpacked
@@ -263,7 +263,6 @@ cmd_guard_tool.go	writeGuardDecision	switch d.Kind	switch	CLI output: translates
 cmd_init.go	committedV1Files	core.UncommittedWork(string(res.stdout))	pingpong	I/O order: git status is asked only in a repository that has v1 files
 cmd_init.go	committedV1Files	len(v1) == 0	branch	I/O guard: a repository without v1 has nothing to replace, so its uncommitted files do not matter
 cmd_init.go	committedV1Files	len(work) > 0	branch	I/O guard: refuses to replace a file whose content git does not have yet
-cmd_init.go	installManagedTemplates	core.ApplyRunsOn(data, runsOn, lightRunsOn)	pingpong	pingpong: reads each embedded template and sets its runners before writing the file to disk
 cmd_init.go	installManagedTemplates	if mt.mustExec	nesting	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644
 cmd_init.go	installManagedTemplates	if strings.HasPrefix(mt.dst, ".github/workflows/")	nesting	template adapter: rewrites runs-on only on workflow templates under .github/workflows/
 cmd_init.go	installManagedTemplates	mt.mustExec	branch	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644
@@ -283,6 +282,7 @@ cmd_init.go	runInit	mode != "direct"	branch	CLI input: checks -mode against allo
 cmd_init.go	runInit	mode != "queue"	branch	CLI input: checks -mode against allowed value "queue"
 cmd_init.go	runInit	runsOn == ""	branch	CLI input: defaults -runs-on to core.DefaultRunsOn when omitted or blank
 cmd_init.go	runInit	hasLock	branch	filesystem adapter: writes .tbd/tbd.lock only when a lockfile was loaded via -lock
+cmd_init.go	installManagedTemplates	core.ReleaseExternal()	pingpong	I/O order: each template is read, rendered by the core, and written
 cmd_land.go	runLand	cfg.Mode != "queue"	branch	orchestration: rejects tbd land in direct mode and instructs the user to push directly
 cmd_land.go	runLand	err != nil || !clean	branch	git adapter: refuses to fetch/rebase when the working tree is dirty or status check fails
 cmd_land.go	runLand	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for land

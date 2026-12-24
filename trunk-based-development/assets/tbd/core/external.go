@@ -1,6 +1,9 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+)
 
 // External says which gh and which actions/checkout a repository uses. A release of tbd does not contain them.
 type External struct {
@@ -26,6 +29,8 @@ const (
 	patGHVersion       = `^[0-9]+\.[0-9]+\.[0-9]+$`
 	patCheckoutVersion = `^v[0-9]+\.[0-9]+\.[0-9]+$`
 	patCommitSHA       = `^[0-9a-f]{40}$`
+	// patCheckout splits a step that is not commented out: up to the @, the quote after the ref, the version in a comment.
+	patCheckout = `(?m)^([^#\n]*\buses:[ \t]*["']?actions/checkout@)[^\s"'#,}]+(["']?)([ \t]+# v[0-9][0-9.]*)?`
 )
 
 func (e *External) fields() []lockField {
@@ -63,4 +68,22 @@ func (a GHArchive) Check(download []byte) error {
 		return fmt.Errorf("sha256 が tbd.lock と違う: %s", a.URL)
 	}
 	return nil
+}
+
+// AlignCheckout makes every step of a workflow that uses actions/checkout use the pinned one. The templates name none.
+func AlignCheckout(workflow []byte, pins External) []byte {
+	pattern := regexp.MustCompile(patCheckout)
+	return pattern.ReplaceAllFunc(workflow, func(step []byte) []byte {
+		parts := pattern.FindSubmatch(step)
+		aligned := string(parts[1]) + pins.CheckoutSHA + string(parts[2])
+		if parts[3] != nil {
+			aligned += " # " + pins.CheckoutVersion
+		}
+		return []byte(aligned)
+	})
+}
+
+// RenderWorkflow makes the workflow of a repository out of its template.
+func RenderWorkflow(template []byte, runsOn, lightRunsOn string, pins External) []byte {
+	return AlignCheckout(ApplyRunsOn(template, runsOn, lightRunsOn), pins)
 }

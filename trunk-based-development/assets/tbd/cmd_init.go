@@ -170,7 +170,7 @@ func installManagedTemplates(root, runsOn, lightRunsOn string) error {
 			return fmt.Errorf("read embedded %s: %w", mt.src, err)
 		}
 		if strings.HasPrefix(mt.dst, ".github/workflows/") {
-			data = core.ApplyRunsOn(data, runsOn, lightRunsOn)
+			data = core.RenderWorkflow(data, runsOn, lightRunsOn, core.ReleaseExternal())
 		}
 		perm := os.FileMode(0o644)
 		if mt.mustExec {

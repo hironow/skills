@@ -456,6 +456,29 @@ func TestReleaseAndPrePushRejectAgentOverride(t *testing.T) {
 	}
 }
 
+func TestInitUsesTheCheckoutOfTheLock(t *testing.T) {
+	files, err := ownTemplates(t.TempDir(), upgradeSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := core.ReleaseExternal()
+	uses := 0
+	for name, f := range files {
+		for line := range strings.Lines(string(f.Data)) {
+			if !strings.Contains(line, "uses: actions/checkout@") {
+				continue
+			}
+			uses++
+			if !strings.HasSuffix(line, "@"+pins.CheckoutSHA+" # "+pins.CheckoutVersion+"\n") {
+				t.Errorf("%s: %s", name, line)
+			}
+		}
+	}
+	if uses == 0 {
+		t.Error("no workflow checks the repository out")
+	}
+}
+
 func TestInitPutsLightJobsOnTheirOwnRunner(t *testing.T) {
 	jobRunners := func(t *testing.T, args ...string) map[string]string {
 		t.Helper()
