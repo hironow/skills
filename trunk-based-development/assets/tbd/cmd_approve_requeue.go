@@ -92,7 +92,7 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 		if issue == 0 {
 			return core.ExitOK
 		}
-		if _, err := gh.createIssueComment(slug, issue, "✗ "+answer); err != nil {
+		if err := gh.createIssueComment(slug, issue, "✗ "+answer); err != nil {
 			fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 			return core.ExitViolation
 		}

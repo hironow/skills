@@ -126,7 +126,7 @@ func syncAuditIssue(gh *ghClient, slug, today, metrics string, report []string, 
 	plan := core.PlanAuditIssueSync(openExists, existing.Title, existing.Body, today, metrics, report)
 	switch plan.Action {
 	case core.AuditSyncClose:
-		_, _ = gh.createIssueComment(slug, existing.Number, plan.Comment)
+		_ = gh.createIssueComment(slug, existing.Number, plan.Comment)
 		_ = gh.patchIssue(slug, existing.Number, map[string]any{"state": "closed"})
 		fmt.Fprintln(stdout, "✓ TBD audit: no findings")
 		return
@@ -140,7 +140,7 @@ func syncAuditIssue(gh *ghClient, slug, today, metrics string, report []string, 
 			_ = gh.patchIssue(slug, existing.Number, map[string]any{"title": plan.Title, "body": plan.Body})
 		}
 		if plan.AddComment {
-			_, _ = gh.createIssueComment(slug, existing.Number, plan.Comment)
+			_ = gh.createIssueComment(slug, existing.Number, plan.Comment)
 		}
 	}
 	for _, line := range report {

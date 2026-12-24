@@ -38,7 +38,7 @@ func runReportFlaky(args []string, stdout, stderr io.Writer) int {
 	line := fmt.Sprintf("- `%s`（%s）: 1 回目が失敗し、再実行で通った。%s", sha[:min(7, len(sha))], stage, runURL)
 	openNums, _ := gh.openIssuesByLabel(slug, "flaky-test")
 	if len(openNums) > 0 {
-		if _, err := gh.createIssueComment(slug, openNums[0], line); err != nil {
+		if err := gh.createIssueComment(slug, openNums[0], line); err != nil {
 			fmt.Fprintf(stderr, "tbd report-flaky: %v\n", err)
 			return core.ExitViolation
 		}

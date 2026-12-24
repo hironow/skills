@@ -52,7 +52,7 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 	}
 	if result.frozen != "" {
 		_, _, subject, _, _ := gitCommitMeta(root, landSHA)
-		if _, err := gh.createIssueComment(slug, result.incident, core.RefusalNotice(landSHA, subject, refName)); err != nil {
+		if err := gh.createIssueComment(slug, result.incident, core.RefusalNotice(landSHA, subject, refName)); err != nil {
 			fmt.Fprintf(stderr, "! TBD: issue #%d に知らせられなかった: %v\n", result.incident, err)
 		}
 		fmt.Fprintf(stdout, "⏸ %sなので反映していない。%s は queue に残してある。指定か解除の後に続きから進む\n", result.frozen, refName)

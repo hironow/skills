@@ -15,7 +15,7 @@ import (
 func obeyFreezeCommand(root string, cfg *core.Config, gh *ghClient, slug string, issue int, commentID int64, stdout, stderr io.Writer) int {
 	answer := func(body string) int {
 		fmt.Fprintln(stdout, body)
-		if _, err := gh.createIssueComment(slug, issue, body); err != nil {
+		if err := gh.createIssueComment(slug, issue, body); err != nil {
 			fmt.Fprintf(stderr, "! TBD: issue #%d に答えられなかった: %v\n", issue, err)
 			return core.ExitViolation
 		}
