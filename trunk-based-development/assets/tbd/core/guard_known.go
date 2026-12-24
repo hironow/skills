@@ -35,8 +35,14 @@ func (s *evalState) judgeKnownForms(ev ScriptEvent, words []Word) bool {
 
 func (s *evalState) areKnown(words []Word) bool {
 	return !slices.ContainsFunc(words, func(w Word) bool {
-		return w.HasOtherExpansion || slices.ContainsFunc(w.Expansions, func(e Expansion) bool { return s.knownValuesOf(e) == nil })
+		return w.HasOtherExpansion && !isOnlyPattern(w) || slices.ContainsFunc(w.Expansions, func(e Expansion) bool { return s.knownValuesOf(e) == nil })
 	})
+}
+
+// isOnlyPattern reports whether nothing in a word is unknown but which files its
+// pattern names. The guard compares a pattern with its own paths.
+func isOnlyPattern(w Word) bool {
+	return hasPattern(w.Value) && !w.HasCmdSubst && len(w.unknown) == 0 && !strings.ContainsAny(knownText(w), "${`")
 }
 
 // knownValuesOf returns the values of an expansion when it can have no other
