@@ -235,8 +235,8 @@ func SummarizeRedIssues(issues []RedIssueRecord, weekAgo time.Time) (int, int64)
 			continue
 		}
 		count++
-		if clAt, err := time.Parse(time.RFC3339, it.ClosedAt); err == nil && !clAt.Before(cAt) {
-			minutes += int64(clAt.Sub(cAt).Minutes())
+		if clAt, err := time.Parse(time.RFC3339, it.ClosedAt); err == nil {
+			minutes += max(0, int64(clAt.Sub(cAt).Minutes()))
 		}
 	}
 	return count, minutes

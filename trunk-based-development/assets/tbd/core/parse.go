@@ -223,18 +223,12 @@ func ParseGitNumstatZ(raw []byte) []NumstatEntry {
 		if len(fields) != 3 {
 			continue
 		}
-		entry := NumstatEntry{Path: fields[2]}
-		if fields[0] == "-" || fields[1] == "-" {
-			entry.Binary = true
-		} else {
-			a, errA := strconv.Atoi(fields[0])
-			d, errD := strconv.Atoi(fields[1])
-			if errA != nil || errD != nil {
-				entry.Binary = true
-			} else {
-				entry.Added = a
-				entry.Deleted = d
-			}
+		// git writes - for the lines of a binary file.
+		added, errAdded := strconv.Atoi(fields[0])
+		deleted, errDeleted := strconv.Atoi(fields[1])
+		entry := NumstatEntry{Path: fields[2], Added: added, Deleted: deleted}
+		if errAdded != nil || errDeleted != nil {
+			entry = NumstatEntry{Path: fields[2], Binary: true}
 		}
 		out = append(out, entry)
 	}
@@ -278,11 +272,8 @@ func ApplyRunsOn(data []byte, runsOn, lightRunsOn string) []byte {
 
 func TailNonEmptyLines(s string, n int) []string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
 	var out []string
-	for _, l := range lines {
+	for _, l := range lines[max(0, len(lines)-n):] {
 		if l != "" {
 			out = append(out, l)
 		}

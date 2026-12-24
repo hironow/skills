@@ -28,6 +28,6 @@ func V1FilesIn(paths []string) []string {
 // that was only deleted holds none.
 func UncommittedWork(status string) []string {
 	return slices.DeleteFunc(strings.Split(status, "\n"), func(line string) bool {
-		return len(line) < 2 || strings.Trim(line[:2], " D") == ""
+		return strings.Trim(line[:min(2, len(line))], " D") == ""
 	})
 }

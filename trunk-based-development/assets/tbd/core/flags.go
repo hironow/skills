@@ -101,10 +101,7 @@ func ExtractQuarantineIDs(data string) []string {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) > 0 {
-			ids = append(ids, fields[0])
-		}
+		ids = append(ids, strings.Fields(line)[0])
 	}
 	return ids
 }

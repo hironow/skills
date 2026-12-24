@@ -104,7 +104,7 @@ func IssuesOf(msg string) []int {
 // guard against agents sees a line break in JSON as text.
 func ApprovalSHA(body string) string {
 	m := regexp.MustCompile(patApprovalLine).FindStringSubmatch(body)
-	if len(m) < 2 {
+	if m == nil {
 		return ""
 	}
 	return m[1]
@@ -162,7 +162,7 @@ func RevertTargets(subject, body string) []string {
 
 func ParseRepoSlug(remoteURL string) string {
 	m := regexp.MustCompile(patGitHubSlugURL).FindStringSubmatch(strings.TrimSpace(remoteURL))
-	if len(m) < 3 {
+	if m == nil {
 		return ""
 	}
 	repo := strings.TrimSuffix(m[2], ".git")
@@ -539,10 +539,7 @@ func TruncateRunes(s string, limit int) string {
 }
 
 func shortSHA(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
+	return sha[:min(7, len(sha))]
 }
 
 func sortedKeys(m map[string]bool) []string {

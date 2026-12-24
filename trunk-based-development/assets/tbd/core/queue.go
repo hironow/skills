@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -73,19 +74,11 @@ func ValidateExternalCheckArgs(appID int64, name string, minutes, pollSeconds in
 }
 
 func EvalExternalCheck(appID int64, name string, runs []CheckRun) ExternalCheckResult {
-	var newest *CheckRun
-	for i := range runs {
-		r := &runs[i]
-		if r.AppID != appID {
-			continue
-		}
-		if newest == nil || r.ID > newest.ID {
-			newest = r
-		}
-	}
-	if newest == nil {
+	ofApp := slices.DeleteFunc(slices.Clone(runs), func(r CheckRun) bool { return r.AppID != appID })
+	if len(ofApp) == 0 {
 		return ExternalCheckResult{State: "none"}
 	}
+	newest := slices.MaxFunc(ofApp, func(a, b CheckRun) int { return cmp.Compare(a.ID, b.ID) })
 	if newest.Status != "completed" {
 		return ExternalCheckResult{State: newest.Status}
 	}
@@ -319,7 +312,7 @@ func ParseApproveLines(approveText string) map[string][]int {
 	out := make(map[string][]int)
 	for line := range strings.SplitSeq(approveText, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 1 {
+		if len(fields) == 0 {
 			continue
 		}
 		sha := fields[0]
