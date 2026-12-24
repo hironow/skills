@@ -299,6 +299,19 @@ func TestEvalDriftWindowsExecBit(t *testing.T) {
 	}
 }
 
+func TestOnlyAWindowsCheckoutHasOtherLineEnds(t *testing.T) {
+	for _, tc := range []struct{ goos, file, want string }{
+		{"windows", "a\r\nb\r\n", "a\nb\n"},
+		{"windows", "a\rb\n", "a\rb\n"},
+		{"linux", "a\r\n", "a\r\n"},
+		{"darwin", "a\r\n", "a\r\n"},
+	} {
+		if got := string(WithoutCheckoutCRLF(tc.goos, []byte(tc.file))); got != tc.want {
+			t.Errorf("%s: %q became %q, want %q", tc.goos, tc.file, got, tc.want)
+		}
+	}
+}
+
 func TestEvalDriftNamesAnotherCheckout(t *testing.T) {
 	for _, matches := range []bool{true, false} {
 		fitted := ManagedFileState{Path: "w.yaml", Exists: true, Matches: matches, AllowFit: true, OtherCheckout: true}

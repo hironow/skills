@@ -74,6 +74,7 @@ func reportDrift(root, runsOn, lightRunsOn string, stdout, stderr io.Writer) int
 			state.Executable = info.Mode().Perm()&0o111 != 0
 			got, readErr := os.ReadFile(p) //nolint:gosec // G304: managed repo-relative path
 			if readErr == nil {
+				got = core.WithoutCheckoutCRLF(runtime.GOOS, got)
 				state.Matches = bytes.Equal(got, want)
 				state.OtherCheckout = core.UsesOtherCheckout(got, pins)
 			}

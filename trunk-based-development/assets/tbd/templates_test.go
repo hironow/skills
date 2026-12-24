@@ -515,6 +515,38 @@ func TestDriftComparesTheCheckoutWithTheLock(t *testing.T) {
 	}
 }
 
+// Git for Windows checks text out with CRLF. On another system bash does not run a script with CRLF, so it is a difference.
+func TestDriftInACheckoutWithCRLF(t *testing.T) {
+	repo, lock := t.TempDir(), filepath.Join(t.TempDir(), "tbd.lock")
+	writeFile(t, lock, makeLockText(strings.Repeat("b", 64)), 0o644)
+	runGitOut(t, repo, "init", "-q", "-b", "main")
+	t.Chdir(repo)
+	var out, errOut bytes.Buffer
+	if rc := runInit([]string{"--mode", "queue", "--lock", lock}, &out, &errOut); rc != 0 {
+		t.Fatalf("init rc=%d err=%s", rc, errOut.String())
+	}
+	scripts := 0
+	for _, part := range managedTemplates {
+		file := filepath.Join(repo, filepath.FromSlash(part.dst))
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, file, strings.ReplaceAll(string(text), "\n", "\r\n"), 0o755)
+		if !part.allowFit {
+			scripts++
+		}
+	}
+	want, wantLine := core.ExitViolation, fmt.Sprintf("違う部品が %d 件ある", scripts)
+	if runtime.GOOS == "windows" {
+		want, wantLine = core.ExitOK, "合わせ込み 0 件"
+	}
+	out.Reset()
+	if rc := runDrift(nil, &out, &errOut); rc != want || !strings.Contains(out.String(), wantLine) {
+		t.Errorf("exit %d, want %d and %q\n%s", rc, want, wantLine, out.String())
+	}
+}
+
 func TestInitPutsLightJobsOnTheirOwnRunner(t *testing.T) {
 	jobRunners := func(t *testing.T, args ...string) map[string]string {
 		t.Helper()

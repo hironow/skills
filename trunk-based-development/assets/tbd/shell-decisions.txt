@@ -202,7 +202,7 @@ cmd_drift.go	reportDrift	info.Mode().Perm()&0o111 != 0	branch	filesystem adapter
 cmd_drift.go	reportDrift	res.Problems == 0	branch	report: prints OK summary and returns ExitOK when core.EvalDrift reports zero problems
 cmd_drift.go	reportDrift	strings.HasPrefix(mt.dst, ".github/workflows/")	branch	template adapter: substitutes runs-on only for workflow templates under .github/workflows/
 cmd_drift.go	reportDrift	core.RenderWorkflow(want, runsOn, lightRunsOn, pins)	pingpong	I/O order: each template is read, rendered by the core, and compared with the file that is there
-cmd_drift.go	reportDrift	core.UsesOtherCheckout(got, pins)	pingpong	I/O order: each file that is there is read, and the core compares its checkout with the lock
+cmd_drift.go	reportDrift	core.WithoutCheckoutCRLF(runtime.GOOS, got)	pingpong	orchestration: the file is read first, and core.WithoutCheckoutCRLF and core.UsesOtherCheckout judge its text
 cmd_ensure_gh.go	fileInTarGz	file.Name == name	branch	archive adapter: looks for one file in the archive
 cmd_ensure_gh.go	fileInTarGz	if file.Name == name	nesting	archive adapter: looks for one file in the archive
 cmd_ensure_gh.go	installGH	archive.Check(data)	pingpong	I/O order: the lock says what to download, and the download is checked before it is unpacked

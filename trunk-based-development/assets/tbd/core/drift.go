@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"strings"
@@ -21,6 +22,15 @@ type ManagedFileState struct {
 	OtherCheckout bool
 	MustExec      bool
 	AllowFit      bool
+}
+
+// WithoutCheckoutCRLF returns a file of the working tree with the line ends of the release: Git for Windows checks text out
+// with CRLF. On another system the CRLF stays, because bash does not run such a script there.
+func WithoutCheckoutCRLF(goos string, file []byte) []byte {
+	if goos != "windows" {
+		return file
+	}
+	return bytes.ReplaceAll(file, []byte("\r\n"), []byte("\n"))
 }
 
 type DriftInput struct {
