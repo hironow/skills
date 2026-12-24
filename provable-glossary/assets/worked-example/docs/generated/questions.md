@@ -33,3 +33,14 @@
 | 10 | 緊急メンテナンス中の窓口発券を認めるか。認めなければ顧客の目的を守れず、認めれば遮断中に発券が起きる | 窓口発券, 緊急メンテナンス, 目的の喪失 | 業務側への質問。空白を示す反例: `Spec/deadline.qnt` `online_only.goalNotLostToTime`, `Spec/deadline.qnt` `box_office.noTicketWhileBlocked` | 答えあり: 停止中も会場で入場や発券を続けるのが、業界の普通の対応である |
 | 11 | 方針で決まらない選択 (A か B か) を誰が決めるか。あるいは、方針に順位付けの規則を足すか | 人への委譲, 権限, 公平性 | 業務側への質問。空白を示す反例: `Spec/autonomy.qnt` `short_escalate.humanNeverAsked` | 問われない: 振替がないので、方針で決まらない割当ての選択が生じない |
 
+## TBD のコミット列
+
+<!-- questions: 3; with-counterexample: 2; outside-model: 1 -->
+<!-- industry: classified: 0; researched: 0 -->
+
+| # | 質問 | 用語 | 根拠 | 業界 |
+|---|---|---|---|---|
+| 1 | 承認が要る変更が追い越され続ける時、何を緩めるか。列を押さえるか、同じ差分なら承認を引き継ぐか | 承認, 追い越し, 列の押さえ | 業務側への質問。空白を示す反例: `Spec/tbd_order.qnt` `ordered.wasteIsBounded` | 未分類 |
+| 2 | 凍結の宣言と反映を、どの仕組みで 1 つずつにするか | 凍結, 反映 | 業務側への質問。空白を示す反例: `Spec/tbd_freeze.qnt` `read_then_push.onlyDesignatedLands` | 未分類 |
+| 3 | 凍結の宣言、特急の指定、再開は誰ができるか。特急が 2 件ある時、どちらを先にするかを誰が決めるか | 凍結, 特急, 指定 | 業務側への質問。モデルで示せない理由: 権限と優先順位は運用で決めることで、モデルはどちらの順でも動く。 | 未分類 |
+

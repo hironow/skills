@@ -12,3 +12,16 @@
 
 実装との対応を持つ用語はない。
 
+## TBD のコミット列
+
+| 用語 | ID | ファイル | そこにあるべき文字列 |
+|---|---|---|---|
+| trunk | `trunk` | `trunk-based-development/assets/tbd/templates/tbd/config.yaml` | `trunk: main` |
+| 変更 | `change` | `trunk-based-development/assets/tbd/cmd_land.go` | `func runLand(` |
+| 列 | `line` | `trunk-based-development/assets/tbd/templates/tbd/config.yaml` | `queue_prefix: queue/` |
+| 検査の結果 | `checkResult` | `trunk-based-development/assets/tbd/core/queue.go` | `func EvalExternalCheck(` |
+| 追い越し | `stale` | `trunk-based-development/assets/tbd/core/queue.go` | `LandPushOvertaken` |
+| 承認 | `approval` | `trunk-based-development/assets/tbd/core/policy.go` | `func IsApprovalCandidate(` |
+| 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func IsAwaitingOnly(` |
+| 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
+

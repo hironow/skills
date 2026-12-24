@@ -4,6 +4,7 @@
 
 DDD の用語集 (Ubiquitous Language) を、機械で検査できる仕様の起点にする実験である。
 題材は、EC の注文と、映画館のチケット販売 (通常メンテナンス・緊急メンテナンスとの競合) である。
+`trunk-based-development` スキルのコミット列も、1 冊の用語集にしている。
 
 用語集の正本は `Glossary/*.lean` にある。各用語は定義と参照を持ち、各主張は証拠を 1 つ持つ。
 判定は 3 つある。
@@ -129,6 +130,7 @@ Quint は bunx がその版を取得して実行するので、導入は要ら�
 | `Glossary/Registry.lean` | 対象にする用語集の登録 |
 | `Glossary/OrderBook.lean` | 用語集 A: 注文 |
 | `Glossary/Cinema.lean` | 用語集 B: 映画館のチケット販売 |
+| `Glossary/Tbd.lean` | 用語集 C: TBD のコミット列 |
 | `Glossary/Broken.lean` | 循環する草稿と、修正した用語集 |
 | `Glossary/EmptyConcept.lean` | 空の概念 (確定注文) |
 | `Glossary/PaidStages.lean` | 「支払い済み」は 1 つの概念ではない |
@@ -152,6 +154,9 @@ Quint は bunx がその版を取得して実行するので、導入は要ら�
 | `Spec/autonomy.qnt` | システムが自分で決めてよい範囲と、人に委ねる範囲 |
 | `Spec/outage_policy.qnt` | 販売が止まったときの規則の案 |
 | `Spec/reissue.qnt` | 返金と再販。終わった入場権が、あとで効かないか (設計 3 段階) |
+| `Spec/tbd_order.qnt` | TBD: 列の順番と、承認の取り直し |
+| `Spec/tbd_wait.qnt` | TBD: 検査の結果と承認を待つ理由 |
+| `Spec/tbd_freeze.qnt` | TBD: 凍結と特急 |
 
 ### 実験の記録
 
