@@ -92,7 +92,7 @@ type ScriptFacts struct {
 	Events        []ScriptEvent
 	HasUnseenCode bool
 	UnknownNames  []string
-	UnclosedQuote bool
+	IsUnparsed    bool
 	TooLarge      bool
 	source        string
 	parts         []sourcePart
@@ -266,6 +266,9 @@ func decideBash(in GuardInput) GuardDecision {
 	if (s.exceedsLimit || in.Script.TooLarge) && mentionsGit(in.Command) {
 		return askDecision("コマンドが大きすぎて、ガードが最後まで読めない。人が中身を確認する。長い文章はファイルに書いて渡す")
 	}
+	if s.hidesGit {
+		return askDecision("シェルの構文として読めず、git の操作を確かめられない。引用符や括弧の閉じ忘れを直してから実行する")
+	}
 	return GuardDecision{Kind: DecisionAllow}
 }
 
@@ -305,6 +308,7 @@ type evalState struct {
 	runsUnseenCode   bool
 	otherCommands    int
 	exceedsLimit     bool
+	hidesGit         bool
 	targetUnresolved bool
 	visitsGuardrail  bool
 	writesGuardrail  bool
@@ -359,11 +363,12 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		unknownNames:   make(map[string]bool),
 		assumedNames:   make(map[string]bool),
 		runsUnseenCode: in.Script.HasUnseenCode,
+		hidesGit:       in.Script.IsUnparsed && mentionsGit(in.Command),
 	}
 }
 
 func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
-	if len(s.commands) == 0 || s.runsUnseenCode || sc.TooLarge || sc.UnclosedQuote || s.cwdUnresolved || s.targetUnresolved || s.writesNonData {
+	if len(s.commands) == 0 || s.runsUnseenCode || sc.TooLarge || s.cwdUnresolved || s.targetUnresolved || s.writesNonData {
 		return false
 	}
 	for _, name := range s.commands {

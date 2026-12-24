@@ -30,16 +30,13 @@ func parseBash(src string, isInner bool) ScriptFacts {
 		return facts
 	}
 	if strings.IndexByte(src, 0) >= 0 {
-		facts.HasUnseenCode = true
+		facts.HasUnseenCode, facts.IsUnparsed = true, true
 		return facts
 	}
 	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
 	file, err := parser.Parse(strings.NewReader(src), "")
 	if err != nil || file == nil {
-		facts.HasUnseenCode = true
-		if err != nil && strings.Contains(err.Error(), "reached EOF without closing quote") {
-			facts.UnclosedQuote = true
-		}
+		facts.HasUnseenCode, facts.IsUnparsed = true, true
 		return facts
 	}
 	starts := commandStarts(file)

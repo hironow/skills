@@ -117,6 +117,7 @@ func (s *evalState) judgeCode(code string) {
 	}
 	facts := parseBash(code, true)
 	s.runsUnseenCode = s.runsUnseenCode || facts.HasUnseenCode || facts.TooLarge
+	s.hidesGit = s.hidesGit || facts.IsUnparsed && mentionsGit(code)
 	for _, name := range facts.UnknownNames {
 		s.unknownNames[name] = true
 	}

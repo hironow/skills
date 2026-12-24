@@ -11,7 +11,7 @@ import (
 func TestParseBashScript(t *testing.T) {
 	t.Run("basic command and fd dup", func(t *testing.T) {
 		facts := ParseBashScript("echo hi 2>&1 >out.txt")
-		if facts.TooLarge || facts.HasUnseenCode || facts.UnclosedQuote {
+		if facts.TooLarge || facts.HasUnseenCode || facts.IsUnparsed {
 			t.Fatalf("unexpected flags: %+v", facts)
 		}
 		if len(facts.Events) != 1 || facts.Events[0].Kind != EventCommand {
@@ -40,7 +40,7 @@ func TestParseBashScript(t *testing.T) {
 
 	t.Run("unclosed quote", func(t *testing.T) {
 		facts := ParseBashScript("echo 'unterminated")
-		if !facts.HasUnseenCode || !facts.UnclosedQuote {
+		if !facts.HasUnseenCode || !facts.IsUnparsed {
 			t.Fatalf("expected unclosed quote: %+v", facts)
 		}
 	})
