@@ -2,54 +2,22 @@
 
 ![trunk-based: queue](.tbd/badge.svg) [![tbd-trunk](https://github.com/hironow/skills/actions/workflows/tbd-trunk.yaml/badge.svg)](https://github.com/hironow/skills/actions/workflows/tbd-trunk.yaml)
 
-A personal collection of agent skills: 49 skills, one directory each, with a `SKILL.md` (YAML frontmatter plus instructions) and, where useful, `references/`, `templates/`, `assets/`, or `scripts/`. They follow the [Agent Skills](https://agentskills.io/specification) layout and are read by Claude Code, pi, Codex, and Gemini. The top-level `scripts/`, `tests/`, and `docs/` directories are not skills; they hold the maintenance tooling (see [Maintaining](#maintaining)) and the repository docs.
+Skills for Claude Code, Pi, Codex, and Gemini. Each top-level directory with a `SKILL.md` is one skill in the [Agent Skills](https://agentskills.io/specification) format. `scripts/` and `tests/` hold the tooling that keeps the skills consistent.
 
-## How this repository is used
+## Install
 
-Every agent home consumes this repository through the [`bunx skills`](https://skills.sh/) CLI, like any other skills source: `bunx skills add hironow/skills -g -s '*' -y -a universal` puts the skills into the CLI store (`~/.agents/skills`, which pi reads directly), and [hironow/dotfiles](https://github.com/hironow/dotfiles) declares them in `dump/harness/skill-lock.json` and links each one into `~/.claude*/skills`, `~/.codex/skills`, and `~/.gemini/skills` with `just skills-place` (relative symlinks into the store; tracked copies where symlinks are unavailable). After a change merges here, `just skills-update` in dotfiles refreshes the store and re-places the homes. When a third-party skill has the same name as one of ours, ours wins (dotfiles ADR 0043). dotfiles no longer carries this repository as a submodule.
+```sh
+bunx skills add hironow/skills -g -s '*' -y -a universal     # every skill
+bunx skills add hironow/skills -g -s review -y -a universal  # one skill
+```
 
-Third-party skills are not vendored here; they are declared in the same lock. The skills here that started as a copy of an upstream skill record the compared upstream revision in `metadata.upstream` so the next comparison has a baseline (see [Credits](#credits)).
+The [`skills` CLI](https://skills.sh/) puts the skills into `~/.agents/skills`. Pi reads that directory itself.
 
-## Conventions
-
-- Skills are written in English. The Japanese-writing skills (`japanese-tech-writing`, `argument-gap-edit`, `fallacy-check`) are the exception and stay in Japanese.
-- Anything the skill prints or fills in for a person stays in the language that person reads: `templates/`, `assets/`, Slack message bodies, user-facing report formats, and setup notices are Japanese where the teams are Japanese. Japanese trigger phrases inside a `description` are kept so the skill still fires on Japanese requests.
-- `name` matches the directory name. `description` says what the skill does and when to use it, names the sibling skill when two could compete for the same request, and stays under 1024 characters.
-- `disable-model-invocation: true` marks skills that are only run when the user invokes them by name.
-- No emoji in instruction text; markers are words (for example "(gate)", "Score 0/1/2").
-- Commands follow the operator's tooling rules: `uv` for Python, `bun` / `bunx` for Node, `just` as the task runner.
-- Style reference for writing a skill: [`writing-great-skills`](writing-great-skills/SKILL.md). Creating or iterating on a skill with test cases is delegated to the upstream anthropics `skill-creator`, installed via `bunx skills`.
-
-## Changing a skill
-
-1. Work on `main` (no branches; run `bash .tbd/bin/tbd setup` once after cloning), edit, and run `just check` (see [Maintaining](#maintaining)). After adding or removing a skill, update `scripts/skill_groups.toml`. After that, or after re-sourcing a skill, run `just readme-index` and commit the regenerated tables with the change.
-2. Land small commits that reference an issue with `git land` (`.tbd/bin/tbd land`): it pushes to a `queue/*` ref, CI (`tbd-verify`) runs the same `just check` on that exact commit, and a bot fast-forwards `main`. This repository uses trunk-based development: no pull requests, and `main` is not pushed to directly. Commits that touch a path in `policy.sensitive_paths` (`.tbd/config.yaml`) or exceed the size limit need the owner's approval: they wait in the queue until the owner comments `/tbd approve <sha>` (all 40 digits) on the issue, unless the owner already added a `Reviewed-by:` trailer (plus `TBD-Large-Change:` for size).
-3. In dotfiles run `just skills-update` (store refresh + re-place); `just audit-consumers` here shows whether every home resolves to the new bytes.
-4. When a skill overlaps with an installed third-party skill, compare the two (`just compare <fork> <upstream-clone>`, then an independent reader) and keep one, or make the two descriptions mutually exclusive.
-
-## Maintaining
-
-The tooling lives in `scripts/` and is stdlib-only, so a plain `python3 scripts/audit.py` works in any clone; `uv sync` adds pytest, and the `just` recipes bring in ruff and ty (the `lint` dependency group) when they run them. This repository's uv project and committed lock use public PyPI, with a relative seven-day release-age limit except for the pinned Ruff and ty quality gates. Public metadata and hashes do not certify any older Flatt artifact as malware-free. The earlier mirror requirement cited dotfiles ADR 0028; this repository's change does not itself supersede that separate Accepted record.
-
-| recipe | what it does |
-|---|---|
-| `just check` | the local gate CI runs: `lint` + `test` + `audit` + `readme-check` |
-| `just audit` | structural audit of every skill: frontmatter (`name` = directory, `description` ≤ 1024 chars, parseable YAML), relative links and `#anchors`, balanced code fences, emoji markers, the language rule, and the provenance contract (`metadata.provenance` / `upstream` / `upstream-license` / `changes`, bundled LICENSE) |
-| `just audit-consumers` | the audit plus a byte comparison against every agent home (through the symlinks the dotfiles `skills-place` recipe creates), and dangling-symlink detection; depends on the machine, so it is not part of `check` |
-| `just readme-index` / `just readme-check` | regenerate the generated blocks below from frontmatter and `scripts/skill_groups.toml` / fail if they are stale |
-| `just compare <dir>...` | quantitative comparison of skill versions (fork first, then upstream copies): sizes, description length, tooling-rule violations, body diff |
-| `just test`, `just lint`, `just fmt` | the tooling's own unit tests, ruff + ty (warnings are errors), ruff format |
-
-The procedure around these recipes (judging a fork against its upstream, retiring a skill from the agent homes, the provenance contract in detail) is documented in dotfiles as `docs/agents/skills-maintenance.md`.
-
-### Refreshing the agent homes
-
-The homes are symlinks into the CLI store, so nothing is copied by hand: `just skills-update` in dotfiles (or `bunx skills update -g -y` followed by `just skills-place`) brings every home to the merged revision. `just audit-consumers` then confirms that each home resolves every skill to bytes identical to this checkout and reports dangling links.
+For the other agents, [hironow/dotfiles](https://github.com/hironow/dotfiles) lists the skills in `dump/harness/skill-lock.json`. Its `just skills-place` links each one into `~/.claude*/skills`, `~/.codex/skills`, and `~/.gemini/skills`, or copies it where symlinks are unavailable. When a third-party skill has the same name as a skill here, the one here wins.
 
 ## Skills
 
-Generated by `just readme-index` from `scripts/skill_groups.toml` and each skill's frontmatter; do not edit by hand.
-
+<!-- Generated by `just readme-index`. To change a line or a group, edit scripts/skill_groups.toml. -->
 <!-- skills-index:start -->
 49 skills. An agent starts a skill by itself when your request matches it. A skill marked *By name only* starts only when you name it.
 
@@ -143,9 +111,47 @@ Generated by `just readme-index` from `scripts/skill_groups.toml` and each skill
 | [`screenshot`](screenshot/SKILL.md) | Take a screenshot of the desktop, a window, or a region. |
 <!-- skills-index:end -->
 
+## Maintaining
+
+### Add or change a skill
+
+1. After cloning, run `bash .tbd/bin/tbd setup` once. Work on `main`: there are no branches and no pull requests.
+2. Edit the skill. If you add, remove, or rename one, update `scripts/skill_groups.toml` too. Run `just readme-index`, then `just check`.
+3. Commit in small steps, name an issue in each commit, and run `git land` (`.tbd/bin/tbd land`). CI runs `just check` on that exact commit, and a bot then moves `main` to it.
+4. In dotfiles, run `just skills-update` to refresh the installed skills and their links. Then `just audit-consumers` here shows whether every agent home has the new version.
+
+A commit waits for the owner when it touches a path in `policy.sensitive_paths` or is larger than the limits in `.tbd/config.yaml`. The owner approves it with the comment `/tbd approve <sha>` (all 40 digits) on the issue. A `Reviewed-by:` trailer that the owner added beforehand also works, together with `TBD-Large-Change:` for size.
+
+When a skill overlaps with a third-party skill, run `just compare <fork> <upstream-clone>` and ask an independent reader. Then keep one of the two, or make their descriptions mutually exclusive. The [skills maintenance guide](https://github.com/hironow/dotfiles/blob/main/ROOT_AGENTS_docs_agents_skills-maintenance.md) in dotfiles has the full procedure. Third-party skills that we use unchanged are not copied here; they are only listed in the dotfiles lock file.
+
+### Rules for a skill
+
+- **Name and description**: `name` is the directory name. `description` says what the skill does and when to use it, in at most 1024 characters. When two skills could answer the same request, it names the other one.
+- **Start by name only**: `disable-model-invocation: true` is for skills that start only when the user names them.
+- **Language**: write in English. Only the skills about Japanese writing stay in Japanese (`japanese-tech-writing`, `argument-gap-edit`, `fallacy-check`).
+- **Text for people**: whatever a person reads stays in that person's language. This covers `templates/`, `assets/`, Slack messages, report formats, and setup notices. Keep Japanese trigger phrases in a `description`, so that the skill starts on Japanese requests.
+- **No emoji** in instructions. Use words as markers, such as "(gate)" or "Score 0/1/2".
+- **Commands**: `uv` for Python, `bun` or `bunx` for Node, `just` to run tasks.
+- **Origin**: a skill that started from someone else's work has `metadata.provenance: derived` and records `metadata.upstream`, `metadata.upstream-license`, and `metadata.changes`. It keeps the upstream license file, and each file that differs from upstream says so at the top. An original skill has `metadata.provenance: original` and `license: MIT`; if its idea came from a public post or article, `metadata.inspired-by` names it.
+
+[`writing-great-skills`](writing-great-skills/SKILL.md) explains how to write a good skill. To create one or test it with cases, use Anthropic's `skill-creator`, installed with `bunx skills`.
+
+### Commands
+
+| command | what it does |
+|---|---|
+| `just check` | the checks that CI runs: `lint`, `test`, `audit`, and `readme-check` |
+| `just audit` | checks every skill: frontmatter, relative links and `#anchors`, code fences, emoji, language, and origin |
+| `just audit-consumers` | `audit`, plus a byte-for-byte comparison of every agent home on this machine with this checkout; also finds dangling links |
+| `just readme-index` | rewrites the generated parts of this README; `just readme-check` fails when they are out of date |
+| `just compare <dir>...` | compares versions of a skill (ours first, then upstream copies): size, description length, commands that break our rules, text |
+| `just test`, `just lint`, `just fmt` | the tests of the tooling; ruff and ty, where a warning is an error; ruff format |
+
+The scripts use only the Python standard library, so `python3 scripts/audit.py` works in any clone. The `just` commands get pytest, ruff, and ty through `uv`. Packages come from public PyPI and are at least seven days old, except the pinned ruff and ty.
+
 ## Credits
 
-Skills that started from someone else's work keep that work's license file in their directory and record the compared upstream revision, its license, and what changed here in frontmatter (`metadata.provenance`, `metadata.upstream`, `metadata.upstream-license`, `metadata.changes`). Files that differ from the upstream revision carry a modification notice at the top. Everything else is original work (`metadata.provenance: original`, `license: MIT`) released under the [MIT License](LICENSE); an original skill whose idea came from a public post or article names it in `metadata.inspired-by` and is listed below the table. This block is generated from that frontmatter, one row per skill; each row links to the exact upstream path and revision the skill was compared against.
+These skills started from someone else's work. Each link goes to the exact version that the skill was last compared with. Original work in this repository is under the [MIT License](LICENSE).
 
 <!-- credits:start -->
 | skill | based on | license | what changed here |
@@ -193,8 +199,3 @@ Original skills whose idea came from a public post or article:
 - [`fallacy-check`](fallacy-check/SKILL.md): <https://dic.nicovideo.jp/a/詭弁の特徴のガイドライン>, <https://ja.wikipedia.org/wiki/詭弁>
 - [`manager-loop`](manager-loop/SKILL.md): <https://x.com/mattshumer_/status/2095723177389232540>, <https://somethingbig.ai/astra-review>
 <!-- credits:end -->
-
-## Repository docs
-
-- `docs/intent.md` — why this repository exists and what is in and out of scope (owned by the requester).
-- `docs/handover.md` — where things stand and what comes next.
