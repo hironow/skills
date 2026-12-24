@@ -123,6 +123,43 @@ func TestDecideGuardKeepsWhatItCannotReadOfAProgramCall(t *testing.T) {
 	})
 }
 
+func TestDecideGuardPutsThePartsOfACommandTogether(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'subprocess.run(["git"] + ["push", "--force"])'`, DecisionBlock},
+		{`python3 -c 'subprocess.run(["git", "push", *refs, "--force"], check=True)'`, DecisionBlock},
+		{`python3 -c 'subprocess.run(["git", "push", str(ref), "--force"])'`, DecisionBlock},
+		{`python3 -c 'os.system("git push origin " + ref + " --force")'`, DecisionBlock},
+		{`python3 -c 'os.system("git " "push --force")'`, DecisionBlock},
+		{`node -e 'spawnSync("git", ["push"].concat("--force"))'`, DecisionBlock},
+		{`python3 -c 'os.system("rm " + root + "/.githooks/pre-push")'`, DecisionAsk},
+
+		{`python3 -c 'subprocess.run(["git", "push"] + refs, env={"X": "--force"})'`, DecisionAllow},
+		{`python3 -c 'subprocess.run(["git", "status"] + args); print("--force")'`, DecisionAllow},
+		{`python3 -c 'os.system("git push origin " + ref)'`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardReadsTheOtherQuotesOfPerlAndRuby(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`ruby -e '%x{rm .githooks/pre-push}'`, DecisionAsk},
+		{`ruby -e '%x(git push --force)'`, DecisionBlock},
+		{`ruby -e 'system(%q[mv a .githooks/pre-push])'`, DecisionAsk},
+		{`ruby -e 'system(*%w[git push --force])'`, DecisionBlock},
+		{`ruby -e 'File.delete(%q(.githooks/pre-push))'`, DecisionAsk},
+		{`perl -e 'qx{rm .githooks/pre-push}'`, DecisionAsk},
+		{`perl -e 'qx/git push --force/'`, DecisionBlock},
+		{`perl -e 'system(qq{mv a .githooks/pre-push})'`, DecisionAsk},
+		{`perl -e 'system qw(git push --force)'`, DecisionBlock},
+		{`perl -e 'unlink q(.githooks/pre-push)'`, DecisionAsk},
+		{`perl -e 'unlink qw(a .githooks/pre-push)'`, DecisionAsk},
+
+		{`ruby -e 'puts %x{cat .githooks/pre-push}'`, DecisionAllow},
+		{`ruby -e 'puts 7 % 3; puts File.read(%q(.githooks/pre-push))'`, DecisionAllow},
+		{`perl -ne 'print if /q(uit|x)/' .githooks/pre-push`, DecisionAllow},
+		{`perl -e 'print qx(git status)'`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardKnowsAModuleByItsOtherName(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`python3 -c 'import subprocess as sp; sp.run(["git", "push", "--force"])'`, DecisionBlock},

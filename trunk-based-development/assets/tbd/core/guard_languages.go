@@ -21,7 +21,7 @@ const (
 		patText + ` *(?:, *(?:encoding *= *)?["'](?:rb?|rt|(?i:utf-?8))["'] *)*\)|\b(?:Path|Bun\.file)\( *` + patText + ` *\)\.(?:read_text|read_bytes|exists|is_file|is_dir|stat|text|json)\b)`
 	patCallText    = "(?:" + patText + "|`(?:[^`\\\\]|\\\\.)*`)"
 	patProgramCall = `(?:\bsubprocess\.\w+|\bos\.(?:system|popen|exec\w*)|(?:^|[^-\w])(?:run|call|check_call|check_output|create_subprocess_exec|create_subprocess_shell|system|popen|Popen|shell_exec|passthru|exec|execSync|execFile|execFileSync|spawn|spawnSync|chdir))` +
-		`[\s(]*((?:` + patCallText + `\s*,\s*)?\[\s*` + patCallText + `(?:\s*,\s*(?:` + patCallText + `|[A-Za-z_][\w.]*))*|` + patCallText + `(?:\s*,\s*` + patCallText + `)*)`
+		`[\s(*]*((?:` + patCallText + `\s*,\s*)?\[\s*` + patCallText + `(?:\s*,\s*(?:` + patCallText + `|[A-Za-z_][\w.]*))*|` + patCallText + `(?:\s*,\s*` + patCallText + `)*)`
 	patCallItem     = patCallText + `|[A-Za-z_][\w.]*`
 	patCallEnd      = `^\s*(?:(\)|\]\s*[,)]|,\s*(?:\w+\s*=|[{()]|function\b|async\b))|[;\n}]|$)`
 	patCallDir      = `^[^()]{0,500}?\bcwd["']?\s*[=:]\s*(` + patCallText + `|[A-Za-z_][\w.]*)`
@@ -32,6 +32,11 @@ const (
 	patOtherNames   = `\b(\w+) +as +([A-Za-z_]\w*)|\b([A-Za-z_]\w*) *(?:=|\bfrom\b) *(?:await +)?(?:(?:require|import) *\( *)?["'](?:node:)?(child_process)["']|\b([A-Za-z_]\w*) *= *((?:subprocess|os)\.\w+) *(?:[;\n]|$)`
 	patProgramNames = `^(subprocess|os|shutil|child_process|run|call|check_call|check_output|system|popen|Popen|exec\w*|spawn\w*|(subprocess|os)\.\w+)$`
 	patCalledName   = `[A-Za-z_]\w*[.(]`
+	patQuoted       = `(?:\{([^{}]*)\}|\(([^()]*)\)|\[([^\[\]]*)\]|<([^<>]*)>|/([^/\n]*)/|\|([^|\n]*)\||!([^!\n]*)!)`
+	patPerlQuotes   = `\b(q[qxw]?) ?` + patQuoted
+	patRubyQuotes   = `(%[qQwWiIx]?)` + patQuoted
+
+	maxCallRest = 500
 )
 
 // judgeAwk judges the commands that an awk program runs and the files that it
@@ -105,7 +110,7 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 	if !s.spend(len(code)) {
 		return
 	}
-	code, hasUnread := s.judgeProgramCalls(name, s.withRealNames(code))
+	code, hasUnread := s.judgeProgramCalls(name, s.withRealNames(s.withPlainQuotes(name, code)))
 	runsPrograms := hasUnread || s.compiled(patRunsPrograms).MatchString(withoutLongTexts(code))
 	if runsPrograms {
 		s.judgeHeldCommands(code)
@@ -150,6 +155,46 @@ func (s *evalState) writeNamedRails(texts []string) {
 			s.writeTarget(Word{Value: text})
 		}
 	}
+}
+
+// withPlainQuotes writes the texts of Perl and Ruby that stand in quotes such as
+// q(a), qw(a b) and %x{a} in quotes that other languages have too.
+func (s *evalState) withPlainQuotes(name, code string) string {
+	pattern := ""
+	switch name {
+	case "perl":
+		pattern = patPerlQuotes
+	case "ruby":
+		pattern = patRubyQuotes
+	default:
+		return code
+	}
+	inQuotes := func(text string) string { return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"` }
+	var plain strings.Builder
+	last := 0
+	for _, m := range outsideTexts(s.compiled(pattern).FindAllStringSubmatchIndex(code, -1), textSpans(code)) {
+		text := ""
+		for i := 4; i < len(m); i += 2 {
+			if m[i] >= 0 {
+				text = code[m[i]:m[i+1]]
+			}
+		}
+		plain.WriteString(code[last:m[0]])
+		last = m[1]
+		switch code[m[3]-1] {
+		case 'x':
+			plain.WriteString("`" + text + "`")
+		case 'w', 'W', 'i', 'I':
+			words := strings.Fields(text)
+			for i := range words {
+				words[i] = inQuotes(words[i])
+			}
+			plain.WriteString(strings.Join(words, ", "))
+		default:
+			plain.WriteString(inQuotes(text))
+		}
+	}
+	return plain.String() + code[last:]
 }
 
 // withRealNames undoes the other names that a code gives to the modules and the
@@ -202,12 +247,9 @@ func (s *evalState) judgeProgramCalls(name, code string) (rest string, hasUnread
 		}
 		command, isWhole := commandOfCall(items)
 		end := s.compiled(patCallEnd).FindStringSubmatchIndex(after)
-		if end == nil || end[2] < 0 && strings.HasSuffix(strings.TrimSpace(opening), "(") {
+		if end == nil || end[2] < 0 && strings.Contains(opening, "(") {
 			isWhole = false
-			if call[0] == '[' || strings.HasPrefix(strings.TrimLeft(after, " \t\n"), ",") {
-				command += " "
-			}
-			command += "$argument"
+			command += restOfCall(after, strings.Contains(s.compiled(patCallText).ReplaceAllString(call, ""), "["))
 		}
 		before := changesDir
 		if in := s.compiled(patCallDir).FindStringSubmatch(after); in != nil {
@@ -225,7 +267,58 @@ func (s *evalState) judgeProgramCalls(name, code string) (rest string, hasUnread
 	return kept.String() + code[last:], hasUnread
 }
 
+// restOfCall returns what a code adds to the arguments of a call that were read:
+// its texts, and $argument for what only the run knows. A list is still open.
+func restOfCall(after string, isInList bool) string {
+	after = after[:min(len(after), maxCallRest)]
+	depth, isUnknown := 0, false
+	if isInList {
+		depth = 1
+	}
+	hasMore := strings.HasPrefix(strings.TrimLeft(after, " \t\n"), ",")
+	var rest strings.Builder
+	write := func(text string) {
+		if isInList || hasMore {
+			text = " " + text
+		}
+		rest.WriteString(text)
+	}
+	texts := textSpans(after)
+read:
+	for i := 0; i < len(after); i++ {
+		if len(texts) > 0 && i+1 >= texts[0].start {
+			if isUnknown {
+				write("$argument")
+			}
+			text := unescape(after[texts[0].start:texts[0].end])
+			if isInList || hasMore {
+				text = quoteWord(text)
+			}
+			write(text)
+			i, texts, isUnknown = texts[0].end, texts[1:], false
+			continue
+		}
+		switch c := after[i]; {
+		case strings.IndexByte(")]}", c) >= 0:
+			if depth--; depth < 0 {
+				break read
+			}
+		case depth == 0 && (strings.IndexByte("{=;", c) >= 0 || c == ',' && !hasMore || c == ',' && isInList):
+			break read
+		case strings.IndexByte("([{", c) >= 0:
+			depth++
+		case c == '_' || c|0x20 >= 'a' && c|0x20 <= 'z':
+			isUnknown = isUnknown || i+1 == len(after) || strings.IndexByte(quotes, after[i+1]) < 0
+		}
+	}
+	if isUnknown || rest.Len() == 0 {
+		write("$argument")
+	}
+	return rest.String()
+}
+
 // commandOfCall returns the shell command for the arguments of a call: one text is
+
 // code, several are the words of a command. isWhole is false when a part of it is
 // only known to the run.
 func commandOfCall(items []string) (command string, isWhole bool) {
@@ -285,7 +378,6 @@ func withoutLongTexts(code string) string {
 }
 
 // quotedTexts returns the texts in quotes that a code in a common language holds.
-
 func quotedTexts(code string) []string {
 	spans := textSpans(code)
 	texts := make([]string, len(spans))
