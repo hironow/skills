@@ -20,15 +20,17 @@ import (
 // fakeQueue is a remote, a CI that lands what comes to its queue, and a gh that shows the runs of that CI.
 type fakeQueue struct {
 	bare, runs, seed string
+	gh               *ghClient
 	cfg              *core.Config
 	stderr           *lockedBuffer
 	// beforeLanding runs when a commit was checked. When it returns false, the run ends without landing it.
 	beforeLanding func(sub submission) bool
 	landed        []int
 	// waits, when it is set, runs while the first attempt waits for the external check. False means that no result comes.
-	waits     func() bool
-	attempt   int
-	createdAt time.Time
+	waits   func() bool
+	attempt int
+	// age is how old a run is when the queue starts to work on it.
+	age time.Duration
 	// people, when it is set, sees the line again and again and may write commands.
 	people  func(line core.Line)
 	refused map[int]submission
@@ -53,7 +55,7 @@ func (b *lockedBuffer) String() string {
 
 func newFakeQueue(t *testing.T) *fakeQueue {
 	t.Helper()
-	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, attempt: 1, createdAt: time.Now(), refused: map[int]submission{}, beforeLanding: func(submission) bool { return true }}
+	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, attempt: 1, refused: map[int]submission{}, beforeLanding: func(submission) bool { return true }}
 	q.bare = runGitOut(t, q.seed, "remote", "get-url", "origin")
 	writeFile(t, filepath.Join(q.seed, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	runGitOut(t, q.seed, "add", ".")
@@ -64,7 +66,8 @@ func newFakeQueue(t *testing.T) *fakeQueue {
 		t.Fatal(err)
 	}
 	q.cfg = cfg
-	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
+	q.gh = newGHClient()
+	q.gh.bin = filepath.Join(buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
 	"fmt"
@@ -94,7 +97,7 @@ func main() {
 	}
 	fmt.Print("[]")
 }
-`, q.runs))+string(os.PathListSeparator)+os.Getenv("PATH"))
+`, q.runs)), "gh")
 	return q
 }
 
@@ -102,13 +105,11 @@ func main() {
 func (q *fakeQueue) terminal(t *testing.T, name string) lander {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), name)
-	runGitOut(t, "", "clone", "--quiet", q.bare, dir)
-	runGitOut(t, dir, "config", "user.name", name)
-	runGitOut(t, dir, "config", "user.email", name+"@example.com")
+	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", q.bare, dir)
 	writeFile(t, filepath.Join(dir, name+".txt"), name+"\n", 0o644)
 	runGitOut(t, dir, "add", ".")
 	runGitOut(t, dir, "commit", "-m", "feat: "+name+" #2")
-	return lander{root: dir, slug: "owner/repo", cfg: q.cfg, gh: newGHClient(), poll: 100 * time.Millisecond, renewEvery: time.Hour, stdout: &lockedBuffer{}, stderr: q.stderr}
+	return lander{root: dir, slug: "owner/repo", cfg: q.cfg, gh: q.gh, poll: 100 * time.Millisecond, renewEvery: time.Hour, stdout: &lockedBuffer{}, stderr: q.stderr}
 }
 
 func (q *fakeQueue) line(t *testing.T) lineState {
@@ -124,12 +125,18 @@ func (q *fakeQueue) line(t *testing.T) lineState {
 func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
 	t.Helper()
 	done := map[string]bool{}
+	seen := ""
 	for id := 7; ; {
 		select {
 		case <-stop:
 			return
 		case <-time.After(50 * time.Millisecond):
 		}
+		refs := runGitOut(t, q.bare, "for-each-ref")
+		if refs == seen {
+			continue
+		}
+		seen = refs
 		state := q.line(t)
 		if q.people != nil {
 			q.people(state.line)
@@ -163,10 +170,11 @@ func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
 	jobs := func(jobs string) {
 		writeFile(t, filepath.Join(q.runs, fmt.Sprintf("%dattempts-%d-jobs", id, q.attempt)), jobs, 0o600)
 	}
+	created := time.Now().Add(-q.age).Format(time.RFC3339)
 	run := func(status, conclusion string) {
 		raw, _ := json.Marshal(map[string]any{
 			"id": id, "status": status, "conclusion": conclusion, "head_sha": sub.sha, "head_branch": sub.branch,
-			"run_attempt": q.attempt, "created_at": q.createdAt.Format(time.RFC3339),
+			"run_attempt": q.attempt, "created_at": created,
 		})
 		writeFile(t, filepath.Join(q.runs, key), string(raw), 0o600)
 		writeFile(t, filepath.Join(q.runs, strings.ReplaceAll(sub.branch, "/", "_")), string(raw), 0o600)
@@ -183,7 +191,7 @@ func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
 	run("in_progress", "")
 	conclusion, log := "success", ""
 	if q.beforeLanding(sub) {
-		result, err := sub.land(newGHClient(), "owner/repo")
+		result, err := sub.land(q.gh, "owner/repo")
 		if err != nil {
 			t.Error(err)
 		}
@@ -198,7 +206,7 @@ func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
 			sub.drop()
 		} else {
 			conclusion, log = "failure", "TBD-STALE: "+result.stale
-			sub.overtaken(result.stale, newGHClient(), "owner/repo", q.stderr)
+			sub.overtaken(result.stale, q.gh, "owner/repo", q.stderr)
 		}
 	} else {
 		conclusion, log = "failure", "--- FAIL: TestExample"
@@ -227,6 +235,7 @@ func (q *fakeQueue) land(t *testing.T, terminals ...lander) []int {
 }
 
 func TestTerminalsLandInTheOrderOfTheirNumbers(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	terminals := []lander{q.terminal(t, "a"), q.terminal(t, "b"), q.terminal(t, "c")}
 	checking := 0
@@ -249,6 +258,7 @@ func TestTerminalsLandInTheOrderOfTheirNumbers(t *testing.T) {
 }
 
 func TestAnOvertakenChangeLandsWithItsNumber(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	first := q.terminal(t, "a")
 	checks := 0
@@ -269,6 +279,7 @@ func TestAnOvertakenChangeLandsWithItsNumber(t *testing.T) {
 }
 
 func TestTheSameCommitIsSubmittedAgainAfterAnEarlierChangeLeft(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	setEarlier := func(change func(core.Line, int64) core.Line) {
 		if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line { return change(l, time.Now().Unix()) }); err != nil {
@@ -330,6 +341,7 @@ func TestPatchIDTellsChangesApart(t *testing.T) {
 }
 
 func TestARejectedChangeLetsTheNextOneIn(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	q.beforeLanding = func(sub submission) bool { return sub.number != 1 }
 	codes := q.land(t, q.terminal(t, "a"), q.terminal(t, "b"))
@@ -340,6 +352,7 @@ func TestARejectedChangeLetsTheNextOneIn(t *testing.T) {
 }
 
 func TestTheTerminalKeepsTheLineWhileTheRunGoesOn(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	terminal := q.terminal(t, "a")
 	terminal.renewEvery = 0
@@ -365,6 +378,7 @@ func TestTheTerminalKeepsTheLineWhileTheRunGoesOn(t *testing.T) {
 }
 
 func TestNoWaitDoesNotPassAnEarlierChange(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line {
 		l, _, _ = l.Join("earlier", "", time.Now().Unix(), nil)
@@ -394,6 +408,7 @@ type writerFunc func(string)
 func (f writerFunc) Write(p []byte) (int, error) { f(string(p)); return len(p), nil }
 
 func TestWaitingEndsWhenTheLineCannotBeRead(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line {
 		l, _, _ = l.Join("earlier", "", time.Now().Unix(), nil)
@@ -416,6 +431,7 @@ func TestWaitingEndsWhenTheLineCannotBeRead(t *testing.T) {
 }
 
 func TestOnlyAnUrgentChangeLandsDuringAFreeze(t *testing.T) {
+	t.Parallel()
 	q := newFakeQueue(t)
 	write := func(id int64, verb, sha string) {
 		if err := updateLine(q.seed, "queue/", func(l core.Line, queued []string) core.Line {
@@ -452,6 +468,7 @@ func TestOnlyAnUrgentChangeLandsDuringAFreeze(t *testing.T) {
 }
 
 func TestLandWaitsForTheExternalCheck(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		age        time.Duration
@@ -463,11 +480,12 @@ func TestLandWaitsForTheExternalCheck(t *testing.T) {
 	}{
 		{name: "the result comes", comes: true, wantCode: core.ExitOK, wantLanded: []int{1}},
 		{name: "no result in time", age: 2 * time.Hour, wantCode: core.ExitNoResult, wantErr: "gh run rerun 7 --failed"},
-		{name: "no result in time, and the run cannot be read", age: time.Hour - 2*time.Second, unread: true, wantCode: core.ExitNoResult, wantErr: "gh run rerun 7 --failed"},
+		{name: "no result in time, and the run cannot be read", age: time.Hour - 5*time.Second, unread: true, wantCode: core.ExitNoResult, wantErr: "gh run rerun 7 --failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			q := newFakeQueue(t)
-			q.createdAt = time.Now().Add(-tc.age)
+			q.age = tc.age
 			terminal := q.terminal(t, "a")
 			// The terminal gets to know the check only when it rebases.
 			writeFile(t, filepath.Join(q.seed, ".tbd/config.yaml"), externalCheckConfig, 0o644)

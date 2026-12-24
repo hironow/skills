@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -92,15 +91,15 @@ func main() {
 	}
 }
 
-func setEvent(t *testing.T, name, payload string) {
+func (r submittedRepo) setEvent(t *testing.T, name, payload string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "event.json")
 	writeFile(t, path, payload, 0o600)
-	t.Setenv("GITHUB_EVENT_NAME", name)
-	t.Setenv("GITHUB_EVENT_PATH", path)
+	r.env["GITHUB_EVENT_NAME"], r.env["GITHUB_EVENT_PATH"] = name, path
 }
 
 func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
+	t.Parallel()
 	gh := newSubmissionGH(t)
 	for _, tc := range []struct {
 		name, config, checkRuns, run string
@@ -123,6 +122,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// The working tree is the default branch. It does not know the check that the commit in the queue brings.
+			t.Parallel()
 			r := newSubmittedRepo(t, gh, "1-%s")
 			main := runGitOut(t, r.dir, "rev-parse", "HEAD")
 			writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), core.FirstNonEmpty(tc.config, externalCheckConfig), 0o644)
@@ -146,13 +146,13 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			if tc.status != "" {
 				name, event = "status", fmt.Sprintf(`{"sha":%q}`, strings.ReplaceAll(tc.status, "SHA", r.verified))
 			}
-			setEvent(t, name, event)
-			var out, errBuf bytes.Buffer
-			if code := run([]string{"approve-requeue"}, nil, &out, &errBuf); code != tc.wantCode {
-				t.Errorf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())
+			r.setEvent(t, name, event)
+			code, out, errOut := r.tbd(t, "approve-requeue")
+			if code != tc.wantCode {
+				t.Errorf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out, errOut)
 			}
 			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
-				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out.String())
+				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out)
 			}
 		})
 	}

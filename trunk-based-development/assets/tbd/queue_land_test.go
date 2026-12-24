@@ -50,8 +50,7 @@ func (r queueLandRepo) copy(t *testing.T) queueLandRepo {
 
 func (r queueLandRepo) remoteRef(t *testing.T, ref string) string {
 	t.Helper()
-	sha, _, _ := strings.Cut(runGitOut(t, r.dir, "ls-remote", "origin", ref), "\t")
-	return sha
+	return runGitOut(t, r.bare, "for-each-ref", "--format=%(objectname)", ref)
 }
 
 func TestQueueLand(t *testing.T) {

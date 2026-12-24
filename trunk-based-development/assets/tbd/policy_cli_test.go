@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,9 +20,14 @@ func initTestRepo(t *testing.T) string {
 	repo := filepath.Join(t.TempDir(), "work")
 	runGitOut(t, "", "init", "--bare", "--initial-branch=main", bare)
 	runGitOut(t, "", "init", "--initial-branch=main", repo)
-	runGitOut(t, repo, "config", "user.name", "Test User")
-	runGitOut(t, repo, "config", "user.email", "test@example.com")
-	runGitOut(t, repo, "remote", "add", "origin", bare)
+	config, err := os.OpenFile(filepath.Join(repo, ".git/config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintf(config, "[user]\n\tname = Test User\n\temail = test@example.com\n[remote \"origin\"]\n\turl = \"%s\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n", filepath.ToSlash(bare))
+	if err := errors.Join(err, config.Close()); err != nil {
+		t.Fatal(err)
+	}
 	return repo
 }
 

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,35 +17,65 @@ import (
 // submittedRepo has a checked commit as change 1 in the queue, change 2 waiting behind it.
 type submittedRepo struct {
 	queueLandRepo
-	submissionGH
+	submissionFiles
 	branch string
+	env    map[string]string
 }
 
-// submissionGH is a fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
+// submissionGH is a repository and a fake gh. Each case gets a copy of the repository and a link to the fake.
 type submissionGH struct {
-	made                                                         queueLandRepo // the repository that each test gets a copy of
-	calls, approvals, comments, role, run, jobs, checkRuns, refs string
+	made queueLandRepo
+	bin  string
 }
+
+// submissionFiles stand next to the fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
+type submissionFiles struct{ calls, approvals, comments, role, run, jobs, checkRuns, refs string }
 
 func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
 	t.Helper()
-	r := submittedRepo{queueLandRepo: gh.made.copy(t), submissionGH: gh}
+	dir := t.TempDir()
+	file := func(name string) string { return filepath.Join(dir, name) }
+	r := submittedRepo{queueLandRepo: gh.made.copy(t), submissionFiles: submissionFiles{
+		calls: file("calls"), approvals: file("approvals"), comments: file("comments"), role: file("role"),
+		run: file("run"), jobs: file("jobs"), checkRuns: file("check-runs"), refs: file("refs"),
+	}}
+	// Linux refuses to start a program while another process still has it open for writing, so this is a link and not a copy.
+	if err := os.Link(gh.bin, file(filepath.Base(gh.bin))); err != nil {
+		t.Fatal(err)
+	}
 	r.branch = "queue/" + fmt.Sprintf(branchFormat, r.verified[:12])
-	runGitOut(t, r.dir, "push", "--quiet", "origin", r.verified+":refs/heads/"+r.branch, ":refs/heads/queue/x")
+	runGitOut(t, r.bare, "branch", "--move", "queue/x", r.branch)
 	writeFile(t, r.calls, "", 0o600)
 	writeFile(t, r.approvals, "[]", 0o600)
 	writeFile(t, r.comments, "[]", 0o600)
 	writeFile(t, r.role, `"maintain"`, 0o600)
 	writeFile(t, r.jobs, landJobs(rejectAsked), 0o600)
-	if err := os.RemoveAll(r.checkRuns); err != nil {
+	r.setRun(t, "completed", "failure")
+	r.env = map[string]string{
+		"GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": r.branch, "GITHUB_SHA": r.verified,
+		"PATH": dir + string(os.PathListSeparator) + os.Getenv("PATH"), actAsTBD: "1",
+	}
+	return r
+}
+
+func (r submittedRepo) tbd(t *testing.T, args ...string) (code int, out, errOut string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	r.setRun(t, "completed", "failure")
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
-	t.Setenv("GITHUB_REF_NAME", r.branch)
-	t.Setenv("GITHUB_SHA", r.verified)
-	withCWD(t, r.dir)
-	return r
+	var stdout, stderr bytes.Buffer
+	// This test program with arguments that the tests write themselves.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	cmd := exec.Command(exe, args...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = r.dir, os.Environ(), &stdout, &stderr
+	for name, value := range r.env {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
+	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
+		t.Fatal(err)
+	}
+	return cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()
 }
 
 func (r submittedRepo) setRun(t *testing.T, status, conclusion string) {
@@ -62,62 +94,66 @@ func newSubmissionGH(t *testing.T) submissionGH {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	gh := submissionGH{made: made, calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), comments: filepath.Join(dir, "comments"), role: filepath.Join(dir, "role"), run: filepath.Join(dir, "run"), jobs: filepath.Join(dir, "jobs"), checkRuns: filepath.Join(dir, "check-runs"), refs: filepath.Join(dir, "refs")}
-	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
+	name := "gh"
+	if runtime.GOOS == "windows" {
+		name = "gh.exe"
+	}
+	return submissionGH{made: made, bin: filepath.Join(buildFakeGH(t, `package main
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
 func main() {
+	exe, _ := os.Executable()
+	file := func(name string) string { return filepath.Join(filepath.Dir(exe), name) }
 	endpoint := os.Args[len(os.Args)-1]
 	for _, a := range os.Args {
 		if strings.HasPrefix(a, "repos/") {
 			endpoint = a
 		}
 	}
-	f, _ := os.OpenFile(%q, os.O_APPEND|os.O_WRONLY, 0o600)
+	f, _ := os.OpenFile(file("calls"), os.O_APPEND|os.O_WRONLY, 0o600)
 	_, _ = fmt.Fprintln(f, endpoint)
 	_ = f.Close()
 	switch {
 	case strings.Contains(endpoint, "/issues/2/comments?"):
-		data, _ := os.ReadFile(%q)
+		data, _ := os.ReadFile(file("approvals"))
 		fmt.Print(string(data))
 	case strings.HasSuffix(endpoint, "/issues/404/comments"):
 		os.Exit(1)
 	case strings.Contains(endpoint, "/issues/comments?"):
-		data, _ := os.ReadFile(%q)
+		data, _ := os.ReadFile(file("comments"))
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/permission"):
-		data, _ := os.ReadFile(%q)
-		fmt.Printf("{\"role_name\":%%s}", data)
+		data, _ := os.ReadFile(file("role"))
+		fmt.Printf("{\"role_name\":%s}", data)
 	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
-		data, _ := os.ReadFile(%q)
+		data, _ := os.ReadFile(file("jobs"))
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/check-runs?"):
-		data, err := os.ReadFile(%q)
+		data, err := os.ReadFile(file("check-runs"))
 		if err != nil {
 			os.Exit(1)
 		}
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/matching-refs/"):
-		data, _ := os.ReadFile(%q)
+		data, _ := os.ReadFile(file("refs"))
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
-		data, _ := os.ReadFile(%q)
-		fmt.Printf("{\"workflow_runs\":[%%s]}", data)
+		data, _ := os.ReadFile(file("run"))
+		fmt.Printf("{\"workflow_runs\":[%s]}", data)
 	case strings.Contains(endpoint, "/runs/7") && !strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
-		data, _ := os.ReadFile(%q)
+		data, _ := os.ReadFile(file("run"))
 		fmt.Print(string(data))
 	default:
 		fmt.Print("{}")
 	}
 }
-`, gh.calls, gh.approvals, gh.comments, gh.role, gh.jobs, gh.checkRuns, gh.refs, gh.run, gh.run))+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return gh
+`), name)}
 }
 
 func (r submittedRepo) approve(t *testing.T) {
@@ -154,6 +190,7 @@ func (r submittedRepo) called(t *testing.T, endpoint string) bool {
 }
 
 func TestARunRecordsItsEndInTheLine(t *testing.T) {
+	t.Parallel()
 	gh := newSubmissionGH(t)
 	for _, tc := range []struct {
 		name        string
@@ -185,7 +222,7 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 				r.updateLine(t, func(l core.Line) core.Line {
 					return l.Overtaken(1, r.verified, true, now).Submit(1, r.verified, now)
 				})
-				t.Setenv("APPROVE", r.verified+" 404")
+				r.env["APPROVE"] = r.verified + " 404"
 			},
 			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", LostApprovals: 1}, wantQueued: true, wantExit: core.ExitViolation,
 		},
@@ -202,13 +239,14 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
 			if tc.arrange != nil {
 				tc.arrange(t, r)
 			}
-			var out, errBuf bytes.Buffer
-			if code := run(tc.args, nil, &out, &errBuf); code != tc.wantExit {
-				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out.String(), errBuf.String())
+			code, out, errOut := r.tbd(t, tc.args...)
+			if code != tc.wantExit {
+				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
 			}
 			state, err := readLine(r.dir, "queue/")
 			if err != nil {
@@ -231,8 +269,8 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 			if got := r.called(t, "/commits/"+r.verified+"/comments"); got != tc.wantComment {
 				t.Errorf("commented on the commit = %v, want %v", got, tc.wantComment)
 			}
-			if !strings.Contains(errBuf.String(), tc.wantErr) {
-				t.Errorf("stderr lacks %q: %s", tc.wantErr, errBuf.String())
+			if !strings.Contains(errOut, tc.wantErr) {
+				t.Errorf("stderr lacks %q: %s", tc.wantErr, errOut)
 			}
 		})
 	}
@@ -256,6 +294,7 @@ func (r submittedRepo) updateLine(t *testing.T, change func(core.Line) core.Line
 }
 
 func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
+	t.Parallel()
 	gh, now := newSubmissionGH(t), time.Now().Unix()
 	for _, tc := range []struct {
 		name        string
@@ -306,19 +345,20 @@ func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
 			if tc.arrange != nil {
 				tc.arrange(t, r)
 			}
-			var out, errBuf bytes.Buffer
-			if code := run([]string{"queue-land"}, nil, &out, &errBuf); (code == core.ExitOK) != tc.wantLanded {
-				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out.String(), errBuf.String())
+			code, out, errOut := r.tbd(t, "queue-land")
+			if (code == core.ExitOK) != tc.wantLanded {
+				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
 			}
 			if got := r.remoteRef(t, "refs/heads/main") == r.verified; got != tc.wantLanded {
 				t.Errorf("landed = %v, want %v", got, tc.wantLanded)
 			}
-			if !strings.Contains(out.String(), tc.wantOut) || !strings.Contains(errBuf.String(), tc.wantErr) {
-				t.Errorf("out=%q err=%q, want %q and %q", out.String(), errBuf.String(), tc.wantOut, tc.wantErr)
+			if !strings.Contains(out, tc.wantOut) || !strings.Contains(errOut, tc.wantErr) {
+				t.Errorf("out=%q err=%q, want %q and %q", out, errOut, tc.wantOut, tc.wantErr)
 			}
 			if tc.wantErr != "" {
 				return
@@ -335,6 +375,7 @@ func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
 }
 
 func TestQueueLandDuringAFreeze(t *testing.T) {
+	t.Parallel()
 	gh, now := newSubmissionGH(t), time.Now().Unix()
 	for _, tc := range []struct {
 		name       string
@@ -364,18 +405,18 @@ func TestQueueLandDuringAFreeze(t *testing.T) {
 		{name: "the role cannot be read", arrange: func(t *testing.T, r submittedRepo) { r.write(t, "freeze"); writeFile(t, r.role, "", 0o600) }, wantErr: "反映できるか分からない"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
 			tc.arrange(t, r)
 			output := filepath.Join(t.TempDir(), "output")
 			writeFile(t, output, "", 0o600)
-			t.Setenv("GITHUB_OUTPUT", output)
-			var out, errBuf bytes.Buffer
-			code := run([]string{"queue-land"}, nil, &out, &errBuf)
+			r.env["GITHUB_OUTPUT"] = output
+			code, out, errOut := r.tbd(t, "queue-land")
 			if got := r.remoteRef(t, "refs/heads/main") == r.verified; got != tc.wantLanded || (code == core.ExitOK) != tc.wantLanded {
-				t.Fatalf("exit = %d, landed = %v, want %v\nout=%s\nerr=%s", code, got, tc.wantLanded, out.String(), errBuf.String())
+				t.Fatalf("exit = %d, landed = %v, want %v\nout=%s\nerr=%s", code, got, tc.wantLanded, out, errOut)
 			}
-			if !strings.Contains(errBuf.String(), tc.wantErr) {
-				t.Errorf("stderr lacks %q: %s", tc.wantErr, errBuf.String())
+			if !strings.Contains(errOut, tc.wantErr) {
+				t.Errorf("stderr lacks %q: %s", tc.wantErr, errOut)
 			}
 			if queued := r.remoteRef(t, "refs/heads/"+r.branch) != ""; queued == tc.wantLanded {
 				t.Errorf("queue entry kept = %v", queued)
@@ -402,6 +443,7 @@ func TestQueueLandDuringAFreeze(t *testing.T) {
 }
 
 func TestAnApprovalPutsTheChangeBackInTheLine(t *testing.T) {
+	t.Parallel()
 	gh, now := newSubmissionGH(t), time.Now().Unix()
 	for _, tc := range []struct {
 		name      string
@@ -423,14 +465,15 @@ func TestAnApprovalPutsTheChangeBackInTheLine(t *testing.T) {
 		{name: "approved, from a tbd without the line", branch: "%s", arrange: func(t *testing.T, r submittedRepo) { r.approve(t) }, wantRerun: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
 			r.updateLine(t, func(l core.Line) core.Line { return l.Ask(1, r.verified, now) })
 			if tc.arrange != nil {
 				tc.arrange(t, r)
 			}
-			var out, errBuf bytes.Buffer
-			if code := run([]string{"approve-requeue", "completed", "7", "1"}, nil, &out, &errBuf); code != tc.wantCode {
-				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())
+			code, out, errOut := r.tbd(t, "approve-requeue", "completed", "7", "1")
+			if code != tc.wantCode {
+				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out, errOut)
 			}
 			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
 				t.Errorf("the run started again = %v, want %v", got, tc.wantRerun)

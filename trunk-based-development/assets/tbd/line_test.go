@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,9 +18,12 @@ func newLineRepo(t *testing.T) (repo, bare string) {
 	repo = initTestRepo(t)
 	runGitOut(t, repo, "commit", "--allow-empty", "-m", "chore: init #1")
 	runGitOut(t, repo, "push", "--quiet", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/queue/3-0123456789ab", "HEAD:refs/heads/queue/revert-0123456789ab")
-	runGitOut(t, repo, "config", "user.useConfigOnly", "true")
-	runGitOut(t, repo, "config", "--unset", "user.name")
-	runGitOut(t, repo, "config", "--unset", "user.email")
+	path := filepath.Join(repo, ".git/config")
+	config, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, strings.NewReplacer("name = Test User", "useConfigOnly = true", "email = test@example.com", "").Replace(string(config)), 0o600)
 	return repo, runGitOut(t, repo, "remote", "get-url", "origin")
 }
 

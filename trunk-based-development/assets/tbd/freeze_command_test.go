@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 const verified = `{"id":5,"name":"` + core.VerifyCheckContext + `","conclusion":"success","steps":[]}`
 
 func TestFreezeCommands(t *testing.T) {
+	t.Parallel()
 	gh := newSubmissionGH(t)
 	refused := func(t *testing.T, r submittedRepo) {
 		r.updateLine(t, func(l core.Line) core.Line { return freezeLine(l).Refuse(1, r.verified, time.Now().Unix()) })
@@ -64,6 +64,7 @@ func TestFreezeCommands(t *testing.T) {
 		{name: "the run ended during the freeze", commands: []string{"freeze"}, ended: true, arrange: refused, wantFrozen: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newSubmittedRepo(t, gh, "1-%s")
 			writeFile(t, r.jobs, core.FirstNonEmpty(tc.jobs, landJobs(verified, landRefused)), 0o600)
 			commands := make([]string, len(tc.commands))
@@ -78,10 +79,10 @@ func TestFreezeCommands(t *testing.T) {
 			if tc.ended {
 				name, event = "workflow_run", `{"workflow_run":{"id":7,"run_attempt":1}}`
 			}
-			setEvent(t, name, event)
-			var out, errBuf bytes.Buffer
-			if code := run([]string{"approve-requeue"}, nil, &out, &errBuf); code != tc.wantCode {
-				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())
+			r.setEvent(t, name, event)
+			code, out, errOut := r.tbd(t, "approve-requeue")
+			if code != tc.wantCode {
+				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out, errOut)
 			}
 			state, err := readLine(r.dir, "queue/")
 			if err != nil {
@@ -92,10 +93,10 @@ func TestFreezeCommands(t *testing.T) {
 			}
 			// The checks run again: main can have turned red during the freeze.
 			if got := r.called(t, "/actions/jobs/5/rerun"); got != tc.wantRerun {
-				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out.String())
+				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out)
 			}
-			if want := strings.ReplaceAll(tc.wantAnswer, "SHA", r.verified[:12]); r.called(t, "/issues/9/comments") != (want != "") || !strings.Contains(out.String(), want) {
-				t.Errorf("answered %q, want %q", out.String(), want)
+			if want := strings.ReplaceAll(tc.wantAnswer, "SHA", r.verified[:12]); r.called(t, "/issues/9/comments") != (want != "") || !strings.Contains(out, want) {
+				t.Errorf("answered %q, want %q", out, want)
 			}
 		})
 	}
