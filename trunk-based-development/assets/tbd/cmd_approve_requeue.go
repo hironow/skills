@@ -104,15 +104,19 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 		fmt.Fprintf(stdout, "::notice::%s を含む queue が無い（取り下げ済みか、trunk が進んで出し直された）\n", short)
 		return core.ExitOK
 	}
-	branch := strings.TrimPrefix(matchRef, "refs/heads/")
-	r, err := gh.newestQueueRun(slug, branch, matchHead)
+	return requeueEntry(newSubmission(root, cfg, strings.TrimPrefix(matchRef, "refs/heads/"), matchHead), gh, slug, stdout, stderr)
+}
+
+// requeueEntry starts the newest run of a queue entry again when what it waits for has come.
+func requeueEntry(sub submission, gh *ghClient, slug string, stdout, stderr io.Writer) int {
+	r, err := gh.newestQueueRun(slug, sub.branch, sub.sha)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
 	if r.ID == 0 {
-		fmt.Fprintf(stdout, "▶ %s の検証を起動する\n", branch)
-		if err := gh.dispatchWorkflow(slug, "tbd-queue.yaml", branch); err != nil {
+		fmt.Fprintf(stdout, "▶ %s の検証を起動する\n", sub.branch)
+		if err := gh.dispatchWorkflow(slug, "tbd-queue.yaml", sub.branch); err != nil {
 			fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 			return core.ExitViolation
 		}
@@ -120,7 +124,7 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 	}
 	switch core.ClassifyApproveRun(r.Status, r.Conclusion) {
 	case core.ApproveRunRequeue:
-		return requeueIfReady(newSubmission(root, cfg, branch, matchHead), gh, slug, r.ID, r.RunAttempt, stdout, stderr)
+		return requeueIfReady(sub, gh, slug, r.ID, r.RunAttempt, stdout, stderr)
 	case core.ApproveRunSucceeded:
 		fmt.Fprintf(stdout, "::notice::run %d は承認を見て通っている（やり直し不要）\n", r.ID)
 		return core.ExitOK

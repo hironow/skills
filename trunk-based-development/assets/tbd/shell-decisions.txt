@@ -14,7 +14,6 @@ cmd_apply_github.go	runApplyGitHub	len(args) > 1	branch	CLI usage: accepts at mo
 cmd_apply_github.go	runApplyGitHub	len(manual) > 0	branch	report: prints the manual follow-up section only when one or more API steps could not be applied
 cmd_apply_github.go	runApplyGitHub	prsOff	branch	report: selects success message versus manual-follow-up warning after PR-disable polling finishes
 cmd_apply_github.go	runApplyGitHub	range manual	nesting	report: prints each collected manual follow-up item to stdout
-cmd_approve_requeue.go	approveRequeueComment	core.ClassifyApproveRun(r.Status, r.Conclusion)	pingpong	pingpong: core.ApprovalSHA and core.MatchQueueRefByPrefix choose the ref whose run is fetched before ClassifyApproveRun decides the action
 cmd_approve_requeue.go	approveRequeueComment	gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	branch	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
 cmd_approve_requeue.go	approveRequeueComment	if gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	nesting	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
 cmd_approve_requeue.go	approveRequeueComment	matchRef == ""	branch	report: exits cleanly with a ::notice:: when no matching queue ref remains on GitHub
@@ -34,7 +33,6 @@ cmd_approve_requeue.go	runApproveRequeue	len(args) == 0	branch	CLI dispatch: rea
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run"	branch	env/event: routes workflow_run events to approveRequeueCompleted and others to approveRequeueComment
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil	branch	env/event: dispatches to approveRequeueCompleted only when GITHUB_EVENT_NAME is workflow_run with a payload
 cmd_approve_requeue.go	runApproveRequeue	switch args[0]	switch	CLI dispatch: selects between comment and completed subcommands
-cmd_approve_requeue.go	approveRequeueComment	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
 cmd_approve_requeue.go	requeueAnnounced	i < 0	branch	I/O guard: the status is on a commit that is not in the queue
 cmd_approve_requeue.go	requeueAnnounced	r.Object.SHA == sha	branch	git adapter: finds the queue ref of the commit that the status is on
 cmd_approve_requeue.go	requeueIfReady	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit in origin/<trunk>..head; IssuesOf extracts issue numbers needed to query GitHub approvals for that SHA
@@ -49,6 +47,7 @@ cmd_approve_requeue.go	externalCheckAt	cfg == nil	branch	I/O guard: the commit i
 cmd_approve_requeue.go	requeueIfExternalCheckEnded	check.AppID == 0	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
 cmd_approve_requeue.go	requeueIfReady	err != nil || head != sub.sha	branch	I/O guard: the queue branch is gone or has another commit, so the change was withdrawn
 cmd_approve_requeue.go	requeueIfReady	head != sub.sha	branch	I/O guard: the queue branch is gone or has another commit, so the change was withdrawn
+cmd_approve_requeue.go	requeueEntry	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
 cmd_ask_approval.go	runAskApproval	commentID != 0	branch	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)	pingpong	pingpong: os.Getenv("JUDGED") runs between core.FirstNonEmpty(GITHUB_SERVER_URL) and FormatApprovalNextHint
