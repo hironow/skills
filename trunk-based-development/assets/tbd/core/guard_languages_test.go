@@ -65,3 +65,42 @@ func TestDecideGuardAsksAboutCodeThatChangesAGuardRail(t *testing.T) {
 		{"python3 - <<'EOF'\nopen(f'{root}/.github/workflows/{name}.yaml', 'w')\nEOF", DecisionAsk},
 	})
 }
+
+func TestDecideGuardJudgesTheProgramsThatOtherCodeRuns(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'import subprocess; subprocess.run(["git", "push", "--force"])'`, DecisionBlock},
+		{`python3 -c 'subprocess.run(["git", "push", remote, "--force"], check=True)'`, DecisionBlock},
+		{`python3 -c 'import os; os.system("git push --force")'`, DecisionBlock},
+		{"python3 - <<'EOF'\nsubprocess.check_call([\n    'git', 'commit',\n    '--no-verify',\n])\nEOF", DecisionBlock},
+		{`node -e 'require("child_process").execSync("git push --force")'`, DecisionBlock},
+		{`node -e 'cp.spawnSync("git", ["commit", "--no-verify"])'`, DecisionBlock},
+		{`perl -e 'system("git", "push", "--force")'`, DecisionBlock},
+		{"ruby -e '`git push --force`'", DecisionBlock},
+		{`python3 -c 'os.system("rm .githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'subprocess.run(["rm", ".githooks/pre-push"])'`, DecisionAsk},
+		{`python3 -c 'from subprocess import run; run(["rm", ".githooks/pre-push"])'`, DecisionAsk},
+		{`python3 -c 'd = ".githooks"; os.system(f"rm {d}/pre-push")'`, DecisionAsk},
+		{`python3 -c 'subprocess.run(command + [".githooks/pre-push"])'`, DecisionAsk},
+		{"bun -e 'await $`rm .githooks/pre-push`'", DecisionAsk},
+
+		{`python3 -c 'import subprocess; subprocess.run(["ls", ".claude"])'`, DecisionAllow},
+		{`python3 -c 'import subprocess; print(subprocess.check_output(["git", "log", "-1"])); open(".githooks/pre-push")'`, DecisionAllow},
+		{"python3 - <<'EOF'\nopen('a.py', 'w').write('subprocess.run([\"git\", \"push\", \"--force\"])')\nEOF", DecisionAllow},
+		{"node -e 'const { execSync } = require(\"child_process\"); execSync(\"cat .githooks/pre-push\")'", DecisionAllow},
+	})
+}
+
+func TestDecideGuardLetsOtherCodeReadAGuardRailAndWriteElsewhere(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'import shutil; print(shutil.which("git")); print(open(".claude/settings.json").read())'`, DecisionAllow},
+		{`python3 -c 'd = json.load(open(".claude/settings.json")); os.makedirs("out", exist_ok=True)'`, DecisionAllow},
+		{`python3 -c 'print(open(".claude/settings.json", encoding="utf-8").read()); json.dump({}, open("/tmp/a.json", "w"))'`, DecisionAllow},
+		{`python3 -c 'Path("/tmp/a").write_text(Path(".githooks/pre-push").read_text())'`, DecisionAllow},
+		{`node -e 'fs.writeFileSync("/tmp/a", fs.readFileSync(".claude/settings.json", "utf8"))'`, DecisionAllow},
+
+		{`python3 -c 'open(".claude/settings.json", "r+").write("x")'`, DecisionAsk},
+		{`python3 -c 'open(".claude/settings.json").read(); open(".claude/settings.json", "w")'`, DecisionAsk},
+		{`python3 -c 'Path(".githooks/pre-push").write_text("x")'`, DecisionAsk},
+		{`python3 -c 'import shutil; shutil.copy("a", ".githooks/pre-push")'`, DecisionAsk},
+	})
+}

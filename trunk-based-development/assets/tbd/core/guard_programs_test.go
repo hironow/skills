@@ -101,5 +101,9 @@ func TestDecideGuardKnowsMoreProgramsThatChangeFiles(t *testing.T) {
 		{`kubectl get x -o jsonpath='{.a}'; ls .githooks`, DecisionAllow},
 		{`gh run download 1 -D /tmp/x; ls .githooks`, DecisionAllow},
 		{`git clone x /tmp/y; ls .githooks`, DecisionAllow},
+		{`rsync -a -o .claude/ /tmp/backup/`, DecisionAllow},
+		{`make -o .claude/settings.json all`, DecisionAllow},
+		{`curl -d 'rm .githooks/pre-push now' https://x.test`, DecisionAllow},
+		{`notify-send 'rm .githooks/pre-push failed'`, DecisionAllow},
 	})
 }

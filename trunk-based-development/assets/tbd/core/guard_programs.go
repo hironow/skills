@@ -23,6 +23,17 @@ func runsTexts(name string) bool {
 	}
 }
 
+// sendsTexts reports whether a program only sends or shows its arguments of
+// several words.
+func sendsTexts(name string) bool {
+	switch name {
+	case "curl", "wget", "http", "notify-send", "logger", "mail":
+		return true
+	default:
+		return false
+	}
+}
+
 // judgeTexts judges the arguments of a program that can be code for a shell. In
 // a program that is not known to run them, a text counts when it starts with a
 // command that changes files and names a guard rail.
@@ -34,7 +45,7 @@ func (s *evalState) judgeTexts(name string, args []Word) {
 		args = flagValues(args, "P", "--pager")
 	case name == "rg":
 		args = flagValues(args, "", "--pre")
-	case takesNoCommand(name) || isReader(name):
+	case takesNoCommand(name) || isReader(name) || sendsTexts(name):
 		return
 	}
 	outer := s.mayRunElsewhere

@@ -158,7 +158,7 @@ func (s *evalState) judgeEditorCommands(args []Word) {
 
 // writeOutput judges the file that a program names with -o or --output.
 func (s *evalState) writeOutput(program string, args []Word) {
-	if takesNoCommand(program) {
+	if takesNoCommand(program) || slices.Contains([]string{"rsync", "make", "gmake", "du"}, program) {
 		return
 	}
 	for i, a := range args {
