@@ -87,20 +87,7 @@ jobs:
             tbd-linux-arm64 \
             tbd-darwin-arm64 \
             tbd-windows-amd64.exe > checksums.txt
-          sha_linux_amd64="$(awk '$2 == "tbd-linux-amd64" { print $1 }' checksums.txt)"
-          sha_linux_arm64="$(awk '$2 == "tbd-linux-arm64" { print $1 }' checksums.txt)"
-          sha_darwin_arm64="$(awk '$2 == "tbd-darwin-arm64" { print $1 }' checksums.txt)"
-          sha_windows_amd64="$(awk '$2 == "tbd-windows-amd64.exe" { print $1 }' checksums.txt)"
-          cat > tbd.lock <<EOF
-          # Managed by tbd. Do not edit manually.
-          version=${VERSION}
-          release_repo=${REPO}
-          tag_prefix=tbd/v
-          sha256_linux_amd64=${sha_linux_amd64}
-          sha256_linux_arm64=${sha_linux_arm64}
-          sha256_darwin_arm64=${sha_darwin_arm64}
-          sha256_windows_amd64=${sha_windows_amd64}
-          EOF
+          "$dist/tbd-linux-amd64" lock --release-repo "$REPO" checksums.txt > tbd.lock
           ls -la "$dist"
           cat checksums.txt
 
