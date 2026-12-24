@@ -244,6 +244,7 @@ func TestShimTBDContract(t *testing.T) {
 	testShimAgentIgnoresOverride(t, repo, fakeBin, runShim)
 	testShimDownloadsAndVerify(t, repo, payloadPath, payloadSHA, runShim)
 	testShimInvalidLocks(t, repo, payloadSHA, runShim)
+	testShimWithTheAwkOfDebian12(t, repo, payloadSHA, runShim)
 }
 
 func testShimAgentIgnoresOverride(t *testing.T, repo, fakeBin string, runShim shimRunFunc) {
@@ -329,6 +330,29 @@ func testShimInvalidLocks(t *testing.T, repo, payloadSHA string, runShim shimRun
 			if code != 2 || !strings.Contains(errOut, "invalid") {
 				t.Fatalf("case %d: code=%d err=%q", i, code, errOut)
 			}
+		}
+	})
+}
+
+// The mawk of Debian 12 takes the {64} of a pattern as text. The stand-in makes any awk do so.
+func testShimWithTheAwkOfDebian12(t *testing.T, repo, payloadSHA string, runShim shimRunFunc) {
+	t.Helper()
+	t.Run("reads tbd.lock with an awk that knows no repeat counts", func(t *testing.T) {
+		awk, err := exec.LookPath("awk")
+		if err != nil {
+			t.Fatal(err)
+		}
+		binDir := t.TempDir()
+		writeExec(t, filepath.Join(binDir, "awk"), fmt.Sprintf(`#!/usr/bin/env bash
+from=']{'; to=']\{'; args=()
+for arg in "$@"; do args+=("${arg//"$from"/$to}"); done
+exec %q "${args[@]}"
+`, awk))
+		writeExec(t, filepath.Join(binDir, "curl"), "#!/usr/bin/env bash\nexit 1\n")
+		writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), makeLockText(payloadSHA), 0o644)
+		code, _, errOut := runShim(binDir, []string{"XDG_CACHE_HOME=" + t.TempDir()}, "version")
+		if code != 2 || !strings.Contains(errOut, "download failed") {
+			t.Fatalf("a good lock must get as far as the download: code=%d err=%q", code, errOut)
 		}
 	})
 }
