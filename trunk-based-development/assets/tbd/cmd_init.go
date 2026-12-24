@@ -54,24 +54,16 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		return core.ExitViolation
 	}
 
-	if err := installManagedTemplates(root, runsOn, *lightRunsOn); err != nil {
-		fmt.Fprintf(stderr, "tbd init: %v\n", err)
-		return core.ExitConfigError
-	}
-	if err := writeInitConfigAndLock(root, mode, lock, hasLock); err != nil {
-		fmt.Fprintf(stderr, "tbd init: %v\n", err)
-		return core.ExitConfigError
-	}
-
-	settingsTmpl, err := readTemplate("templates/claude/settings.json")
+	claudeMsg, badges, err := installParts(root, slug, mode, runsOn, *lightRunsOn)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd init: %v\n", err)
 		return core.ExitConfigError
 	}
-	claudeMsg, err := mergeClaudeSettings(root, settingsTmpl)
-	if err != nil {
-		fmt.Fprintf(stderr, "tbd init: %v\n", err)
-		return core.ExitConfigError
+	if hasLock {
+		if err := writeLock(root, lock); err != nil {
+			fmt.Fprintf(stderr, "tbd init: %v\n", err)
+			return core.ExitConfigError
+		}
 	}
 	cfg, err := loadConfig(root)
 	if err != nil {
@@ -79,11 +71,6 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		return core.ExitConfigError
 	}
 	if err := runSetupWithConfig(root, cfg, stdout, stderr); err != nil {
-		fmt.Fprintf(stderr, "tbd init: %v\n", err)
-		return core.ExitConfigError
-	}
-	badges, err := writeBadge(root, cfg.Mode, slug)
-	if err != nil {
 		fmt.Fprintf(stderr, "tbd init: %v\n", err)
 		return core.ExitConfigError
 	}
@@ -157,6 +144,25 @@ func loadOptionalLock(lockPath string) (core.Lock, bool, error) {
 	return lock, true, nil
 }
 
+// installParts writes every file of this release into the repository at root, except the lock.
+func installParts(root, slug, mode, runsOn, lightRunsOn string) (claudeMsg, badges string, err error) {
+	if err := installManagedTemplates(root, runsOn, lightRunsOn); err != nil {
+		return "", "", err
+	}
+	if err := writeInitConfig(root, mode); err != nil {
+		return "", "", err
+	}
+	settingsTmpl, err := readTemplate("templates/claude/settings.json")
+	if err != nil {
+		return "", "", err
+	}
+	if claudeMsg, err = mergeClaudeSettings(root, settingsTmpl); err != nil {
+		return "", "", err
+	}
+	badges, err = writeBadge(root, mode, slug)
+	return claudeMsg, badges, err
+}
+
 func installManagedTemplates(root, runsOn, lightRunsOn string) error {
 	for _, mt := range managedTemplates {
 		data, err := readTemplate(mt.src)
@@ -181,19 +187,13 @@ func installManagedTemplates(root, runsOn, lightRunsOn string) error {
 	return nil
 }
 
-func writeInitConfigAndLock(root, mode string, lock core.Lock, hasLock bool) error {
+func writeInitConfig(root, mode string) error {
 	cfgTmpl, err := readTemplate("templates/tbd/config.yaml")
 	if err != nil {
 		return err
 	}
 	cfgBody := strings.Replace(string(cfgTmpl), "\nmode: queue\n", "\nmode: "+mode+"\n", 1)
-	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(configRelPath)), []byte(cfgBody), 0o644); err != nil { //nolint:gosec // G306: committed config
-		return err
-	}
-	if hasLock {
-		return writeLock(root, lock)
-	}
-	return nil
+	return os.WriteFile(filepath.Join(root, filepath.FromSlash(configRelPath)), []byte(cfgBody), 0o644) //nolint:gosec // G306: committed config
 }
 
 func printInitSummary(stdout io.Writer, root, slug, mode, runsOn, claudeMsg, badges string, hasLock bool) {

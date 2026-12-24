@@ -28,6 +28,11 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd drift: %v\n", err)
 		return core.ExitConfigError
 	}
+	return reportDrift(root, *runsOnFlag, *lightRunsOn, stdout, stderr)
+}
+
+// reportDrift compares the repository at root with the parts of this release.
+func reportDrift(root, runsOn, lightRunsOn string, stdout, stderr io.Writer) int {
 	in := core.DriftInput{BinaryVersion: version, GOOS: runtime.GOOS}
 	if lock, err := loadLock(root); err == nil {
 		in.LockValid = true
@@ -53,7 +58,7 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 			return core.ExitConfigError
 		}
 		if strings.HasPrefix(mt.dst, ".github/workflows/") {
-			want = core.ApplyRunsOn(want, *runsOnFlag, *lightRunsOn)
+			want = core.ApplyRunsOn(want, runsOn, lightRunsOn)
 		}
 		p := filepath.Join(root, filepath.FromSlash(mt.dst))
 		info, err := os.Stat(p)
