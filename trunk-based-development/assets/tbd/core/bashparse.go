@@ -53,6 +53,7 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	facts.Substitutions = b.substText
 	facts.HasUnseenCode = b.hasUnseenCode
 	facts.UnknownNames = b.unknownNames
+	facts.TooLarge = b.exceedsBraces
 	return facts
 }
 
@@ -183,6 +184,8 @@ type astBuilder struct {
 	isInner       bool
 	pipeline      int
 	pipelines     int
+	braceWords    int
+	exceedsBraces bool
 
 	fallbackAssigns []Assignment
 }
@@ -318,10 +321,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 			assignments[i].IsMaybe = assignments[i].IsMaybe || len(cmd.Args) > 0
 			assignments[i].Replaces = assignments[i].Replaces && len(cmd.Args) == 0
 		}
-		words := make([]Word, 0, len(cmd.Args))
-		for _, arg := range cmd.Args {
-			words = append(words, b.convertWord(arg))
-		}
+		words := b.convertWords(cmd.Args)
 		assignments = append(assignments, b.fallbackAssigns...)
 		b.fallbackAssigns = nil
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs, Assignments: assignments, pipeline: b.pipeline, isCertain: b.branchDepth == 0})
@@ -386,7 +386,7 @@ func (b *astBuilder) walkFor(cmd *syntax.ForClause) []ScriptEvent {
 	if loop, ok := cmd.Loop.(*syntax.WordIter); ok && loop.Name != nil {
 		items := Assignment{Name: loop.Name.Value, EachWord: true}
 		for _, w := range loop.Items {
-			items.Words = append(items.Words, b.convertWord(w))
+			items.Words = append(items.Words, b.convertWords([]*syntax.Word{w})...)
 			items.Replaces = items.Replaces || b.branchDepth == 0 && isLiteral(w)
 		}
 		if len(loop.Items) == 0 {
@@ -454,7 +454,7 @@ func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {
 		switch {
 		case a.Array != nil:
 			for _, elem := range a.Array.Elems {
-				words = append(words, b.convertWord(elem.Value))
+				words = append(words, b.convertWords([]*syntax.Word{elem.Value})...)
 			}
 		case a.Value != nil:
 			words = append(words, b.convertWord(a.Value))
@@ -654,16 +654,56 @@ func containsCmdSubst(node syntax.Node) bool {
 	return found
 }
 
+// convertWords reads words where the shell expands braces.
+func (b *astBuilder) convertWords(args []*syntax.Word) []Word {
+	words := make([]Word, 0, len(args))
+	for _, arg := range args {
+		if arg == nil {
+			words = append(words, Word{})
+			continue
+		}
+		expanded, ok := expandBraces(arg, maxBraceWords-b.braceWords)
+		b.exceedsBraces = b.exceedsBraces || !ok
+		if expanded[0] == arg {
+			words = append(words, b.convertWord(arg))
+			continue
+		}
+		b.braceWords += len(expanded)
+		for _, w := range expanded {
+			words = append(words, b.convertExpanded(w, arg))
+		}
+	}
+	return words
+}
+
+// convertExpanded reads a word that the braces of another word make.
+func (b *astBuilder) convertExpanded(w, origin *syntax.Word) Word {
+	res := b.convertParts(w.Parts)
+	var source bytes.Buffer
+	_ = b.printer.Print(&source, w)
+	res.Source = source.String()
+	if !b.isInner {
+		res.at = byteRange{origin.Pos().Offset(), origin.End().Offset()}
+		res.quotes = quotedParts(origin)
+	}
+	return res
+}
+
+func (b *astBuilder) convertParts(parts []syntax.WordPart) Word {
+	var buf strings.Builder
+	var res Word
+	for _, p := range parts {
+		b.appendWordPart(p, false, &buf, &res)
+	}
+	res.Value = buf.String()
+	return res
+}
+
 func (b *astBuilder) convertWord(w *syntax.Word) Word {
 	if w == nil {
 		return Word{}
 	}
-	var buf strings.Builder
-	var res Word
-	for _, p := range w.Parts {
-		b.appendWordPart(p, false, &buf, &res)
-	}
-	res.Value = buf.String()
+	res := b.convertParts(w.Parts)
 	if start, end := w.Pos().Offset(), w.End().Offset(); start < end && end <= uint(len(b.src)) {
 		res.Source = b.src[start:end]
 		if !b.isInner {
@@ -689,7 +729,11 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		}
 		buf.WriteString(unescapeLit(p.Value, inDbl))
 	case *syntax.SglQuoted:
-		buf.WriteString(p.Value)
+		value := p.Value
+		if p.Dollar {
+			value, _, _ = strings.Cut(unescape(value), "\x00")
+		}
+		buf.WriteString(value)
 	case *syntax.DblQuoted:
 		for _, inner := range p.Parts {
 			b.appendWordPart(inner, true, buf, res)
@@ -807,7 +851,10 @@ func literalFields(words []*syntax.Word) []string {
 		if !isLiteral(w) {
 			return nil
 		}
-		fields = append(fields, (&astBuilder{}).convertWord(w).Value)
+		expanded, _ := expandBraces(w, maxBraceWords)
+		for _, field := range expanded {
+			fields = append(fields, (&astBuilder{}).convertParts(field.Parts).Value)
+		}
 	}
 	return fields
 }
