@@ -14,6 +14,9 @@ const (
 	patCopyValue      = `^-([a-zA-Z]*[eTBMfFiJloPS]|-(exclude|exclude-from|include|include-from|filter|files-from|rsh|rsync-path|temp-dir|compare-dest|copy-dest|link-dest|backup-dir|suffix|bwlimit|port|password-file|log-file|chmod|chown|max-size|min-size|timeout))$`
 	sedPlainCommands  = "0123456789$,;!{}~+ \t\n=dDgGhHlnNpPqQx"
 	sedFlags          = "gpiIMme0123456789"
+	patTarValue       = `^-([a-zA-Z]*[fCTXbIgKNVLFH]|-(file|directory|files-from|exclude|exclude-from|use-compress-program|transform|xform|strip-components))$`
+	patTarPrints      = `^-[^-fCTXbIgKNVLFH]*O`
+	patUnzipValue     = `^-[a-zA-Z]*[dP]$`
 	patUniqValue      = `^-([a-zA-Z]*[fsw]|-(skip-fields|skip-chars|check-chars))$`
 	patXxdValue       = `^-(c|cols|g|groupsize|l|len|n|name|o|s|seek)$`
 	patSedWrites      = `(?:^|[;{}\n0-9$/|,!][gpiI]*)[ \t]*[wW][ \t]+([^\n;}]+)`
@@ -45,13 +48,12 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 		s.judgeTar(args)
 	case "unzip":
 		if !anyLineMatches(flags, `^-[a-zA-Z]*[lptvzZ]`) {
-			s.writeAllOperands(args)
-			s.extractInto(anyLineMatches(flags, `^-[a-zA-Z]*d`))
+			_, files = splitFlags(withoutExcluded(args), patUnzipValue)
+			s.extract(flagValues(args, "d"), files[min(1, len(files)):])
 		}
 	case "7z", "7za", "7zr", "7zz":
 		if len(files) > 0 && (files[0].Value == "x" || files[0].Value == "e") {
-			s.writeFlagValues(args, "o")
-			s.extractInto(anyLineMatches(flags, `^-o`))
+			s.extract(flagValues(args, "o"), files[min(2, len(files)):])
 		}
 	case "rsync", "scp":
 		flags, files = splitFlags(args, patCopyValue)
@@ -100,8 +102,16 @@ func changesInPlace(name string, flags []string, files []Word) bool {
 	}
 }
 
-// writeFlagValues judges the path that a flag names: -o PATH, -oPATH, --output PATH, --output=PATH.
+// writeFlagValues judges the paths that a flag names.
 func (s *evalState) writeFlagValues(args []Word, short string, long ...string) {
+	for _, value := range flagValues(args, short, long...) {
+		s.writeTarget(value)
+	}
+}
+
+// flagValues returns the values of a flag: -o PATH, -oPATH, --output PATH, --output=PATH.
+func flagValues(args []Word, short string, long ...string) []Word {
+	var values []Word
 	for i, a := range args {
 		name, value, hasValue := strings.Cut(a.Value, "=")
 		if strings.HasPrefix(name, "--") {
@@ -118,11 +128,12 @@ func (s *evalState) writeFlagValues(args []Word, short string, long ...string) {
 		}
 		switch {
 		case hasValue:
-			s.writeTarget(Word{Value: value, HasExpansion: a.HasExpansion})
+			values = append(values, Word{Value: value, HasExpansion: a.HasExpansion})
 		case i+1 < len(args):
-			s.writeTarget(args[i+1])
+			values = append(values, args[i+1])
 		}
 	}
+	return values
 }
 
 // writeDownloads judges the files that a download leaves in the directory
@@ -143,22 +154,39 @@ func (s *evalState) judgeTar(args []Word) {
 	if len(args) > 0 && !strings.HasPrefix(args[0].Value, "-") {
 		args[0].Value = "-" + args[0].Value
 	}
-	flags, _ := splitFlags(args, noFlagTakesValue)
+	flags, members := splitFlags(args, patTarValue)
 	switch {
+	case anyLineMatches(flags, patTarPrints) || hasFlag(flags, "--to-stdout", "--to-s"):
 	case anyLineMatches(flags, `^-[a-zA-Z]*x`) || hasFlag(flags, "--extract", "--ext") || hasFlag(flags, "--get", "--get"):
-		s.writeFlagValues(args, "C", "--directory")
-		s.writeAllOperands(args)
-		s.extractInto(anyLineMatches(flags, `^-[a-zA-Z]*C|^--directory`))
+		s.extract(flagValues(args, "C", "--directory"), members)
 	case !anyLineMatches(flags, `^-[a-zA-Z]*t`) && !hasFlag(flags, "--list", "--li"):
 		s.writeFlagValues(args, "f", "--file")
 	}
 }
 
-// extractInto judges the directory that an archive goes to when no flag names one.
-func (s *evalState) extractInto(isNamed bool) {
-	if !isNamed {
-		s.writeTarget(Word{Value: "."})
+// extract judges the members that an archive gives back, in the directory that
+// the command names last.
+func (s *evalState) extract(dirs, members []Word) {
+	dir := Word{Value: "."}
+	if len(dirs) > 0 {
+		dir = dirs[len(dirs)-1]
 	}
+	s.writeTarget(dir)
+	for _, m := range members {
+		s.writeTarget(Word{Value: dir.Value + "/" + m.Value, HasExpansion: dir.HasExpansion || m.HasExpansion})
+	}
+}
+
+// withoutExcluded returns the arguments of unzip without the list behind -x.
+func withoutExcluded(args []Word) []Word {
+	isExcluded := false
+	return slices.DeleteFunc(slices.Clone(args), func(w Word) bool {
+		if strings.HasPrefix(w.Value, "-") {
+			isExcluded = w.Value == "-x"
+			return isExcluded
+		}
+		return isExcluded
+	})
 }
 
 // judgeSedScripts judges the files that the command w of sed writes, and the
