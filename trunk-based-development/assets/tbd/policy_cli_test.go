@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -167,6 +166,7 @@ func main() {
 }
 
 func TestPhase2CLIEndToEnd(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	cfgYAML := `schema_version: 1
 trunk: main
@@ -185,56 +185,47 @@ build:
 	runGitOut(t, repo, "commit", "-m", "chore: init #1")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
 
-	withCWD(t, repo)
+	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "1"}}
 
 	// commit-msg
 	msgFile := filepath.Join(t.TempDir(), "COMMIT_EDITMSG")
 	writeFile(t, msgFile, "feat: add x #2\n", 0o644)
-	t.Setenv("TBD_AGENT", "1")
-	var out, errBuf bytes.Buffer
-	if code := run([]string{"commit-msg", msgFile}, nil, &out, &errBuf); code != core.ExitViolation {
+	if code, _, _ := p.tbd(t, "commit-msg", msgFile); code != core.ExitViolation {
 		t.Fatalf("expected commit-msg fail without Assisted-by, got %d", code)
 	}
 	writeFile(t, msgFile, "feat: add x #2\nAssisted-by: AI\n", 0o644)
-	if code := run([]string{"commit-msg", msgFile}, nil, &out, &errBuf); code != core.ExitOK {
-		t.Fatalf("expected commit-msg ok, got %d (%s)", code, errBuf.String())
+	if code, _, errOut := p.tbd(t, "commit-msg", msgFile); code != core.ExitOK {
+		t.Fatalf("expected commit-msg ok, got %d (%s)", code, errOut)
 	}
-	t.Setenv("TBD_AGENT", "")
+	p.env["TBD_AGENT"] = ""
 
 	// doc-only commit -> build-needed false
 	writeFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
 	runGitOut(t, repo, "add", "README.md")
 	runGitOut(t, repo, "commit", "-m", "docs: readme #2")
-	ghOut := filepath.Join(t.TempDir(), "gh_out")
-	t.Setenv("GITHUB_OUTPUT", ghOut)
-	out.Reset()
-	errBuf.Reset()
-	if code := run([]string{"build-needed"}, nil, &out, &errBuf); code != core.ExitOK || strings.TrimSpace(out.String()) != "build=false" {
-		t.Fatalf("build-needed = (%d, %q, %q)", code, out.String(), errBuf.String())
+	p.env["GITHUB_OUTPUT"] = filepath.Join(t.TempDir(), "gh_out")
+	if code, out, errOut := p.tbd(t, "build-needed"); code != core.ExitOK || strings.TrimSpace(out) != "build=false" {
+		t.Fatalf("build-needed = (%d, %q, %q)", code, out, errOut)
 	}
 
 	// check-commits ok
-	out.Reset()
-	if code := run([]string{"check-commits", "origin/main", "HEAD"}, nil, &out, &errBuf); code != core.ExitOK {
-		t.Fatalf("check-commits failed: %d %s %s", code, out.String(), errBuf.String())
+	if code, out, errOut := p.tbd(t, "check-commits", "origin/main", "HEAD"); code != core.ExitOK {
+		t.Fatalf("check-commits failed: %d %s %s", code, out, errOut)
 	}
 
 	// sensitive path commit -> exit 3 awaiting
 	writeFile(t, filepath.Join(repo, ".github/workflows/ci.yaml"), "name: ci\n", 0o644)
 	runGitOut(t, repo, "add", ".github/workflows/ci.yaml")
 	runGitOut(t, repo, "commit", "-m", "ci: add #3")
-	out.Reset()
-	if code := run([]string{"check-commits", "origin/main..HEAD"}, nil, &out, &errBuf); code != core.ExitAwaiting || !strings.Contains(out.String(), "TBD-AWAITING-APPROVAL:") {
-		t.Fatalf("expected exit 3 awaiting, got %d %s", code, out.String())
+	if code, out, _ := p.tbd(t, "check-commits", "origin/main..HEAD"); code != core.ExitAwaiting || !strings.Contains(out, "TBD-AWAITING-APPROVAL:") {
+		t.Fatalf("expected exit 3 awaiting, got %d %s", code, out)
 	}
 
 	// pre-push to queue/ -> defers approval and runs local build
 	head := runGitOut(t, repo, "rev-parse", "HEAD")
-	stdin := strings.NewReader("refs/heads/main " + head + " refs/heads/queue/test " + core.ZeroSHA + "\n")
-	out.Reset()
-	errBuf.Reset()
-	if code := run([]string{"pre-push", "origin", "unused"}, stdin, &out, &errBuf); code != core.ExitOK {
-		t.Fatalf("pre-push queue failed: %d\nout=%s\nerr=%s", code, out.String(), errBuf.String())
+	p.stdin = "refs/heads/main " + head + " refs/heads/queue/test " + core.ZeroSHA + "\n"
+	if code, out, errOut := p.tbd(t, "pre-push", "origin", "unused"); code != core.ExitOK {
+		t.Fatalf("pre-push queue failed: %d\nout=%s\nerr=%s", code, out, errOut)
 	}
 	logData, err := os.ReadFile(filepath.Join(repo, "build.log"))
 	if err != nil || strings.Count(string(logData), "local") != 2 {
@@ -245,8 +236,8 @@ build:
 	if err := os.Remove(filepath.Join(repo, "build.log")); err != nil {
 		t.Fatal(err)
 	}
-	if code := run([]string{"build", "verify"}, nil, &out, &errBuf); code != core.ExitOK {
-		t.Fatalf("build verify failed: %d %s", code, errBuf.String())
+	if code, _, errOut := p.tbd(t, "build", "verify"); code != core.ExitOK {
+		t.Fatalf("build verify failed: %d %s", code, errOut)
 	}
 	logData, _ = os.ReadFile(filepath.Join(repo, "build.log"))
 	if !strings.Contains(string(logData), "flags=default q=test_flaky_1") || !strings.Contains(string(logData), "flags=all-on q=test_flaky_1") {
@@ -257,13 +248,13 @@ build:
 	runGitOut(t, repo, "push", "origin", "main")
 	badSHA := runGitOut(t, repo, "rev-parse", "HEAD")
 	runGitOut(t, repo, "revert", "--no-edit", badSHA)
-	out.Reset()
-	if code := run([]string{"check-commits", "origin/main..HEAD"}, nil, &out, &errBuf); code != core.ExitOK {
-		t.Fatalf("expected genuine revert to pass, got %d %s", code, out.String())
+	if code, out, _ := p.tbd(t, "check-commits", "origin/main..HEAD"); code != core.ExitOK {
+		t.Fatalf("expected genuine revert to pass, got %d %s", code, out)
 	}
 }
 
 func TestAuditTitleUpdateDedupeAndRunsFailure(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	runGitOut(t, repo, "add", ".")
@@ -336,17 +327,14 @@ func main() {
 	binDir := buildFakeGH(t, src)
 	writeFile(t, failRuns, "1", 0o644)
 	writeFile(t, issueFile, `[{"number":208,"title":"TBD 監査: 逸脱 2 件","body":"## TBD 監査 2026-12-17\n\n`+finding+`\n\n### 直近 7 日の推移\n- old\n"}]`, 0o644)
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
-	t.Setenv("GITHUB_STEP_SUMMARY", "")
-	withCWD(t, repo)
+	p := process{dir: repo, env: map[string]string{"PATH": pathWith(binDir), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_STEP_SUMMARY": ""}}
 
-	var out, errBuf bytes.Buffer
-	if code := run([]string{"audit"}, nil, &out, &errBuf); code != core.ExitOK {
-		t.Fatalf("audit (runs fail) exit=%d stderr=%s", code, errBuf.String())
+	code, out, errOut := p.tbd(t, "audit")
+	if code != core.ExitOK {
+		t.Fatalf("audit (runs fail) exit=%d stderr=%s", code, errOut)
 	}
-	if !strings.Contains(out.String(), "queue の所要時間の中央値: 取得できず") {
-		t.Fatalf("expected 取得できず on runs API error, got:\n%s", out.String())
+	if !strings.Contains(out, "queue の所要時間の中央値: 取得できず") {
+		t.Fatalf("expected 取得できず on runs API error, got:\n%s", out)
 	}
 	logged, err := os.ReadFile(logFile)
 	if err != nil {
@@ -366,13 +354,11 @@ func main() {
 		t.Fatal(err)
 	}
 	writeFile(t, issueFile, `[{"number":208,"title":"TBD 監査: 逸脱 1 件","body":"## TBD 監査 2026-12-17\n\n- [ ] old item\n\n### 直近 7 日の推移\n"}]`, 0o644)
-	out.Reset()
-	errBuf.Reset()
-	if code := run([]string{"audit"}, nil, &out, &errBuf); code != core.ExitOK {
-		t.Fatalf("audit (runs empty) exit=%d stderr=%s", code, errBuf.String())
+	if code, out, errOut = p.tbd(t, "audit"); code != core.ExitOK {
+		t.Fatalf("audit (runs empty) exit=%d stderr=%s", code, errOut)
 	}
-	if !strings.Contains(out.String(), "queue の所要時間の中央値: データなし") {
-		t.Fatalf("expected データなし when 0 runs, got:\n%s", out.String())
+	if !strings.Contains(out, "queue の所要時間の中央値: データなし") {
+		t.Fatalf("expected データなし when 0 runs, got:\n%s", out)
 	}
 	logged, err = os.ReadFile(logFile)
 	if err != nil {

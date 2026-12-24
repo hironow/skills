@@ -161,6 +161,22 @@ func (q *fakeQueue) line(t *testing.T) lineState {
 	return state
 }
 
+// refsIn returns something that is different after every push. The queue looks too often to start git each time.
+func refsIn(t *testing.T, bare string) string {
+	t.Helper()
+	var refs strings.Builder
+	for _, dir := range []string{"refs", "packed-refs", "reftable"} {
+		_ = filepath.WalkDir(filepath.Join(bare, dir), func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && filepath.Ext(path) != ".lock" {
+				content, _ := os.ReadFile(path)
+				fmt.Fprintf(&refs, "%s %x\n", path, content)
+			}
+			return nil
+		})
+	}
+	return refs.String()
+}
+
 // work checks and lands the queue's commits one after the other until stop is closed.
 func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
 	t.Helper()
@@ -172,7 +188,7 @@ func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
 			return
 		case <-time.After(50 * time.Millisecond):
 		}
-		refs := runGitOut(t, q.bare, "for-each-ref")
+		refs := refsIn(t, q.bare)
 		if refs == seen {
 			continue
 		}

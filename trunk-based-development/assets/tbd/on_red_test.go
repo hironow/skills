@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 )
 
 func TestOnRedNoResultOnlyTellsPeople(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: [\n", 0o644)
 	runGitOut(t, repo, "add", ".")
@@ -41,16 +41,12 @@ func main() {
 	fmt.Print("{}")
 }
 `, calls, refuse))
-	t.Setenv("PATH", fakeGH+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
-	t.Setenv("GITHUB_REF_NAME", "main")
-	t.Setenv("GITHUB_SHA", sha)
-	t.Setenv("GITHUB_RUN_ID", "77")
-	withCWD(t, repo)
+	p := process{dir: repo, env: map[string]string{
+		"PATH": pathWith(fakeGH), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "main", "GITHUB_SHA": sha, "GITHUB_RUN_ID": "77",
+	}}
 
-	var out, errOut bytes.Buffer
-	if code := run([]string{"on-red", "no-result"}, nil, &out, &errOut); code != core.ExitOK {
-		t.Fatalf("exit %d: %s", code, errOut.String())
+	if code, _, errOut := p.tbd(t, "on-red", "no-result"); code != core.ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
 	}
 	raw, err := os.ReadFile(calls)
 	if err != nil {
@@ -65,10 +61,10 @@ func main() {
 	}
 
 	writeFile(t, refuse, "", 0o644)
-	if code := run([]string{"on-red", "no-result"}, nil, &out, &errOut); code != core.ExitViolation {
+	if code, _, _ := p.tbd(t, "on-red", "no-result"); code != core.ExitViolation {
 		t.Errorf("exit %d when the comment fails, want %d", code, core.ExitViolation)
 	}
-	if code := run([]string{"on-red", "other"}, nil, &out, &errOut); code != core.ExitConfigError {
+	if code, _, _ := p.tbd(t, "on-red", "other"); code != core.ExitConfigError {
 		t.Errorf("exit %d for an unknown argument, want %d", code, core.ExitConfigError)
 	}
 }

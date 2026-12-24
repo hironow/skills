@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 )
 
 func TestSetupDropsTheV1LastGreenFetch(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	runGitOut(t, repo, "add", ".")
@@ -29,12 +29,10 @@ func TestSetupDropsTheV1LastGreenFetch(t *testing.T) {
 	} {
 		runGitOut(t, repo, "config", "--add", "remote.origin.fetch", line)
 	}
-	withCWD(t, repo)
 
 	for _, run := range []string{"first run", "nothing left to drop"} {
-		var out, errOut bytes.Buffer
-		if rc := runSetup(nil, &out, &errOut); rc != core.ExitOK {
-			t.Fatalf("%s: rc=%d err=%s", run, rc, errOut.String())
+		if rc, _, errOut := (process{dir: repo}).tbd(t, "setup"); rc != core.ExitOK {
+			t.Fatalf("%s: rc=%d err=%s", run, rc, errOut)
 		}
 		got := strings.Split(runGitOut(t, repo, "config", "--get-all", "remote.origin.fetch"), "\n")
 		if !slices.Equal(got, keep) {

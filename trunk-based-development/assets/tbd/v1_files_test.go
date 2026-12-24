@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,23 +17,23 @@ func v1Repo(t *testing.T) string {
 	}
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-qm", "v1 (Refs #1)")
-	withCWD(t, repo)
 	return repo
 }
 
-func runInitQueue(t *testing.T) (int, string) {
+func runInitQueue(t *testing.T, repo string) (code int, output string) {
 	t.Helper()
-	var out bytes.Buffer
-	return runInit([]string{"--mode", "queue"}, &out, &out), out.String()
+	code, out, errOut := process{dir: repo}.tbd(t, "init", "--mode", "queue")
+	return code, out + errOut
 }
 
 func TestInitRemovesTheFilesOfV1(t *testing.T) {
+	t.Parallel()
 	repo := v1Repo(t)
 	runGitOut(t, repo, "rm", "-q", ".tbd/bin/land.sh")
 	if err := os.Remove(filepath.Join(repo, ".tbd", "bin", "lib.sh")); err != nil {
 		t.Fatal(err)
 	}
-	rc, out := runInitQueue(t)
+	rc, out := runInitQueue(t, repo)
 	if rc != core.ExitOK || !strings.Contains(out, "git show HEAD:.tbd/config") {
 		t.Fatalf("rc=%d\n%s", rc, out)
 	}
@@ -49,13 +48,15 @@ func TestInitRemovesTheFilesOfV1(t *testing.T) {
 }
 
 func TestInitKeepsUncommittedWorkWhenItReplacesV1(t *testing.T) {
+	t.Parallel()
 	for edited, wantStatus := range map[string]string{
 		".tbd/config": "M .tbd/config", ".githooks/pre-push": "M .githooks/pre-push", ".githooks/commit-msg": "?? .githooks/commit-msg",
 	} {
 		t.Run(edited, func(t *testing.T) {
+			t.Parallel()
 			repo := v1Repo(t)
 			writeFile(t, filepath.Join(repo, filepath.FromSlash(edited)), "edited\n", 0o644)
-			rc, out := runInitQueue(t)
+			rc, out := runInitQueue(t, repo)
 			if rc != core.ExitViolation || !strings.Contains(out, edited) {
 				t.Fatalf("rc=%d\n%s", rc, out)
 			}
@@ -67,8 +68,8 @@ func TestInitKeepsUncommittedWorkWhenItReplacesV1(t *testing.T) {
 }
 
 func TestInitWithoutV1SaysNothingAboutIt(t *testing.T) {
-	withCWD(t, initTestRepo(t))
-	if rc, out := runInitQueue(t); rc != core.ExitOK || strings.Contains(out, "v1") {
+	t.Parallel()
+	if rc, out := runInitQueue(t, initTestRepo(t)); rc != core.ExitOK || strings.Contains(out, "v1") {
 		t.Fatalf("rc=%d\n%s", rc, out)
 	}
 }

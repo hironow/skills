@@ -180,14 +180,15 @@ func repoToLand(t *testing.T, prePushHook string) string {
 }
 
 func TestLandShowsWhyTheLocalBuildFailed(t *testing.T) {
-	withCWD(t, repoToLand(t, "echo '--- FAIL: TestExample'\necho 'build stopped' >&2\nexit 1\n"))
-	var out, errBuf bytes.Buffer
-	if code := run([]string{"land", "--no-wait"}, nil, &out, &errBuf); code != core.ExitViolation {
+	t.Parallel()
+	repo := repoToLand(t, "echo '--- FAIL: TestExample'\necho 'build stopped' >&2\nexit 1\n")
+	code, _, errOut := process{dir: repo}.tbd(t, "land", "--no-wait")
+	if code != core.ExitViolation {
 		t.Fatalf("exit = %d, want %d", code, core.ExitViolation)
 	}
 	for _, w := range []string{"--- FAIL: TestExample", "build stopped", "queue に出せなかった"} {
-		if !strings.Contains(errBuf.String(), w) {
-			t.Errorf("stderr lacks %q:\n%s", w, errBuf.String())
+		if !strings.Contains(errOut, w) {
+			t.Errorf("stderr lacks %q:\n%s", w, errOut)
 		}
 	}
 }

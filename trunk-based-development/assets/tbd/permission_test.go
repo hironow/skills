@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,10 +56,12 @@ func TestTheApprovalIsRequestedOnce(t *testing.T) {
 }
 
 func TestAdminsAndMaintainersMayApprove(t *testing.T) {
+	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	permission := filepath.Join(t.TempDir(), "permission")
 	comment := fmt.Sprintf(`[{"user":{"login":"someone","type":"User"},"body":%q}]`, strings.Join([]string{"/tbd", "approve", sha}, " "))
-	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
+	gh := newGHClient()
+	gh.bin = filepath.Join(buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
 	"fmt"
@@ -79,7 +80,7 @@ func main() {
 	}
 	fmt.Print(%q)
 }
-`, permission, comment))+string(os.PathListSeparator)+os.Getenv("PATH"))
+`, permission, comment)), "gh")
 	for _, tc := range []struct {
 		permission, role string
 		want             bool
@@ -90,7 +91,7 @@ func main() {
 		{"read", "triage", false},
 	} {
 		writeFile(t, permission, fmt.Sprintf(`{"permission":%q,"role_name":%q}`, tc.permission, tc.role), 0o600)
-		who := approverOf(newGHClient(), "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
+		who := approverOf(gh, "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
 		if (who != "") != tc.want {
 			t.Errorf("%s: approved by %q, want %v", tc.role, who, tc.want)
 		}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,20 +11,6 @@ import (
 )
 
 const judgedLine = "judged=true\n"
-
-func runWithGitHubOutput(t *testing.T, args ...string) (code int, output string) {
-	t.Helper()
-	ghOut := filepath.Join(t.TempDir(), "gh_out")
-	t.Setenv("GITHUB_OUTPUT", ghOut)
-	var out, errBuf bytes.Buffer
-	code = run(args, nil, &out, &errBuf)
-	raw, err := os.ReadFile(ghOut)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	t.Logf("%v: exit %d\n%s%s", args, code, out.String(), errBuf.String())
-	return code, string(raw)
-}
 
 func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	t.Parallel()
@@ -139,6 +124,7 @@ func main() {
 }
 
 func TestBuildWritesWhetherItJudged(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	configPath := filepath.Join(repo, ".tbd/config.yaml")
 	writeFile(t, configPath, "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
@@ -148,7 +134,7 @@ func TestBuildWritesWhetherItJudged(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "app.go"), "x\n", 0o644)
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-m", "feat: a (Refs #1)")
-	withCWD(t, repo)
+	p := process{dir: repo, env: map[string]string{}}
 
 	for _, tc := range []struct {
 		name, build string
@@ -163,7 +149,7 @@ func TestBuildWritesWhetherItJudged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFile(t, configPath, "schema_version: 1\ntrunk: main\nmode: queue\nbuild:\n"+tc.build, 0o644)
-			code, output := runWithGitHubOutput(t, "build", "verify")
+			code, output := p.tbdOutput(t, "build", "verify")
 			if code != tc.wantCode || strings.Contains(output, judgedLine) != tc.wantJudged {
 				t.Errorf("exit %d, output %q, want exit %d, judged %t", code, output, tc.wantCode, tc.wantJudged)
 			}
@@ -172,7 +158,7 @@ func TestBuildWritesWhetherItJudged(t *testing.T) {
 
 	t.Run("the build cannot write the outputs of its step", func(t *testing.T) {
 		writeFile(t, configPath, "schema_version: 1\ntrunk: main\nmode: queue\nbuild:\n  cmd: 'echo inner=true >> \"${GITHUB_OUTPUT:-/dev/null}\"'\n", 0o644)
-		if code, output := runWithGitHubOutput(t, "build", "verify"); code != core.ExitOK || strings.Contains(output, "inner=true") {
+		if code, output := p.tbdOutput(t, "build", "verify"); code != core.ExitOK || strings.Contains(output, "inner=true") {
 			t.Errorf("exit %d, output %q, want exit 0 without inner=true", code, output)
 		}
 	})

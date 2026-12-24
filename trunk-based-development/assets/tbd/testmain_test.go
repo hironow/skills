@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -15,8 +16,9 @@ const actAsTBD = "TBD_TEST_ACT_AS_TBD"
 // process is where a test runs tbd as a program: a directory, and what the test adds to the environment. Tests that share
 // neither can run side by side.
 type process struct {
-	dir string
-	env map[string]string
+	dir   string
+	env   map[string]string
+	stdin string
 }
 
 // sharedDir lasts as long as the test program. What several tests only read or copy is made there once.
@@ -63,7 +65,7 @@ func (p process) tbd(t *testing.T, args ...string) (code int, out, errOut string
 	// This test program with arguments that the tests write themselves.
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(exe, args...)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = p.dir, os.Environ(), &stdout, &stderr
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = p.dir, os.Environ(), strings.NewReader(p.stdin), &stdout, &stderr
 	cmd.Env = append(cmd.Env, actAsTBD+"=1")
 	for name, value := range p.env {
 		cmd.Env = append(cmd.Env, name+"="+value)

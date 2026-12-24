@@ -2,12 +2,13 @@ package main
 
 import (
 	"fmt"
-	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
 
 func TestDetectClassicProtectionAnswers(t *testing.T) {
+	t.Parallel()
 	unavailable := []string{"gh-unavailable classic-required-check", "gh-unavailable classic-blocks-fast-forward"}
 	for _, tc := range []struct {
 		name, stderr string
@@ -18,7 +19,9 @@ func TestDetectClassicProtectionAnswers(t *testing.T) {
 		{"GitHub is down", "gh: Server Error (HTTP 502)", unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fakeGH := buildFakeGH(t, fmt.Sprintf(`package main
+			t.Parallel()
+			gh := newGHClient()
+			gh.bin = filepath.Join(buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
 	"fmt"
@@ -33,10 +36,9 @@ func main() {
 	}
 	fmt.Print("[]")
 }
-`, tc.stderr))
-			t.Setenv("PATH", fakeGH+string(os.PathListSeparator)+os.Getenv("PATH"))
+`, tc.stderr)), "gh")
 			var got []string
-			detectGitHub(newGHClient(), "owner/repo", "main", true, func(id, detail string) { got = append(got, id+" "+detail) })
+			detectGitHub(gh, "owner/repo", "main", true, func(id, detail string) { got = append(got, id+" "+detail) })
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("findings = %q, want %q", got, tc.want)
 			}
