@@ -145,13 +145,15 @@
 | 列 | `line` | queue | 順番待ち、検査中、反映待ちの変更の並び。承認待ち、不合格、結果なしの変更は入らない。 | 変更 | 変更番号 |
 | 検査の結果 | `checkResult` | queue | 1 つの SHA を、その時の trunk に対して検査した合否。遅れて届くことがある。 | 変更, trunk |  |
 | 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。rebase して別の SHA で出し直す。 | 検査の結果, trunk |  |
-| 承認 | `approval` | queue | 権限を持つ人が、1 つの SHA を trunk に入れてよいと issue に書くこと。別の SHA には使えない。 | 変更 |  |
+| 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。 |  |  |
+| 承認 | `approval` | queue | 承認できる人が、trunk に入れてよい SHA を issue に書くこと。先頭の 7 桁以上だけでもよく、先頭が違う SHA には使えない。 | 変更, 承認できる人 |  |
 | 列の押さえ | `hold` | queue | 承認を取り直す変更のために、後の変更の反映を止めて待つこと。期限切れで放すのは 2 回までである。 | 列, 承認, 追い越し |  |
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
-| 凍結 | `freeze` | incident | 障害の間、指定した SHA のほかは反映しないこと。列に書いた時に始まり、終わる。 | 反映, 列 | 指定 |
+| 取り下げ | `withdrawal` | queue | 反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。 | 変更, 反映 |  |
+| 凍結 | `freeze` | incident | 障害の間、指定した SHA のほかは反映しないこと。承認できる人が宣言し、列に書いた時に始まり、終わる。 | 反映, 列, 承認できる人 | 指定 |
 | 特急 | `urgent` | incident | 障害を直すため、凍結中に列の順番によらず反映する変更。検査と承認は省かない。 | 凍結, 列 |  |
-| 指定 | `designation` | incident | 権限を持つ人が、凍結中に反映してよい SHA を 1 つ名指しすること。その凍結が終われば効かなくなる。 | 凍結, 特急 |  |
+| 指定 | `designation` | incident | 承認できる人が、凍結中に反映してよい SHA を 1 つ名指しすること。その凍結が終われば効かなくなる。 | 凍結, 特急, 承認できる人 |  |
 
 ### 主張
 
@@ -165,6 +167,10 @@
 | 証明済み | 承認を取り直す時に列を押さえ、期限切れで放すのを 2 回までにすれば、無駄になる承認は、3 件に、先に入った承認が要る変更の数を足した数までである | 承認, 列の押さえ, 追い越し | Quint + TLC 全状態: `Spec/tbd_order.qnt` `holding_two.wasteIsBounded` |
 | 反例あり | 列を押さえていれば、反映の順番を見なくても、無駄になる承認の上限は同じである | 承認, 列の押さえ, 反映 | Quint 反例: `Spec/tbd_order.qnt` `unordered_landing.wasteIsBounded` |
 | 証明済み | 後の変更の検査を先に始めても、反映の順番を守れば、無駄になる承認の上限は同じである | 列, 検査の結果, 承認, 列の押さえ | Quint + TLC 全状態: `Spec/tbd_order.qnt` `eager_checks.wasteIsBounded` |
+| 反例あり | GitHub が古い形で返す権限 (permission) だけを読んでも、承認できる人を見分けられる | 承認できる人, 承認 | Lean (否定を証明): `Glossary.Tbd.permission_hides_the_approver` |
+| 反例あり | 承認で run をやり直す時にだけ queue の枝を確かめても、取り下げた変更は反映されない | 取り下げ, 反映 | Quint 反例: `Spec/tbd_withdraw.qnt` `asked_on_restart.withdrawnNeverLands` |
+| 反例あり | land の job が queue の枝を見てから trunk を進めるなら、取り下げた変更は反映されない | 取り下げ, 反映 | Quint 反例: `Spec/tbd_withdraw.qnt` `look_then_push.withdrawnNeverLands` |
+| 証明済み | trunk を進める push で queue の枝も一緒に消し、枝が無ければ両方とも断られるなら、人が run をやり直しても、取り下げた変更は反映されない | 取り下げ, 反映 | Quint + TLC 全状態: `Spec/tbd_withdraw.qnt` `with_entry.withdrawnNeverLands` |
 | 反例あり | 足りないものを両方とも記録しても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `both_reasons.neverStuck` |
 | 反例あり | run が終わった時に読み直さなくても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `no_reread.neverStuck` |
 | 証明済み | 待つ理由を 1 つだけ記録し、run が終わった時にも読み直すなら、結果と承認が届いた run は待ったままにならない | 待つ理由, 検査の結果, 承認 | Quint + TLC 全状態: `Spec/tbd_wait.qnt` `one_reason.neverStuck` |

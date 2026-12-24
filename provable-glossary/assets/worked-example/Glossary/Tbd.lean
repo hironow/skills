@@ -3,14 +3,14 @@ import Glossary.Claim
 /-!
 # 用語集 C: TBD のコミット列
 
-`trunk-based-development` スキルが変更を main に入れるまでの言葉。順番、承認、待つ理由、凍結を扱う。
+`trunk-based-development` スキルが変更を main に入れるまでの言葉。順番、承認、待つ理由、凍結、取り下げを扱う。
 -/
 
 namespace Glossary.Tbd
 
 inductive Term where
   | trunk | change | changeNumber | line | checkResult | stale | approval | hold | waitReason | landing
-  | freeze | urgent | designation
+  | freeze | urgent | designation | approver | withdrawal
   deriving DecidableEq, Repr
 
 inductive Ctx where
@@ -41,9 +41,12 @@ def terms : List (Entry Term Ctx) := [
   { id := stale, label := "追い越し", context := .queue,
     gloss := "検査の後に trunk が進み、その結果では反映できなくなること。rebase して別の SHA で出し直す。",
     defDeps := [checkResult, trunk], anchors := [tbd "core/queue.go" "LandPushOvertaken"] },
+  { id := approver, label := "承認できる人", context := .queue,
+    gloss := "GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。",
+    anchors := [tbd "core/policy.go" "func CanApprovePermission("] },
   { id := approval, label := "承認", context := .queue,
-    gloss := "権限を持つ人が、1 つの SHA を trunk に入れてよいと issue に書くこと。別の SHA には使えない。",
-    defDeps := [change], anchors := [tbd "core/policy.go" "func IsApprovalCandidate("] },
+    gloss := "承認できる人が、trunk に入れてよい SHA を issue に書くこと。先頭の 7 桁以上だけでもよく、先頭が違う SHA には使えない。",
+    defDeps := [change, approver], anchors := [tbd "core/policy.go" "func IsApprovalCandidate("] },
   { id := hold, label := "列の押さえ", context := .queue, role := some .hold,
     gloss := "承認を取り直す変更のために、後の変更の反映を止めて待つこと。期限切れで放すのは 2 回までである。",
     defDeps := [line, approval, stale], anchors := [tbd "core/line_hold.go" "func (l Line) Ask("] },
@@ -53,22 +56,49 @@ def terms : List (Entry Term Ctx) := [
   { id := landing, label := "反映", context := .queue, role := some .entitlement,
     gloss := "検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。",
     defDeps := [checkResult, approval, trunk], anchors := [tbd "cmd_queue_land.go" "func runQueueLand("] },
+  { id := withdrawal, label := "取り下げ", context := .queue,
+    gloss := "反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。",
+    defDeps := [change, landing], anchors := [tbd "cmd_approve_requeue.go" "取り下げ済み"] },
   { id := freeze, label := "凍結", context := .incident, role := some .stop,
-    gloss := "障害の間、指定した SHA のほかは反映しないこと。列に書いた時に始まり、終わる。",
-    defDeps := [landing, line], assoc := [designation], anchors := [tbd "core/line_freeze.go" "type Freeze struct {"] },
+    gloss := "障害の間、指定した SHA のほかは反映しないこと。承認できる人が宣言し、列に書いた時に始まり、終わる。",
+    defDeps := [landing, line, approver], assoc := [designation], anchors := [tbd "core/line_freeze.go" "type Freeze struct {"] },
   { id := urgent, label := "特急", context := .incident, role := some .fallbackChannel,
     gloss := "障害を直すため、凍結中に列の順番によらず反映する変更。検査と承認は省かない。",
     defDeps := [freeze, line], anchors := [tbd "cmd_land.go" "urgent := fs.Bool("] },
   { id := designation, label := "指定", context := .incident,
-    gloss := "権限を持つ人が、凍結中に反映してよい SHA を 1 つ名指しすること。その凍結が終われば効かなくなる。",
-    defDeps := [freeze, urgent], anchors := [tbd "core/line_freeze.go" "VerbDesignate"] }
+    gloss := "承認できる人が、凍結中に反映してよい SHA を 1 つ名指しすること。その凍結が終われば効かなくなる。",
+    defDeps := [freeze, urgent, approver], anchors := [tbd "core/line_freeze.go" "VerbDesignate"] }
 ]
 
 theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)
 
+/-- GitHub がリポジトリの人に付ける役割 (`role_name`)。 -/
+inductive RepositoryRole where
+  | read | triage | write | maintain | admin
+  deriving DecidableEq, Repr
+
+/-- 同じ問い合わせで GitHub が返す、古い形の権限 (`permission`)。 -/
+inductive Permission where
+  | read | write | admin
+  deriving DecidableEq, Repr
+
+def RepositoryRole.permission : RepositoryRole → Permission
+  | .read | .triage => .read
+  | .write | .maintain => .write
+  | .admin => .admin
+
+def RepositoryRole.isApprover (r : RepositoryRole) : Bool := r = .maintain || r = .admin
+
+/-- write と maintain は同じ権限に見えるので、権限からどう判定しても、片方を間違える。 -/
+theorem permission_hides_the_approver :
+    ¬ ∃ judge : Permission → Bool, ∀ r : RepositoryRole, judge r.permission = r.isApprover := by
+  intro ⟨_, h⟩
+  exact absurd ((h .write).symm.trans (h .maintain)) (by decide)
+
 def order (main invariant : String) : QuintRef := { file := "Spec/tbd_order.qnt", main, invariant }
 def wait (main invariant : String) : QuintRef := { file := "Spec/tbd_wait.qnt", main, invariant }
 def frozen (main invariant : String) : QuintRef := { file := "Spec/tbd_freeze.qnt", main, invariant }
+def withdrawn (main invariant : String) : QuintRef := { file := "Spec/tbd_withdraw.qnt", main, invariant }
 
 def claims : List (Claim Term) := [
   -- 順番と承認
@@ -96,6 +126,21 @@ def claims : List (Claim Term) := [
   { about := [line, checkResult, approval, hold],
     statement := "後の変更の検査を先に始めても、反映の順番を守れば、無駄になる承認の上限は同じである",
     verdict := .proved, evidence := .holds (order "eager_checks" "wasteIsBounded") },
+  { about := [approver, approval],
+    statement := "GitHub が古い形で返す権限 (permission) だけを読んでも、承認できる人を見分けられる",
+    verdict := .counterexample, evidence := .leanRefutes "Glossary.Tbd.permission_hides_the_approver"
+      (∃ judge : Permission → Bool, ∀ r : RepositoryRole, judge r.permission = r.isApprover)
+      permission_hides_the_approver },
+  -- 取り下げ
+  { about := [withdrawal, landing],
+    statement := "承認で run をやり直す時にだけ queue の枝を確かめても、取り下げた変更は反映されない",
+    verdict := .counterexample, evidence := .violated (withdrawn "asked_on_restart" "withdrawnNeverLands") },
+  { about := [withdrawal, landing],
+    statement := "land の job が queue の枝を見てから trunk を進めるなら、取り下げた変更は反映されない",
+    verdict := .counterexample, evidence := .violated (withdrawn "look_then_push" "withdrawnNeverLands") },
+  { about := [withdrawal, landing],
+    statement := "trunk を進める push で queue の枝も一緒に消し、枝が無ければ両方とも断られるなら、人が run をやり直しても、取り下げた変更は反映されない",
+    verdict := .proved, evidence := .holds (withdrawn "with_entry" "withdrawnNeverLands") },
   -- 待つ理由
   { about := [waitReason, checkResult, approval],
     statement := "足りないものを両方とも記録しても、結果と承認が届けば、run は必ずやり直される",

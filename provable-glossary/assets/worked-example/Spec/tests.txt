@@ -25,3 +25,6 @@ Spec/tbd_wait.qnt no_reread
 Spec/tbd_freeze.qnt serialized
 Spec/tbd_freeze.qnt read_then_push
 Spec/tbd_freeze.qnt designation_outlives_freeze
+Spec/tbd_withdraw.qnt asked_on_restart
+Spec/tbd_withdraw.qnt look_then_push
+Spec/tbd_withdraw.qnt with_entry

@@ -22,10 +22,12 @@
 | 列 | `line` | `trunk-based-development/assets/tbd/core/line.go` | `type Line struct` |
 | 検査の結果 | `checkResult` | `trunk-based-development/assets/tbd/core/queue.go` | `func EvalExternalCheck(` |
 | 追い越し | `stale` | `trunk-based-development/assets/tbd/core/queue.go` | `LandPushOvertaken` |
+| 承認できる人 | `approver` | `trunk-based-development/assets/tbd/core/policy.go` | `func CanApprovePermission(` |
 | 承認 | `approval` | `trunk-based-development/assets/tbd/core/policy.go` | `func IsApprovalCandidate(` |
 | 列の押さえ | `hold` | `trunk-based-development/assets/tbd/core/line_hold.go` | `func (l Line) Ask(` |
 | 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func ReasonToWait(` |
 | 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
+| 取り下げ | `withdrawal` | `trunk-based-development/assets/tbd/cmd_approve_requeue.go` | `取り下げ済み` |
 | 凍結 | `freeze` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `type Freeze struct {` |
 | 特急 | `urgent` | `trunk-based-development/assets/tbd/cmd_land.go` | `urgent := fs.Bool(` |
 | 指定 | `designation` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `VerbDesignate` |
