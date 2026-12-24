@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
 
 func TestDecideGuardAsksBeforeFindChangesAnyFileOfAGuardRail(t *testing.T) {
 	checkGuardCases(t, []guardCase{
@@ -206,5 +210,32 @@ func TestDecideGuardKnowsThePathspecOfTheWholeRepository(t *testing.T) {
 		{`git checkout HEAD~3 -- ':/docs'`, DecisionAllow},
 		{`git restore --source=HEAD~3 ':(top)docs'`, DecisionAllow},
 		{`git ls-files ':/' | xargs wc -l`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardFollowsAnArrayThatReadSplits(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`IFS=',' read -ra a <<< "push,origin,main,--force"; git "${a[@]}"`, DecisionBlock},
+		{`IFS=, read -r -a a <<< "origin,--force"; git push "${a[@]}"`, DecisionBlock},
+		{`mapfile -t -d, a <<< "push,origin,--force"; git "${a[@]}"`, DecisionBlock},
+		{`readarray -td , a <<< "push,origin,--force"; git "${a[@]}"`, DecisionBlock},
+		{`IFS=: read -r a b <<< "origin:--force"; git push $a "$b"`, DecisionBlock},
+
+		{`IFS=',' read -ra a <<< "push,origin,main"; git "${a[@]}"`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardAsksWhenTooManyValuesMeet(t *testing.T) {
+	var numbers []string
+	for i := range 40 {
+		numbers = append(numbers, "n"+strconv.Itoa(i))
+	}
+	many := strings.Join(numbers, " ")
+	checkGuardCases(t, []guardCase{
+		{"for c in " + many + " push; do for f in --force " + many + "; do git $c origin x $f; done; done", DecisionAsk},
+		{"for c in " + many + " git; do for f in --force " + many + "; do $c push origin x $f; done; done", DecisionAsk},
+
+		{"git fetch origin; for a in " + many + "; do for b in " + many + "; do echo \"$a $b\" >> /tmp/x.txt; done; done", DecisionAllow},
+		{"for c in " + many + "; do git show $c; done", DecisionAllow},
 	})
 }

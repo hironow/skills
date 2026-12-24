@@ -87,6 +87,9 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 // judgeForms judges a command once for each combination of values.
 func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 	start, end := s.workDirs, s.workDirs
+	if idx, _ := findCommand(s.goos, ev.Words); !forms.isAll && idx < len(ev.Words) && (ev.Words[idx].HasExpansion || isJudgedOperand(ev.Words[idx].Value)) {
+		s.exceedsLimit = true
+	}
 	for round := range forms.rounds {
 		if !s.spend(judgeCost + forms.size(ev, round)) {
 			return
@@ -289,8 +292,12 @@ func (s *evalState) noteRead(command string, args []Word, redirects []Redirect) 
 			return
 		}
 		lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+		if delimiter := readDelimiter(args); delimiter != "" {
+			lines = strings.Split(strings.TrimRight(text, "\n"), delimiter)
+		}
 		if command == "read" && readsArray {
-			lines = strings.Fields(text)
+			separators := s.fieldSeparators() + "\n"
+			lines = strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(separators, r) })
 		}
 		if readsArray {
 			s.addValue(names[len(names)-1], lines)
@@ -302,11 +309,31 @@ func (s *evalState) noteRead(command string, args []Word, redirects []Redirect) 
 	}
 }
 
-func (s *evalState) readLine(names []string, line string) {
-	separators := " \t"
-	if ifs := s.possibleValues("IFS"); len(ifs) > 0 {
-		separators += strings.Join(ifs[len(ifs)-1], " ")
+// readDelimiter returns the character that ends a line for read or mapfile, when
+// -d gives one.
+func readDelimiter(args []Word) string {
+	for i, a := range args {
+		at := strings.IndexByte(a.Value, 'd')
+		switch {
+		case at < 0 || !strings.HasPrefix(a.Value, "-"):
+		case at+1 < len(a.Value):
+			return a.Value[at+1 : at+2]
+		case i+1 < len(args) && args[i+1].Value != "":
+			return args[i+1].Value[:1]
+		}
 	}
+	return ""
+}
+
+func (s *evalState) fieldSeparators() string {
+	if ifs := s.possibleValues("IFS"); len(ifs) > 0 {
+		return " \t" + strings.Join(ifs[len(ifs)-1], " ")
+	}
+	return " \t"
+}
+
+func (s *evalState) readLine(names []string, line string) {
+	separators := s.fieldSeparators()
 	for i, name := range names {
 		line = strings.TrimLeft(line, separators)
 		end := strings.IndexAny(line, separators)
