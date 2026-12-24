@@ -24,3 +24,19 @@ func TestDecideGuardKnowsMktemp(t *testing.T) {
 		{"S=$(mktemp -d); cat > \"$S/b.sh\" <<'EOF'\ngit merge x\nEOF\nbash \"$S/b.sh\"", DecisionBlock},
 	})
 }
+
+func TestDecideGuardKnowsWhichGitCommandsRunHooks(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`git grep -n -e '--no-verify'`, DecisionAllow},
+		{`git log -S '--no-verify' --oneline`, DecisionAllow},
+		{`git log --grep '--no-verify'`, DecisionAllow},
+		{`git tag -m "--no-verify" v1`, DecisionAllow},
+		{`git stash push -m "--no-verify"`, DecisionAllow},
+
+		{`git commit "--no-verify" -m x`, DecisionBlock},
+		{`git push "--no-veri" origin x`, DecisionBlock},
+		{`git rebase '--no-verify' origin/main`, DecisionBlock},
+		{`git am '--no-verify' x.patch`, DecisionBlock},
+		{`git ci '--no-verify'`, DecisionBlock},
+	})
+}

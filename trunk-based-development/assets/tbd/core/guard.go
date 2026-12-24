@@ -847,13 +847,24 @@ func (s *evalState) judgeGitSetting(setting string) {
 	s.defineAlias(name, value)
 }
 
+// canRunHooks reports whether a subcommand of git, or an alias, may run a hook
+// that --no-verify turns off.
+func canRunHooks(sub string) bool {
+	switch sub {
+	case "add", "blame", "cat-file", "describe", "diff", "for-each-ref", "grep", "log", "ls-files", "notes", "rev-list", "rev-parse", "shortlog", "show", "stash", "status", "tag":
+		return false
+	default:
+		return true
+	}
+}
+
 func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends bool) {
 	takesValue := patPushValue
 	if sub == "commit" {
 		takesValue = patCommitValue
 	}
 	flags, targets := splitFlags(args, takesValue)
-	if hasFlag(flags, "--no-verify", "--no-veri") {
+	if hasFlag(flags, "--no-verify", "--no-veri") && canRunHooks(sub) {
 		s.skipsVerify = true
 	}
 	if value, ok := s.aliases[strings.ToLower(sub)]; ok {
