@@ -32,28 +32,29 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 
 // judgeXargsCommands judges each command that xargs runs with each text of the
 // script. What a command prints can only reach the next one of its pipeline. A
-// command or a text that comes again counts once.
+// command that comes again only gets the texts that the one in front of it prints.
 func (s *evalState) judgeXargsCommands() {
-	texts, isJudged := uniqueTexts(s.texts), map[string]bool{}
+	texts, printedBy := uniqueTexts(s.texts), map[string][]string{}
 	names := s.fileNames(texts)
 	var last xargsRun
 	var printed []string
 	for i, run := range s.xargsRuns {
 		inputs := texts
+		source := joinWords(run.command, wordSource) + "\x00" + joinWords(run.command, wordValue)
 		isPassedOn := i+1 < len(s.xargsRuns) && s.xargsRuns[i+1].pipeline == run.pipeline
 		if !isPassedOn && s.takesOnlyFiles(run.command) {
 			inputs = names
+			source += "\x00"
+		}
+		before, isAgain := printedBy[source]
+		if isAgain {
+			inputs = nil
 		}
 		if run.pipeline == last.pipeline {
 			inputs = uniqueTexts(slices.Concat(inputs, printed))
 		}
-		last, printed = run, nil
-		source := joinWords(run.command, wordSource) + "\x00" + joinWords(run.command, wordValue)
-		if isJudged[source] && len(printed) == 0 {
-			continue
-		}
-		isJudged[source] = true
-		before := len(s.texts)
+		last = run
+		start := len(s.texts)
 		for _, text := range inputs {
 			if !s.spend(judgeCost + len(text) + len(s.written.texts)/8) {
 				return
@@ -63,7 +64,8 @@ func (s *evalState) judgeXargsCommands() {
 			s.judgeRunCommand(fillXargs(run.command, text))
 			s.written.texts = files
 		}
-		printed = s.texts[before:]
+		printed = uniqueTexts(slices.Concat(before, s.texts[start:]))
+		printedBy[source] = printed
 	}
 }
 

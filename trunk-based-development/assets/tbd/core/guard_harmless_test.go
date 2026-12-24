@@ -104,6 +104,8 @@ func TestDecideGuardTellsACommandThatWritesFilesFromCode(t *testing.T) {
 
 		{`echo x | xargs echo 'git merge' | xargs -I{} sh -c '{}'`, DecisionBlock},
 		{`echo merge x | xargs echo git | xargs -I{} sh -c '{}'`, DecisionBlock},
+		{`echo a | xargs echo b | xargs -I{} sh -c '{}'; echo merge x | xargs echo git | xargs -I{} sh -c '{}'`, DecisionBlock},
+		{`echo merge x | xargs echo git | cat; echo merge x | xargs echo git | xargs -I{} sh -c '{}'`, DecisionBlock},
 		{`ls | xargs sed -i 's/x/git merge x/'`, DecisionBlock},
 		{`printf '.git%s\n' hooks/pre-push | xargs rm`, DecisionAsk},
 		{`cat list | xargs rm; ls .githooks`, DecisionAsk},
