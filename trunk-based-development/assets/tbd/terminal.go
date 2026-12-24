@@ -13,6 +13,9 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
+// maxLineFailures in a row end a wait.
+const maxLineFailures = 60
+
 var errOtherWording = errors.New("同じ変更の別のコミットを検証中。その結果を待ってから実行する")
 
 // errExit ends tbd land with an exit code after the reason was printed.

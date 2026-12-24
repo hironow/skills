@@ -8,8 +8,12 @@ import (
 	"strings"
 )
 
-// errNotStackable means that the commits conflict with what they go on top of, or that nothing of one of them is left.
-var errNotStackable = errors.New("先に待っている変更と衝突する")
+var (
+	errNothingToLand  = errors.New("trunk に入れるコミットはない")
+	errRebaseConflict = errors.New("rebase が衝突した。解いて git rebase --continue してから再実行する")
+	// errNotStackable means that the commits conflict with what they go on top of, or that nothing of one of them is left.
+	errNotStackable = errors.New("先に待っている変更と衝突する")
+)
 
 // gitStack puts the commits after base on top of onto without touching the working tree, and returns the new head.
 func gitStack(root, base, head, onto string) (string, error) {
@@ -65,4 +69,44 @@ func gitCopyCommit(root, sha, onto string) (string, error) {
 		return "", gitFailure("commit-tree", made, err)
 	}
 	return strings.TrimSpace(string(made.stdout)), nil
+}
+
+// gitRebaseOn puts the commits of the working tree on the newest trunk and returns their head.
+func gitRebaseOn(root, trunk string) (string, error) {
+	if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", trunk); err != nil {
+		return "", gitFailure("fetch "+trunk, res, err)
+	}
+	trunk = "origin/" + trunk
+	if _, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", trunk); err != nil {
+		return "", errRebaseConflict
+	}
+	shas, err := gitRevListReverse(root, []string{trunk + "..HEAD"})
+	if err != nil {
+		return "", err
+	}
+	if len(shas) == 0 {
+		return "", errNothingToLand
+	}
+	return shas[len(shas)-1], nil
+}
+
+// gitPatchID identifies the change that head makes to base. A rebase keeps it. The author's time tells apart two changes
+// that replace the same text in two places.
+func gitPatchID(root, base, head string) (string, error) {
+	diff, err := gitRun(defaultCmdTimeout, root, "diff-tree", "-p", "-U0", "--full-index", "--no-ext-diff", "--no-textconv", "--no-renames", base, head)
+	if err != nil {
+		return "", gitFailure("diff-tree", diff, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), defaultCmdTimeout)
+	defer cancel()
+	id, err := runExec(ctx, "", withoutGitEnv(os.Environ()), bytes.NewReader(diff.stdout), "git", "-C", root, "patch-id", "--verbatim")
+	if err != nil {
+		return "", gitFailure("patch-id", id, err)
+	}
+	written, err := gitRun(defaultCmdTimeout, root, "show", "-s", "--format=%at", head, "--")
+	if err != nil {
+		return "", gitFailure("show", written, err)
+	}
+	patch, _, _ := strings.Cut(string(id.stdout), " ")
+	return patch + "@" + strings.TrimSpace(string(written.stdout)), nil
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -51,5 +52,39 @@ func TestStack(t *testing.T) {
 	runGitOut(t, r.dir, "config", "gpg.program", "no-such-program")
 	if sha, err := gitStack(r.dir, trunk, mine, below); err == nil || errors.Is(err, errNotStackable) {
 		t.Errorf("the person signs commits: %q %v, want the error of the signing program", sha, err)
+	}
+}
+
+func TestPatchIDTellsChangesApart(t *testing.T) {
+	t.Parallel()
+	repo := initTestRepo(t)
+	file := filepath.Join(repo, "f")
+	commit := func(content, date string) string {
+		writeFile(t, file, content, 0o644)
+		runGitOut(t, repo, "add", ".")
+		runGitOut(t, repo, "commit", "--quiet", "--allow-empty", "--date", date, "-m", "x")
+		return runGitOut(t, repo, "rev-parse", "HEAD")
+	}
+	base := commit("old\na\nb\nc\nd\nold\n", "2026-01-01T00:00:00Z")
+	id := func(content, date string) string {
+		runGitOut(t, repo, "checkout", "--quiet", "--detach", base)
+		got, err := gitPatchID(repo, base, commit(content, date))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := id("new\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z")
+	if got := id("new\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"); got != first {
+		t.Errorf("the same change: %s and %s", first, got)
+	}
+	for name, got := range map[string]string{
+		"the same words in another place": id("old\na\nb\nc\nd\nnew\n", "2026-01-03T00:00:00Z"),
+		"other spaces":                    id("n ew\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"),
+		"no file":                         id("old\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"),
+	} {
+		if got == first {
+			t.Errorf("%s: got the same id", name)
+		}
 	}
 }

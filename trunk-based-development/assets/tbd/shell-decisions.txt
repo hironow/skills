@@ -525,7 +525,7 @@ lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || giveUp(r)	b
 lander.go	lander.watch	goesOn	branch	orchestration: watches the run again when the next attempt started
 lander.go	lander.giveUp	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
 lander.go	lander.join	state.line.TakenOver(number, now, last.sha, head)	pingpong	orchestration: core.Line.TakenOver says whether another terminal submitted the change; otherwise this one enters the line that was read
-lander.go	gitRebaseOn	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
+stack.go	gitRebaseOn	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; CheckVersion judges what was read from it
 line.go	pushLine	reflect.DeepEqual(from.line, line)	branch	I/O guard: writes nothing when the core changed nothing

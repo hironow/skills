@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -38,23 +37,6 @@ type fakeQueue struct {
 	// people, when it is set, sees the line again and again and may write commands.
 	people  func(line core.Line)
 	refused map[int]submission
-}
-
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 var sharedQueueGH struct {
@@ -435,40 +417,6 @@ func TestTheSameCommitIsSubmittedAgainAfterAnEarlierChangeLeft(t *testing.T) {
 	}
 }
 
-func TestPatchIDTellsChangesApart(t *testing.T) {
-	t.Parallel()
-	repo := initTestRepo(t)
-	file := filepath.Join(repo, "f")
-	commit := func(content, date string) string {
-		writeFile(t, file, content, 0o644)
-		runGitOut(t, repo, "add", ".")
-		runGitOut(t, repo, "commit", "--quiet", "--allow-empty", "--date", date, "-m", "x")
-		return runGitOut(t, repo, "rev-parse", "HEAD")
-	}
-	base := commit("old\na\nb\nc\nd\nold\n", "2026-01-01T00:00:00Z")
-	id := func(content, date string) string {
-		runGitOut(t, repo, "checkout", "--quiet", "--detach", base)
-		got, err := gitPatchID(repo, base, commit(content, date))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	first := id("new\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z")
-	if got := id("new\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"); got != first {
-		t.Errorf("the same change: %s and %s", first, got)
-	}
-	for name, got := range map[string]string{
-		"the same words in another place": id("old\na\nb\nc\nd\nnew\n", "2026-01-03T00:00:00Z"),
-		"other spaces":                    id("n ew\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"),
-		"no file":                         id("old\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"),
-	} {
-		if got == first {
-			t.Errorf("%s: got the same id", name)
-		}
-	}
-}
-
 func TestARejectedChangeLetsTheNextOneIn(t *testing.T) {
 	t.Parallel()
 	q := newFakeQueue(t)
@@ -531,10 +479,6 @@ func TestNoWaitDoesNotPassAnEarlierChange(t *testing.T) {
 		t.Errorf("its turn: exit code = %d, queue %q", code, q.line(t).Queued)
 	}
 }
-
-type writerFunc func(string)
-
-func (f writerFunc) Write(p []byte) (int, error) { f(string(p)); return len(p), nil }
 
 func TestWaitingEndsWhenTheLineCannotBeRead(t *testing.T) {
 	t.Parallel()
