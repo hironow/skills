@@ -22,7 +22,13 @@ const (
 	patSafeLockVal = `^[A-Za-z0-9._/+-]+$`
 )
 
-func ParseLock(data string) (Lock, error) {
+func ParseLock(data string) (Lock, error) { return parseLock(data, true) }
+
+// ParseLockOfAnyRelease reads the lock of an older or a newer release, which may have keys that this tbd does not know. It
+// takes only what says which tbd to run.
+func ParseLockOfAnyRelease(data string) (Lock, error) { return parseLock(data, false) }
+
+func parseLock(data string, strict bool) (Lock, error) {
 	var lock Lock
 	seen := make(map[string]bool)
 	for i, raw := range strings.Split(data, "\n") {
@@ -33,6 +39,9 @@ func ParseLock(data string) (Lock, error) {
 		}
 		key, val, ok := strings.Cut(line, "=")
 		if !ok || key == "" {
+			if !strict {
+				continue
+			}
 			return Lock{}, fmt.Errorf("tbd.lock:%d: expected key=value", lineNo)
 		}
 		if seen[key] {
@@ -55,7 +64,9 @@ func ParseLock(data string) (Lock, error) {
 		case "sha256_windows_amd64":
 			lock.SHA256WindowsAMD64 = val
 		default:
-			return Lock{}, fmt.Errorf("tbd.lock:%d: unknown key %q", lineNo, key)
+			if strict {
+				return Lock{}, fmt.Errorf("tbd.lock:%d: unknown key %q", lineNo, key)
+			}
 		}
 	}
 	if err := lock.Validate(); err != nil {
