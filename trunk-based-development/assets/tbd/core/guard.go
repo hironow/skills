@@ -1130,28 +1130,10 @@ func (s *evalState) checkRemoteOnlyName(name Word) {
 }
 
 func (s *evalState) judgeXargs(args []Word) {
-	i := 0
-	placeholder := "{}"
-	for i < len(args) {
-		v := args[i].Value
-		if mark, ok := strings.CutPrefix(v, "-I"); ok {
-			placeholder = cmp.Or(mark, args[min(i+1, len(args)-1)].Value)
-		}
-		switch v {
-		case "-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-R", "-s", "-S",
-			"--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var":
-			i += 2
-		default:
-			if strings.HasPrefix(v, "-") {
-				i++
-				continue
-			}
-			goto found
-		}
+	seg, placeholder := xargsCommand(args)
+	if len(seg) == 0 {
+		return
 	}
-	return
-found:
-	seg := slices.Clone(args[i:])
 	s.runsUnseenCode = s.runsUnseenCode || !s.onlyReads(seg)
 	for i := range seg {
 		seg[i].Value = strings.ReplaceAll(seg[i].Value, placeholder, "{}")
@@ -1168,4 +1150,27 @@ found:
 		return
 	}
 	s.judgeRunCommand(seg)
+}
+
+// xargsCommand returns the command that xargs runs, and the mark in it that
+// stands for the input.
+func xargsCommand(args []Word) (command []Word, placeholder string) {
+	placeholder = "{}"
+	for i := 0; i < len(args); {
+		v := args[i].Value
+		if mark, ok := strings.CutPrefix(v, "-I"); ok {
+			placeholder = cmp.Or(mark, args[min(i+1, len(args)-1)].Value)
+		}
+		switch v {
+		case "-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-R", "-s", "-S",
+			"--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var":
+			i += 2
+		default:
+			if !strings.HasPrefix(v, "-") {
+				return slices.Clone(args[i:]), placeholder
+			}
+			i++
+		}
+	}
+	return nil, placeholder
 }

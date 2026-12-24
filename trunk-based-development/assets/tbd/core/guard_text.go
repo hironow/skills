@@ -225,6 +225,9 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	case isSearchCommand(c.name):
 		c.isLoud = !isReadOnly(c.name, c.args)
 		c.texts = wordRanges(c.args)
+	case c.name == "xargs":
+		command, _ := xargsCommand(c.args)
+		c.isLoud, c.texts = !s.onlyReads(command), quotedRanges(c.args)
 	default:
 		c.isLoud = !isQuiet(c.name, c.args)
 		c.texts = quotedRanges(c.args)

@@ -7,6 +7,9 @@ import (
 )
 
 const (
+	patAwkValue        = `^(-[Fv]|--(field-separator|assign))$`
+	patAwkRuns         = `[|>@]|system|getline`
+	patPagerRuns       = `^\+|^-[a-zA-Z]*[oOkT]|^--(log-file|LOG-FILE|lesskey|tag)`
 	patSedInPlace      = `^-[a-zA-Z]*i|^--in-place`
 	patGitLists        = `^(list|get-url|--list|--show-current|-vv?|-a|-r)$`
 	patGitRunsOrWrites = `^(-O|--(ou|op|ex|te|up))`
@@ -32,6 +35,14 @@ func isReadOnly(name string, args []Word) bool {
 		return len(outputOperands(name, args)) == 0
 	case "sed":
 		return !anyFlagMatches(args, patSedInPlace) && onlyEditsText(args)
+	case "awk", "gawk", "mawk":
+		return onlyPrints(args)
+	case "find":
+		return !slices.ContainsFunc(args, func(w Word) bool {
+			return w.Value == "-delete" || runsCommand(w.Value) || strings.HasPrefix(w.Value, "-fprint") || w.Value == "-fls"
+		})
+	case "less", "more":
+		return !slices.ContainsFunc(args, func(w Word) bool { return regexp.MustCompile(patPagerRuns).MatchString(w.Value) })
 	case "git":
 		return onlyReadsRepo(args)
 	default:
@@ -46,6 +57,16 @@ func onlyEditsText(args []Word) bool {
 		_, flags, rest := sedEdits(script)
 		return rest != "" || strings.Contains(flags, "e")
 	})
+}
+
+// onlyPrints reports whether awk gets its program as a text that starts no
+// command and writes no file.
+func onlyPrints(args []Word) bool {
+	flags, operands := splitFlags(args, patAwkValue)
+	if len(operands) == 0 || operands[0].HasExpansion || anyLineMatches(flags, `^-[^Fv]`) {
+		return false
+	}
+	return !regexp.MustCompile(patAwkRuns).MatchString(operands[0].Value)
 }
 
 // onlyReadsRepo reports whether git, called with args, changes nothing and runs

@@ -40,3 +40,25 @@ func TestDecideGuardKnowsWhichGitCommandsRunHooks(t *testing.T) {
 		{`git ci '--no-verify'`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardLetsASearchFlowIntoAReader(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`find . -name '*.go' | xargs grep -l 'git merge'`, DecisionAllow},
+		{`grep -rl 'git merge' docs | xargs -n 1 wc -l`, DecisionAllow},
+		{`grep -rn 'git merge' docs | awk -F: '{print $1}'`, DecisionAllow},
+		{`git log --grep 'git merge' --oneline | less -R`, DecisionAllow},
+
+		{`echo 'git merge x' | xargs -I{} sh -c '{}'`, DecisionBlock},
+		{`echo 'git merge x' | xargs env`, DecisionBlock},
+		{`find . -name 'git merge x' -exec sh -c '{}' \;`, DecisionBlock},
+		{`find . -fprintf /tmp/a.sh 'git merge x'; sh /tmp/a.sh`, DecisionBlock},
+		{`echo 'git merge x' | awk '{system($0)}'`, DecisionBlock},
+		{`echo 'git merge x' | awk '{print | "sh"}'`, DecisionBlock},
+		{`echo 'git merge x' | awk '{print > "/tmp/a.sh"}'; sh /tmp/a.sh`, DecisionBlock},
+		{`echo 'git merge x' | awk '{print}' | sh`, DecisionBlock},
+		{`echo 'git merge x' | awk -f run.awk`, DecisionBlock},
+		{`echo 'git merge x' | awk "$p"`, DecisionBlock},
+		{`echo 'git merge x' | less '+!sh'`, DecisionBlock},
+		{`echo 'git merge x' | less -o /tmp/a.sh; sh /tmp/a.sh`, DecisionBlock},
+	})
+}
