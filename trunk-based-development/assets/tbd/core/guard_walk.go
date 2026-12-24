@@ -54,6 +54,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.endProcess(leave())
 			s.keepOutput(ev.Words[0].Value, output)
 		case EventPipeline:
+			s.pipelines++
 			enter()
 		case EventPipe:
 			s.inputs = append(slices.Clip(s.inputs), s.printed[open[len(open)-1].printed:]...)

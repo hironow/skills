@@ -83,6 +83,9 @@ func (s *evalState) writeTexts(file Word, texts []string, replaces bool) {
 // textsIn returns what a file can hold: each text that went into it, and all
 // of them in a row.
 func (s *evalState) textsIn(file Word) []string {
+	if len(s.written.texts) == 0 {
+		return nil
+	}
 	var texts []string
 	for _, name := range s.filePaths(file) {
 		parts := s.written.texts[name]

@@ -253,6 +253,34 @@ func checkWork(t *testing.T, name string, work func()) {
 	}
 }
 
+// ordinaryScript repeats the commands of an ordinary session, each time with
+// other names.
+func ordinaryScript(rounds int) string {
+	session := `git add -A && git commit -m "feat: add part_N (Refs #N)" -m "Assisted-by: claude-code:opus"
+git commit -F - <<'EOF'
+fix: explain why --no-verify is refused (Refs #N)
+
+The guard blocks git push --force and git merge.
+EOF
+cat > /tmp/msg_N.txt <<'EOF'
+docs: say how git checkout -b is refused
+EOF
+git add docs/N && git commit -q -F /tmp/msg_N.txt && rm /tmp/msg_N.txt
+for f in $(git diff --name-only HEAD~N); do gofmt -l "$f"; done
+rg -l part_N src | xargs sed -i 's/part_N/piece_N/'
+find . -name 'N*.go' -newer go.mod -exec grep -n part_N {} +
+D=src/N; cd "$D" && go test ./... 2>&1 | tail -20; cd ..
+grep -rn "core.hooksPath N" docs | head -5 || echo "none in N"
+if [ -f out_N.json ]; then jq '.items[] | .name' out_N.json > names_N.txt; fi
+sed -i.bak -e 's/N/M/g' README.md; git diff --stat | cat
+`
+	var script strings.Builder
+	for i := range rounds {
+		script.WriteString(strings.ReplaceAll(session, "N", strconv.Itoa(i)))
+	}
+	return script.String()
+}
+
 func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 	manyValues := "for a in" + numberedWords(256)
 	for name, command := range map[string]string{
@@ -285,6 +313,10 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 			DecideGuard(in)
 		})
 	}
+}
+
+func TestDecideGuardLetsAnOrdinarySessionPass(t *testing.T) {
+	checkGuardCases(t, []guardCase{{ordinaryScript(1), DecisionAllow}, {ordinaryScript(60), DecisionAllow}})
 }
 
 func TestDecideGuardFollowsEachPassOfALoop(t *testing.T) {

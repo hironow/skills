@@ -325,7 +325,8 @@ type evalState struct {
 	written          writtenFiles
 	codeDepth        int
 	codeBytes        int
-	xargsCommands    [][]Word
+	xargsRuns        []xargsRun
+	pipelines        int
 	mayRunElsewhere  bool
 	values           map[string][][]string
 	current          map[string][][]string
@@ -1129,6 +1130,12 @@ func (s *evalState) checkRemoteOnlyName(name Word) {
 	}
 }
 
+// xargsRun is a command that xargs runs, and the number of its pipeline.
+type xargsRun struct {
+	command  []Word
+	pipeline int
+}
+
 func (s *evalState) judgeXargs(args []Word) {
 	seg, placeholder := xargsCommand(args)
 	if len(seg) == 0 {
@@ -1139,7 +1146,7 @@ func (s *evalState) judgeXargs(args []Word) {
 	for i := range seg {
 		seg[i].Value = strings.ReplaceAll(seg[i].Value, placeholder, "{}")
 	}
-	s.xargsCommands = append(s.xargsCommands, seg)
+	s.xargsRuns = append(s.xargsRuns, xargsRun{seg, s.pipelines})
 	for _, text := range s.inputs {
 		if s.listed[text] {
 			s.judgeRunCommand(fillXargs(seg, text))

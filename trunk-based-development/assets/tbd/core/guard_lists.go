@@ -168,6 +168,9 @@ func isSelected(specs []Word, name string) bool {
 
 // filterList drops the listed files that a search command does not let through.
 func (s *evalState) filterList(name string, args []Word) {
+	if len(s.listed) == 0 {
+		return
+	}
 	flags, operands := splitFlags(args, patSearchValue)
 	if len(operands) != 1 || operands[0].HasExpansion || anyLineMatches(flags, patSearchesFor) || anyLineMatches(flags, patSearchCounts) {
 		return

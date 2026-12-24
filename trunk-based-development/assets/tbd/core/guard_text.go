@@ -366,8 +366,9 @@ func copiesInput(name string, args []Word) bool {
 
 // setsDefault reports whether an argument such as ${x:=word} sets a variable.
 func setsDefault(args []Word) bool {
-	reSetsDefault := regexp.MustCompile(patSetsDefault)
-	return slices.ContainsFunc(args, func(w Word) bool { return reSetsDefault.MatchString(w.Source) })
+	return slices.ContainsFunc(args, func(w Word) bool {
+		return strings.Contains(w.Source, "=") && regexp.MustCompile(patSetsDefault).MatchString(w.Source)
+	})
 }
 
 // isQuiet reports whether a command runs neither a text nor a file.

@@ -227,14 +227,12 @@ func withoutExcluded(args []Word) []Word {
 // judgeSedScripts judges the files that the command w of sed writes, and the
 // commands that e runs.
 func (s *evalState) judgeSedScripts(args []Word) {
+	reWrites, reRuns := regexp.MustCompile(patSedWrites), regexp.MustCompile(patSedRuns)
 	for _, script := range sedScripts(args) {
-		for _, m := range regexp.MustCompile(patSedWrites).FindAllStringSubmatch(script, -1) {
-			for _, dir := range s.all() {
-				file := resolvePath(s.goos, dir, slashPath(s.goos, m[1]))
-				s.writesGuardrail = s.writesGuardrail || s.canBeGuardPath(file)
-			}
+		for _, m := range reWrites.FindAllStringSubmatch(script, -1) {
+			s.writesGuardrail = s.writesGuardrail || slices.ContainsFunc(s.resolveAll(slashPath(s.goos, m[1])), s.canBeGuardPath)
 		}
-		for _, m := range regexp.MustCompile(patSedRuns).FindAllStringSubmatch(script, -1) {
+		for _, m := range reRuns.FindAllStringSubmatch(script, -1) {
 			s.judgeShellCode([]Word{{Value: m[1]}})
 		}
 		texts, flags, _ := sedEdits(script)
@@ -332,8 +330,7 @@ func (s *evalState) writeCopies(files []Word) {
 func (s *evalState) writeCopiedNames(target Word, files []Word) {
 	for _, f := range files {
 		name := path.Base(slashPath(s.goos, f.Value))
-		for _, dir := range s.all() {
-			copied := resolvePath(s.goos, dir, slashPath(s.goos, target.Value)+"/"+name)
+		for _, copied := range s.resolveAll(slashPath(s.goos, target.Value) + "/" + name) {
 			if s.collectOnly {
 				addAncestorDirs(s.goos, s.seenDirs, copied)
 			}
@@ -346,8 +343,9 @@ func (s *evalState) writeCopiedNames(target Word, files []Word) {
 
 // judgePatches judges the files that a patch in the script names.
 func (s *evalState) judgePatches() {
+	rePatchedFile := regexp.MustCompile(patPatchedFile)
 	for _, text := range s.texts {
-		for _, m := range regexp.MustCompile(patPatchedFile).FindAllStringSubmatch(text, -1) {
+		for _, m := range rePatchedFile.FindAllStringSubmatch(text, -1) {
 			if s.namesGuardRail(strings.TrimSpace(m[1])) {
 				s.writesGuardrail = true
 			}

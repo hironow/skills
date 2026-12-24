@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,14 +27,90 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 	if s.readsPatch {
 		s.judgePatches()
 	}
-	for _, command := range s.xargsCommands {
-		for _, text := range s.texts {
-			if !s.spend(judgeCost + len(text)) {
+	s.judgeXargsCommands()
+}
+
+// judgeXargsCommands judges each command that xargs runs with each text of the
+// script. What a command prints can only reach the next one of its pipeline. A
+// command or a text that comes again counts once.
+func (s *evalState) judgeXargsCommands() {
+	texts, isJudged := uniqueTexts(s.texts), map[string]bool{}
+	names := s.fileNames(texts)
+	var last xargsRun
+	var printed []string
+	for i, run := range s.xargsRuns {
+		inputs := texts
+		isPassedOn := i+1 < len(s.xargsRuns) && s.xargsRuns[i+1].pipeline == run.pipeline
+		if !isPassedOn && s.takesOnlyFiles(run.command) {
+			inputs = names
+		}
+		if run.pipeline == last.pipeline {
+			inputs = uniqueTexts(slices.Concat(inputs, printed))
+		}
+		last, printed = run, nil
+		source := joinWords(run.command, wordSource) + "\x00" + joinWords(run.command, wordValue)
+		if isJudged[source] && len(printed) == 0 {
+			continue
+		}
+		isJudged[source] = true
+		before := len(s.texts)
+		for _, text := range inputs {
+			if !s.spend(judgeCost + len(text) + len(s.written.texts)/8) {
 				return
 			}
-			s.judgeRunCommand(fillXargs(command, text))
+			files := s.written.texts
+			s.written.texts = maps.Clone(files)
+			s.judgeRunCommand(fillXargs(run.command, text))
+			s.written.texts = files
+		}
+		printed = s.texts[before:]
+	}
+}
+
+// fileNames returns the words of the texts that matter to a command that takes
+// them for names of files: guard rails and flags. A plain name stands for the rest.
+func (s *evalState) fileNames(texts []string) []string {
+	names := []string{"x"}
+	for _, text := range texts {
+		mentions := s.mentionsGuardPath(text)
+		for word := range strings.FieldsSeq(text) {
+			if strings.HasPrefix(strings.TrimLeft(word, `"'`), "-") || mentions && s.mentionsGuardPath(word) {
+				names = append(names, word)
+			}
 		}
 	}
+	return uniqueTexts(names)
+}
+
+// takesOnlyFiles reports whether a command of xargs takes each word of its
+// input for the name of a file, unless it is a flag.
+func (s *evalState) takesOnlyFiles(command []Word) bool {
+	idx, _ := findCommand(s.goos, command)
+	if idx > 0 || len(command) == 0 {
+		return false
+	}
+	switch nameAt(s.goos, command, 0) {
+	case "git", "find", "awk", "gawk", "mawk":
+		return false
+	case "sed":
+		scripts := sedScripts(command[1:])
+		if len(scripts) == 0 || slices.ContainsFunc(scripts, func(script string) bool { return strings.Contains(script, "{}") }) {
+			return false
+		}
+	}
+	return s.runsNoCode(command)
+}
+
+func uniqueTexts(texts []string) []string {
+	isKnown := make(map[string]bool, len(texts))
+	var unique []string
+	for _, text := range texts {
+		if !isKnown[text] {
+			isKnown[text] = true
+			unique = append(unique, text)
+		}
+	}
+	return unique
 }
 
 // judgeTraps judges the code of each trap that a process set, where it runs: at
