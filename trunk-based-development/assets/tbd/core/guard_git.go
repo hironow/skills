@@ -159,7 +159,16 @@ func (s *evalState) judgeGitFiles(sub string, args []Word) {
 	case "rev-parse":
 		s.printGitPaths(args)
 	case "ls-files":
-		s.listTrackedFiles(args)
+		flags, specs := splitFlags(args, patLsFilesValue)
+		if !anyLineMatches(flags, patLsFilesChanged) {
+			s.listTrackedFiles(specs)
+		}
+	case "ls-tree":
+		s.listTrackedFiles(operands(args)[min(1, len(operands(args))):])
+	case "grep":
+		if found := newSearch("git grep", args); found.namesFiles() {
+			s.listTrackedFiles(found.starts)
+		}
 	case "diff", "log", "show":
 		s.writeFlagValues(args, "", "--output")
 	case "format-patch":

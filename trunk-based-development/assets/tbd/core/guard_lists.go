@@ -105,12 +105,8 @@ func fdFinds(args []Word, flags []string, operands []Word, file foundFile) bool 
 	return err != nil || re.MatchString(text)
 }
 
-// listTrackedFiles lists the guard rails that git ls-files prints.
-func (s *evalState) listTrackedFiles(args []Word) {
-	flags, specs := splitFlags(args, patLsFilesValue)
-	if anyLineMatches(flags, patLsFilesChanged) {
-		return
-	}
+// listTrackedFiles lists the guard rails that git prints for pathspecs.
+func (s *evalState) listTrackedFiles(specs []Word) {
 	for _, name := range s.trackedRails(specs) {
 		s.list(name)
 	}

@@ -137,6 +137,7 @@ func (s *evalState) passFilesOn(name string, args []Word, redirects []Redirect) 
 	if isSearchCommand(name) {
 		s.filterList(name, args)
 	}
+	s.listSearched(name, args)
 	textsIn := func(f Word) []string {
 		if isStandardInput(f.Value) {
 			return appendTexts(s.inputs, redirects)
