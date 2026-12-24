@@ -625,3 +625,30 @@ func TestApplyRunsOn(t *testing.T) {
 		}
 	}
 }
+
+func TestParsersRefuseHalfAnAnswer(t *testing.T) {
+	for _, slug := range []string{"repo", "/repo", "owner/", ""} {
+		if owner, repo, err := SplitRepoSlug(slug); err == nil {
+			t.Errorf("%q is read as %q and %q", slug, owner, repo)
+		}
+	}
+	for _, ref := range []string{"a//b", "a/./b", "a/../b", "/"} {
+		if got, err := EscapeRefSegments(ref); err == nil {
+			t.Errorf("%q is read as %q", ref, got)
+		}
+	}
+	for _, record := range []string{"-\t1\tp", "1\t-\tp", "x\t1\tp", "1\tx\tp"} {
+		if got := ParseGitNumstatZ([]byte(record)); len(got) != 1 || !got[0].Binary || got[0].Added != 0 {
+			t.Errorf("%q: got %+v", record, got)
+		}
+	}
+	if all, deleted := ParseGitChangedFilesZ([]byte("\x00a\x00D\x00\x00M\x00b\x00")); !slices.Equal(all, []string{"b"}) || len(deleted) != 0 {
+		t.Errorf("got %q and %q", all, deleted)
+	}
+	if got := TailNonEmptyLines("a\n", 3); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("fewer lines than asked for: got %q", got)
+	}
+	if got := shortSHA("abc"); got != "abc" {
+		t.Errorf("a short sha: got %q", got)
+	}
+}

@@ -82,6 +82,10 @@ func TestCompileConfigErrors(t *testing.T) {
 		{"external check of GitHub Actions", RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{AppID: &actions, Name: strPtr("ci")}}, "is GitHub Actions"},
 		{"external check without a name", RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{AppID: &appID}}, "check name is required"},
 		{"external check without time", RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{AppID: &appID, Name: strPtr("ci"), WaitMinutes: intPtr(0)}}, "external_check.wait_minutes must be > 0"},
+		{"bad release prefix", RawConfig{SchemaVersion: intPtr(1), ReleasePrefix: strPtr("/")}, "release_prefix must end with /"},
+		{"empty workflow", RawConfig{SchemaVersion: intPtr(1), PostlandWorkflows: []string{""}}, "postland_workflows[0]"},
+		{"non-positive max_files", RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{MaxFiles: intPtr(0)}}, "max_files must be > 0"},
+		{"non-positive max_unintegrated_hours", RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{MaxUnintegratedHours: intPtr(0)}}, "max_unintegrated_hours must be > 0"},
 		{"non-positive max_lines", RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{MaxLines: intPtr(0)}}, "max_lines must be > 0"},
 	}
 	for _, tc := range cases {
@@ -204,5 +208,76 @@ func TestEvalBuildNeededAndPlan(t *testing.T) {
 	localPlan, err := PlanBuild(cfg, StageLocal)
 	if err != nil || localPlan.Retries != 0 {
 		t.Fatalf("expected local retries 0, got %+v, %v", localPlan, err)
+	}
+}
+
+func TestCompileConfigTakesTheListsOfTheRepository(t *testing.T) {
+	lists := func(c *Config) [][]string {
+		return [][]string{c.Limits.SizeExclude, c.Policy.TestPaths, c.Policy.SkipPatterns, c.Policy.AgentLogins}
+	}
+	ours := mustCompile(t, RawConfig{
+		SchemaVersion: intPtr(1), QueuePrefix: strPtr("q/"),
+		Limits: &RawLimitsConfig{SizeExclude: []string{"a"}},
+		Policy: &RawPolicyConfig{TestPaths: []string{"b"}, SkipPatterns: []string{"c"}, AgentLogins: []string{"d"}},
+	})
+	if got, want := lists(ours), [][]string{{"a"}, {"b"}, {"c"}, {"d"}}; !slices.EqualFunc(got, want, slices.Equal) || ours.QueuePrefix != "q/" {
+		t.Errorf("got %q and %q", got, ours.QueuePrefix)
+	}
+	defaults := mustCompile(t, RawConfig{SchemaVersion: intPtr(1)})
+	partly := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{}, Policy: &RawPolicyConfig{}})
+	if got, want := lists(partly), lists(defaults); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("sections without lists: got %q, want the defaults %q", got, want)
+	}
+}
+
+func TestLockRefusesUnsafeValues(t *testing.T) {
+	hex := strings.Repeat("a1", 32)
+	valid := Lock{Version: "0.1.0", ReleaseRepo: "o/r", TagPrefix: "tbd/v", SHA256LinuxAMD64: hex, SHA256LinuxARM64: hex, SHA256DarwinARM64: hex, SHA256WindowsAMD64: hex}
+	if err := valid.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"a..b", "a b", ""} {
+		version, prefix := valid, valid
+		version.Version, prefix.TagPrefix = value, value
+		if version.Validate() == nil || prefix.Validate() == nil {
+			t.Errorf("%q is accepted as the version or as the tag prefix", value)
+		}
+	}
+	if _, err := ParseLock("=value\n"); err == nil || !strings.Contains(err.Error(), "expected key=value") {
+		t.Errorf("a value without a key: got %v", err)
+	}
+}
+
+func TestDatesOfFlagsAndQuarantine(t *testing.T) {
+	for date, want := range map[string]int{"1970-01-01": 0, "1970-03-01": 59, "2000-02-29": 11016, "2026-12-23": 20810, "1969-12-31": -1} {
+		if got, err := ParseDateDays(date); err != nil || got != want {
+			t.Errorf("%s: got %d, %v, want %d", date, got, err, want)
+		}
+	}
+	for _, date := range []string{"2026-02-29", "2100-02-29", "2026-13-01", "2026-00-01", "2026-01-00", "2026-04-31", "2026/01/01", "2026-1-1", "soon"} {
+		if got, err := ParseDateDays(date); err == nil {
+			t.Errorf("%s is accepted as %d", date, got)
+		}
+	}
+	const today = 20810 // 2026-12-23
+	for _, tc := range []struct {
+		kind, date string
+		wantIssue  bool
+	}{
+		{"release", "2026-12-22", true},
+		{"release", "2026-12-23", false},
+		{"release", "2027-01-06", false},
+		{"release", "2027-01-07", true},
+		{"ops", "2027-12-31", false},
+		{"ops", "soon", true},
+	} {
+		if got := FlagAuditIssues([]FlagEntry{{Name: "f", Type: tc.kind, RemoveBy: tc.date}}, today, 14); (len(got) == 1) != tc.wantIssue {
+			t.Errorf("a %s flag until %s: got %q", tc.kind, tc.date, got)
+		}
+	}
+	for date, wantIssue := range map[string]bool{"2026-12-22": true, "2026-12-23": false, "2026-12-26": false, "2026-12-27": true} {
+		if got := QuarantineAuditIssues([]QuarantineEntry{{TestID: "t", Expires: date}}, today); (len(got) == 1) != wantIssue {
+			t.Errorf("a quarantine until %s: got %q", date, got)
+		}
 	}
 }
