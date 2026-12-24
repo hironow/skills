@@ -28,7 +28,6 @@ func (s *evalState) judgeFd(args []Word) {
 	if runs >= 0 {
 		var size int
 		command, size = foundCommand(args[runs+1:])
-		s.judgeRunCommand(command)
 		args = slices.Concat(args[:runs], args[runs+1+size:])
 		if !slices.ContainsFunc(command, func(w Word) bool { return regexp.MustCompile(`\{[/.]*\}`).MatchString(w.Value) }) {
 			command = append(slices.Clip(command), Word{Value: "{}", Source: "{}"})
@@ -38,6 +37,9 @@ func (s *evalState) judgeFd(args []Word) {
 	starts := operands[min(1, len(operands)):]
 	if len(starts) == 0 {
 		starts = []Word{{Value: "."}}
+	}
+	if command != nil {
+		s.judgeRunCommand(s.onPlainFile(command, starts))
 	}
 	seesHidden := anyLineMatches(flags, `^-[a-zA-Z]*[Hu]|^--(hidden|unrestricted)$`)
 	for _, start := range starts {

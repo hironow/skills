@@ -490,8 +490,11 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 	switch name {
 	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
-		s.writeAllOperands(args)
 		flags, trees := splitFlags(args, noFlagTakesValue)
+		if (name == "chown" || name == "chgrp") && !hasFlag(flags, "--reference", "--ref") {
+			trees = trees[min(1, len(trees)):]
+		}
+		s.writeAllOperands(trees)
 		if name == "mv" {
 			trees = trees[:max(0, len(trees)-1)]
 			s.changeTrees([]string{name}, trees, name)
