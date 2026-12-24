@@ -32,13 +32,17 @@ func holdsGuardName(p string, isName func(part, name string) bool) bool {
 }
 
 // holdsGuardedName reports whether a path in a directory of guard rails is one
-// of them. The directory itself counts, except .git.
+// of them. The directory itself counts, except .git. Claude Code keeps its own
+// notes about each project in .claude/projects.
 func holdsGuardedName(dir, inner string, isName func(part, name string) bool) bool {
 	names := guardedNames(dir)
+	first, rest, _ := strings.Cut(inner, "/")
+	if dir == ".claude" && first == "projects" && !strings.ContainsAny(rest, "$`(") && !strings.Contains("/"+rest, "/.") {
+		return false
+	}
 	if names == nil || inner == "" {
 		return dir != ".git"
 	}
-	first, rest, _ := strings.Cut(inner, "/")
 	return slices.ContainsFunc(names, func(name string) bool {
 		return isName(first, name) && (rest == "" || isGuardDir(name))
 	})

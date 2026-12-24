@@ -409,6 +409,8 @@ func TestDecideGuardDriveLikeSegments(t *testing.T) {
 		{"D: names no repository on unix", "linux", "Edit", "", "D:/other/.github/workflows/ci.yaml", DecisionAsk},
 		{"C: is a drive on windows", "windows", "Bash", "C:/repo/.githooks", "rm C:/../pre-push", DecisionAllow},
 		{"file outside the guardrails", "windows", "Edit", "", "C:/repo/src/x:/../main.go", DecisionAllow},
+		{"notes of Claude Code", "windows", "Write", "", "C:/home/u/.claude/projects/C--repo/memory/MEMORY.md", DecisionAllow},
+		{"settings of Claude Code", "windows", "Write", "", "C:/home/u/.claude/settings.json", DecisionAsk},
 	} {
 		in := GuardInput{GOOS: tc.goos, ToolName: tc.tool, CWD: tc.cwd, DotGitDirs: dotGit}
 		if tc.tool == "Bash" {

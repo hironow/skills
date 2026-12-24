@@ -96,6 +96,24 @@ func TestDecideGuardKnowsWhatACommandDoesWithAFoundFile(t *testing.T) {
 	})
 }
 
+func TestDecideGuardLeavesTheNotesOfClaudeCodeAlone(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`echo "- a" >> ~/.claude/projects/repo/memory/MEMORY.md`, DecisionAllow},
+		{`for f in $(cat list); do rm "$f"; done; ls ~/.claude/projects`, DecisionAllow},
+		{`cp notes.md "$HOME/.claude/projects/repo/memory/"`, DecisionAllow},
+		{`rm ~/.claude/projects/repo/memory/*.md`, DecisionAllow},
+
+		{`rm ~/.claude/projects/../settings.json`, DecisionAsk},
+		{`cd ~/.claude/projects && rm ../settings.json`, DecisionAsk},
+		{`rm ".claude/projects/$x/settings.json"`, DecisionAsk},
+		{`rm .claude/projects/.*/settings.json`, DecisionAsk},
+		{`rm .claude/p*/../settings.json`, DecisionAsk},
+		{`rm .claude/projects/a/.claude/settings.json`, DecisionAsk},
+		{`rm .claude/projects.sh`, DecisionAsk},
+		{`rm -r .claude/*`, DecisionAsk},
+	})
+}
+
 func TestDecideGuardKnowsAPlaceApartFromTheRepository(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`tar czf "/tmp/b-$(date +%F).tgz" .githooks`, DecisionAllow},
