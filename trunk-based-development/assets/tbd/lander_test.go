@@ -57,6 +57,62 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
+var sharedQueueGH struct {
+	sync.Once
+	bin string
+}
+
+// queueGH is a gh that shows the runs in its own directory. The first test builds it.
+func queueGH(t *testing.T) string {
+	t.Helper()
+	sharedQueueGH.Do(func() {
+		built, err := filepath.Glob(filepath.Join(buildFakeGH(t, `package main
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func main() {
+	program, _ := os.Executable()
+	endpoint, _ := url.Parse(os.Args[len(os.Args)-1])
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(filepath.Dir(program), name))
+		return string(data)
+	}
+	id := endpoint.Query().Get("branch")
+	if id != "" {
+		fmt.Printf("{\"workflow_runs\":[%s]}", read(strings.ReplaceAll(id, "/", "_")))
+		return
+	}
+	parts := strings.Split(endpoint.Path, "/")
+	for i, p := range parts {
+		if (p == "runs" || p == "jobs") && i+1 < len(parts) {
+			fmt.Print(read(parts[i+1] + strings.Join(parts[i+2:], "-")))
+			return
+		}
+	}
+	fmt.Print("[]")
+}
+`), "gh*"))
+		if err != nil || len(built) != 1 {
+			t.Fatalf("built %v: %v", built, err)
+		}
+		bin := filepath.Join(sharedDir, "queue-"+filepath.Base(built[0]))
+		if err := os.Rename(built[0], bin); err != nil {
+			t.Fatal(err)
+		}
+		sharedQueueGH.bin = bin
+	})
+	if sharedQueueGH.bin == "" {
+		t.Fatal("another test could not build the fake gh")
+	}
+	return sharedQueueGH.bin
+}
+
 func newFakeQueue(t *testing.T) *fakeQueue {
 	t.Helper()
 	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, attempt: 1, refused: map[int]submission{}, beforeLanding: func(submission) bool { return true }}
@@ -71,37 +127,10 @@ func newFakeQueue(t *testing.T) *fakeQueue {
 	}
 	q.cfg = cfg
 	q.gh = newGHClient()
-	q.gh.bin = filepath.Join(buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
-)
-
-func main() {
-	endpoint, _ := url.Parse(os.Args[len(os.Args)-1])
-	read := func(name string) string {
-		data, _ := os.ReadFile(filepath.Join(%q, name))
-		return string(data)
+	q.gh.bin = filepath.Join(q.runs, filepath.Base(queueGH(t)))
+	if err := os.Link(queueGH(t), q.gh.bin); err != nil {
+		t.Fatal(err)
 	}
-	id := endpoint.Query().Get("branch")
-	if id != "" {
-		fmt.Printf("{\"workflow_runs\":[%%s]}", read(strings.ReplaceAll(id, "/", "_")))
-		return
-	}
-	parts := strings.Split(endpoint.Path, "/")
-	for i, p := range parts {
-		if (p == "runs" || p == "jobs") && i+1 < len(parts) {
-			fmt.Print(read(parts[i+1] + strings.Join(parts[i+2:], "-")))
-			return
-		}
-	}
-	fmt.Print("[]")
-}
-`, q.runs)), "gh")
 	return q
 }
 
