@@ -30,6 +30,7 @@ type Word struct {
 	HasCmdSubst       bool
 	HasOtherExpansion bool
 	Expansions        []Expansion
+	wasFilled         bool
 }
 
 type Redirect struct {
@@ -239,6 +240,7 @@ type evalState struct {
 	codeBytes        int
 	xargsCommands    [][]Word
 	mayRunElsewhere  bool
+	values           map[string][][]string
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
@@ -249,6 +251,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		collectOnly:    collectOnly,
 		seenDirs:       make(map[string]bool),
 		seenRemotes:    make(map[RemoteBranchKey]bool),
+		values:         make(map[string][][]string),
 		runsUnseenCode: in.Script.HasUnseenCode,
 	}
 }
@@ -287,6 +290,10 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		switch ev.Kind {
 		case EventCommand:
 			s.judgeCommand(ev)
+		case EventAssign:
+			for _, a := range ev.Assignments {
+				s.assign(a)
+			}
 		case EventSubshellEnter:
 			subshells = append(subshells, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
 		case EventSubshellExit:
@@ -364,7 +371,7 @@ func (s *evalState) enterDirectory(w Word) {
 	}
 }
 
-func (s *evalState) judgeCommand(ev ScriptEvent) {
+func (s *evalState) judgeOnce(ev ScriptEvent) {
 	for _, r := range ev.Redirects {
 		if r.IsWrite {
 			s.writeTarget(r.Target)

@@ -175,3 +175,59 @@ func TestDecideGuardReadsCommandsBehindCommands(t *testing.T) {
 		{`for f in a b; do echo x; done > /tmp/out.md`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardFillsInVariables(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f=--force; git push origin "x" $f`, DecisionBlock},
+		{`f="--force"; git push origin "x" "$f"`, DecisionBlock},
+		{`f=" --force"; git push origin "x"$f`, DecisionBlock},
+		{`export f=--force && git push origin "x" ${f}`, DecisionBlock},
+		{`declare -r f=--force; git push origin "x" $f`, DecisionBlock},
+		{`local "f=--force"; git push origin "x" $f`, DecisionBlock},
+		{`f=--for; f+=ce; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; [ -n "$CI" ] && f=; git push origin "x" $f`, DecisionBlock},
+		{`git push origin "x" ${f:---force}`, DecisionBlock},
+		{`git push origin "x" ${CI:+--force}`, DecisionBlock},
+		{`git push origin "x" $(echo --force)`, DecisionBlock},
+		{`c=push; g=git; $g $c origin "x" --force`, DecisionBlock},
+		{`c='git push origin'; $c "x" --force`, DecisionBlock},
+		{`a=(push origin "x" --force); git "${a[@]}"`, DecisionBlock},
+		{`a=(push origin); a+=("x" --force); git "${a[@]}"`, DecisionBlock},
+		{`for o in 1 2 3 4 5 6 7 8 "--force" 9; do git push origin "x" $o; done`, DecisionBlock},
+		{`while read -r l; do git push origin "x" $f; f=--force; done`, DecisionBlock},
+		{`c='git push origin "x" --force'; eval "$c"`, DecisionBlock},
+		{`c='git push origin "x" --force'; bash -c "$c"`, DecisionBlock},
+		{`c='git push origin "x" --force'; echo "$c" | sh`, DecisionBlock},
+		{`c='git push origin "x" --force'; sh <<< "$c"`, DecisionBlock},
+		{"f=--force; sh <<EOF\ngit push origin \"x\" $f\nEOF", DecisionBlock},
+		{`f=--force; x=$(git push origin "x" $f)`, DecisionBlock},
+		{`f=--force bash -c 'git push origin "x" $f'`, DecisionBlock},
+
+		{`d=.git; rm ${d}hooks/pre-push`, DecisionAsk},
+		{`d=.git; echo x > "${d}hooks/pre-push"`, DecisionAsk},
+		{`d=.git; cd ${d}hooks; rm pre-push`, DecisionAsk},
+
+		{`f=--tags; git push origin "x" $f`, DecisionAllow},
+		{`m="say -n and x"; git commit -m "$m"`, DecisionAllow},
+		{`m="-n"; git commit -m "$m"`, DecisionAllow},
+		{`f='--force'; git push origin '$f'`, DecisionAllow},
+		{`a=(status --short); git "${a[@]}"`, DecisionAllow},
+		{`for f in a b; do git add "$f"; done`, DecisionAllow},
+		{`d=$(mktemp -d); rm -rf "$d"`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardBoundsVariables(t *testing.T) {
+	start := time.Now()
+	for _, command := range []string{
+		strings.Repeat("echo $(", 200) + "echo x" + strings.Repeat(")", 200),
+		"a=x\n" + strings.Repeat("a=$a$a\n", 60) + "git push origin $a",
+		strings.Repeat("a=$RANDOM$a; b=x$a; git log $a $b\n", 1500),
+		"for a in " + strings.Repeat("x y z w ", 1500) + "\ndo\n" + strings.Repeat("git log $a\n", 2000) + "done",
+	} {
+		DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)})
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("variables took %v", took)
+	}
+}

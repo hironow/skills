@@ -45,16 +45,13 @@ func fillXargs(command []Word, text string) []Word {
 
 // judgeRunCommand judges words that another command runs as a command.
 func (s *evalState) judgeRunCommand(words []Word) {
-	for _, w := range words {
-		s.codeBytes += len(w.Source)
-	}
-	if s.codeDepth == maxCodeDepth || s.codeBytes > maxCodeBytes {
+	if s.codeDepth == maxCodeDepth || !s.spend(len(joinWords(words, wordSource))) {
 		s.runsUnseenCode = true
 		return
 	}
 	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
 	s.codeDepth++
-	s.judgeCommand(ScriptEvent{Kind: EventCommand, Words: words})
+	s.judgeOnce(ScriptEvent{Kind: EventCommand, Words: words})
 	s.codeDepth--
 	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
 }
@@ -86,8 +83,7 @@ func (s *evalState) judgeOperandCommand(name string, args []Word) {
 // judgeCode judges a text that a command runs in the same shell. Code inside
 // code is read down to maxCodeDepth and up to maxCodeBytes in all.
 func (s *evalState) judgeCode(code string) {
-	s.codeBytes += len(code)
-	if s.codeDepth == maxCodeDepth || s.codeBytes > maxCodeBytes {
+	if s.codeDepth == maxCodeDepth || !s.spend(len(code)) {
 		s.runsUnseenCode = true
 		return
 	}
@@ -103,7 +99,7 @@ func (s *evalState) judgeCode(code string) {
 // judgeShellCode judges words that a command hands to a new shell: one word is
 // code, several are a command and its arguments.
 func (s *evalState) judgeShellCode(words []Word) {
-	code := joinWords(words, func(w Word) string { return w.Source })
+	code := joinWords(words, wordSource)
 	if len(words) == 1 {
 		code = words[0].Value
 		s.noteUnread(words)
@@ -217,7 +213,7 @@ func prefixCode(goos string, words []Word, idx int) []Word {
 			split, rest = rest[0], rest[1:]
 		}
 		if len(rest) > 0 {
-			split.Value += " " + joinWords(rest, func(w Word) string { return w.Source })
+			split.Value += " " + joinWords(rest, wordSource)
 		}
 		return []Word{split}
 	}
@@ -272,6 +268,16 @@ func (s *evalState) judgeRebaseCommands(args []Word) {
 	}
 }
 
+// isUnknownCommand reports whether only the line rules judge a command.
+func isUnknownCommand(name string) bool {
+	switch name {
+	case "eval", "trap", "xargs", "find", "cd", "pushd", "popd", "chown", "chgrp", "install", "ln", "source", ".":
+		return false
+	default:
+		return !isJudgedOperand(name) && !takesNoCommand(name)
+	}
+}
+
 func isJudgedOperand(name string) bool {
 	switch name {
 	case "git", "gh", "sh", "bash", "zsh", "fish", "dash", "ksh", "sed", "perl",
@@ -307,3 +313,5 @@ func joinWords(words []Word, text func(Word) string) string {
 }
 
 func wordValue(w Word) string { return w.Value }
+
+func wordSource(w Word) string { return w.Source }

@@ -1,5 +1,11 @@
 package core
 
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
 // Expansion is a part of a Word that a variable or a printed text fills in.
 // Start and End give its place in the word's Value.
 type Expansion struct {
@@ -17,4 +23,205 @@ type Assignment struct {
 	Words    []Word
 	Appends  bool
 	EachWord bool
+}
+
+const (
+	maxVariableValues = 256
+	maxValueBytes     = 4096
+	patPlainWord      = `^[-+\w@%=:,./]+$`
+)
+
+// spend counts work on code inside code. It reports false when the limit is
+// reached, and the code counts as unread.
+func (s *evalState) spend(size int) bool {
+	s.codeBytes += size
+	if s.codeBytes > maxCodeBytes {
+		s.runsUnseenCode = true
+		return false
+	}
+	return true
+}
+
+// judgeCommand judges a command as it is written, and once more for each value
+// that the script gives to its variables, the last value first.
+func (s *evalState) judgeCommand(ev ScriptEvent) {
+	for _, a := range ev.Assignments {
+		s.assign(a)
+	}
+	before := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	s.judgeOnce(ev)
+	after := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	words := slices.Clone(ev.Words)
+	for _, r := range ev.Redirects {
+		words = append(words, r.Target)
+	}
+	for round := range s.countRounds(words) {
+		filled := ScriptEvent{Kind: ev.Kind, Words: s.fillWords(ev.Words, round)}
+		for _, r := range ev.Redirects {
+			for _, target := range s.fillWords([]Word{r.Target}, round) {
+				text := r.Text
+				if r.IsHereString {
+					text = target.Value
+				}
+				filled.Redirects = append(filled.Redirects, Redirect{Target: target, IsWrite: r.IsWrite, Text: text})
+			}
+		}
+		if !s.spend(16 + len(joinWords(filled.Words, wordValue))) {
+			return
+		}
+		s.cwd, s.cwdUnresolved, s.cdCount = before.cwd, before.unresolved, before.cdCount
+		s.noteFilledText(filled.Words)
+		s.judgeOnce(filled)
+		s.cwd, s.cwdUnresolved, s.cdCount = after.cwd, after.unresolved, after.cdCount
+	}
+}
+
+// noteFilledText hands to the line rules the words that only they judge.
+func (s *evalState) noteFilledText(words []Word) {
+	idx, _ := findCommand(s.goos, words)
+	if idx < len(words) && isUnknownCommand(commandName(s.goos, words[idx].Value)) {
+		s.commandLines = append(s.commandLines, joinWords(words[idx:], wordSource))
+	}
+	reHumanText := regexp.MustCompile(patHumanTrailer + "|" + patHumanComment)
+	for _, w := range words {
+		if len(w.Expansions) == 0 && w.wasFilled && reHumanText.MatchString(w.Value) {
+			s.commandLines = append(s.commandLines, w.Value)
+		}
+	}
+}
+
+func (s *evalState) assign(a Assignment) {
+	for round := range max(1, s.countRounds(a.Words)) {
+		if round > 0 && !s.spend(16) {
+			return
+		}
+		var fields []string
+		for _, w := range s.fillWords(a.Words, round) {
+			if len(w.Value) > maxValueBytes {
+				s.runsUnseenCode = true
+				return
+			}
+			if a.EachWord {
+				s.addValue(a.Name, []string{w.Value})
+			}
+			fields = append(fields, w.Value)
+		}
+		if old := s.values[a.Name]; a.Appends && len(old) > 0 {
+			fields = appendFields(old[len(old)-1], fields)
+		}
+		if !a.EachWord {
+			s.addValue(a.Name, fields)
+		}
+	}
+}
+
+func appendFields(old, added []string) []string {
+	if len(old) == 1 && len(added) == 1 {
+		return []string{old[0] + added[0], old[0] + " " + added[0]}
+	}
+	return slices.Concat(old, added)
+}
+
+func (s *evalState) addValue(name string, fields []string) {
+	kept := slices.DeleteFunc(s.values[name], func(v []string) bool { return slices.Equal(v, fields) })
+	if len(kept) == maxVariableValues {
+		s.runsUnseenCode = true
+		kept = kept[1:]
+	}
+	s.values[name] = append(kept, fields)
+}
+
+func (s *evalState) valuesOf(e Expansion) [][]string {
+	var values [][]string
+	if e.Fallback != nil {
+		values = append(values, e.Fallback)
+	}
+	return append(values, s.values[e.Name]...)
+}
+
+func (s *evalState) countRounds(words []Word) int {
+	rounds := 0
+	for _, w := range words {
+		for _, e := range w.Expansions {
+			rounds = max(rounds, len(s.valuesOf(e)))
+		}
+	}
+	return rounds
+}
+
+// fillWords fills in the values of one round; round 0 has the last values.
+func (s *evalState) fillWords(words []Word, round int) []Word {
+	var filled []Word
+	for _, w := range words {
+		if len(w.Expansions) == 0 {
+			filled = append(filled, w)
+			continue
+		}
+		filled = append(filled, fillWord(w, func(e Expansion) []string {
+			values := s.valuesOf(e)
+			if len(values) == 0 {
+				return nil
+			}
+			return values[max(0, len(values)-1-round)]
+		})...)
+	}
+	return filled
+}
+
+// fillWord splits an unquoted value into words the way the shell does.
+func fillWord(w Word, valueOf func(Expansion) []string) []Word {
+	var done []string
+	text, from := "", 0
+	quoted, unknown := false, w.HasOtherExpansion
+	for _, e := range w.Expansions {
+		text += w.Value[from:e.Start]
+		from = e.End
+		quoted = quoted || e.Quoted
+		value := valueOf(e)
+		switch {
+		case value == nil:
+			unknown = true
+			text += w.Value[e.Start:e.End]
+			continue
+		case !e.Quoted:
+			value = splitBlanks(strings.Join(value, " "))
+		case !e.EachField:
+			value = []string{strings.Join(value, " ")}
+		}
+		for i, field := range value {
+			if i > 0 {
+				done = append(done, text)
+				text = ""
+			}
+			text += field
+		}
+	}
+	done = append(done, text+w.Value[from:])
+	var words []Word
+	for _, v := range done {
+		if v == "" && !quoted {
+			continue
+		}
+		words = append(words, Word{Value: v, Source: quoteWord(v), HasExpansion: unknown, HasCmdSubst: w.HasCmdSubst && strings.Contains(v, "$()"), wasFilled: true})
+	}
+	return words
+}
+
+// splitBlanks splits text at blanks. A blank at an end leaves an empty field there.
+func splitBlanks(text string) []string {
+	fields := strings.Fields(text)
+	if strings.TrimLeft(text, " \t\n") != text {
+		fields = slices.Insert(fields, 0, "")
+	}
+	if strings.TrimRight(text, " \t\n") != text {
+		fields = append(fields, "")
+	}
+	return fields
+}
+
+func quoteWord(value string) string {
+	if regexp.MustCompile(patPlainWord).MatchString(value) {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
