@@ -814,6 +814,9 @@ func (b *astBuilder) convertWord(w *syntax.Word) Word {
 		return Word{}
 	}
 	res := b.convertParts(w.Parts)
+	if w.Lit() == "[" {
+		res = Word{Value: "["}
+	}
 	if start, end := w.Pos().Offset(), w.End().Offset(); start < end && end <= uint(len(b.src)) {
 		res.Source = b.src[start:end]
 		if !b.isInner {
