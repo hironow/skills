@@ -538,11 +538,11 @@ lander.go	lander.watch	goesOn	branch	orchestration: watches the run again when t
 lander.go	lander.giveUp	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
 lander.go	lander.join	state.line.TakenOver(number, now, last.sha, head)	pingpong	orchestration: core.Line.TakenOver says whether another terminal submitted the change; otherwise this one enters the line that was read
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
-line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
-line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
-line.go	readLine	state.commit == ""	branch	git adapter: the ref does not exist before the first change
 line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; CheckVersion judges what was read from it
 line.go	pushLine	reflect.DeepEqual(from.line, line)	branch	I/O guard: writes nothing when the core changed nothing
+line.go	pushLine	now.Commit != from.Commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
+line.go	pushLine	readErr == nil && now.Commit != from.Commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
+line.go	readLine	state.Commit == ""	branch	git adapter: the ref does not exist before the first change
 main.go	run	len(args) == 0	branch	CLI usage: prints usage and returns ExitConfigError when invoked with no subcommand
 main.go	run	ok	branch	CLI dispatch: returns immediately when runCICommand handled the subcommand
 main.go	run	switch cmd	switch	CLI dispatch: routes top-level subcommands to their handler functions
@@ -568,15 +568,11 @@ submission.go	submission.land	why != ""	branch	orchestration: stops when git or 
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
 submission.go	submission.whyStale	!gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk)	branch	git adapter: the commit is overtaken when neither it nor the trunk contains the other
-submission.go	submission.land	state.line.Obey(commands, now.Unix(), state.queued)	pingpong	pingpong: the freeze is what the line and the comments together say; the core applies the comments to the line that was read
 cmd_queue_land.go	runQueueLand	result.withdrawn	branch	report: says that the queue entry is gone, and nothing else follows
 cmd_queue_land.go	runQueueLand	if withdrawn	nesting	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
 cmd_queue_land.go	runQueueLand	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
 submission.go	submission.land	stale != ""	branch	orchestration: stops when the trunk went on without the commit
 submission.go	submission.land	if stale != ""	nesting	orchestration: stops when the trunk went on without the commit
-submission.go	submission.land	latest.commit == state.commit && s.queuedIn(latest)	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
-submission.go	submission.land	if latest.commit == state.commit && s.queuedIn(latest)	nesting	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
-submission.go	submission.land	latest.commit == state.commit	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
 submission.go	submission.overtaken	!s.queuedIn(state)	branch	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
 submission.go	submission.overtaken	if !s.queuedIn(state)	nesting	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
 submission.go	submission.land	if s.withdrawnIn(state)	nesting	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
@@ -588,5 +584,9 @@ submission.go	submission.withdrawnIn	s.number == 0	branch	report: the line knows
 submission.go	submission.withdrawnIn	s.number == 0 || state.line.Submitted(s.number, s.sha)	branch	report: the line knows only numbered submissions; without a number the missing branch is all there is to go by
 submission.go	submission.overtaken	state.line.AskedFor(s.number, s.sha)	pingpong	orchestration: core.Line.AskedFor says whether no terminal waits for the change, which is what the comment is for
 submission.go	submission.overtaken	state.line.Overtaken(s.number, s.sha, time.Now().Unix())	pingpong	orchestration: writes what core.Line.Overtaken returns into the line that was read
+submission.go	submission.land	if latest.Commit == state.Commit && s.queuedIn(latest)	nesting	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
+submission.go	submission.land	latest.Commit == state.Commit	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
+submission.go	submission.land	latest.Commit == state.Commit && s.queuedIn(latest)	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
+submission.go	submission.land	state.line.Obey(commands, now.Unix(), state.Queued)	pingpong	pingpong: the freeze is what the line and the comments together say; the core applies the comments to the line that was read
 cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
 cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name

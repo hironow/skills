@@ -307,7 +307,7 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 			if len(state.line.Changes) != tc.wantChanges {
 				t.Fatalf("got %+v, want %d changes", state.line.Changes, tc.wantChanges)
 			}
-			if got := state.line.Ahead(2, time.Now().Unix(), state.queued) != nil; got != tc.wantAhead {
+			if got := state.line.Ahead(2, time.Now().Unix(), state.Queued) != nil; got != tc.wantAhead {
 				t.Errorf("change 1 holds the line = %v, want %v", got, tc.wantAhead)
 			}
 			first := state.line.Changes[0]
@@ -390,7 +390,7 @@ func TestAWithdrawnChangeDoesNotLand(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ahead := state.line.Ahead(2, time.Now().Unix(), state.queued); (ahead != nil) != (tc.branch == "%s") {
+			if ahead := state.line.Ahead(2, time.Now().Unix(), state.Queued); (ahead != nil) != (tc.branch == "%s") {
 				t.Errorf("the next change waits for %v", ahead)
 			}
 		})
@@ -640,7 +640,7 @@ func TestAnApprovalPutsTheChangeBackInTheLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := state.line.Ahead(2, time.Now().Unix(), state.queued) != nil; got != tc.wantAhead {
+			if got := state.line.Ahead(2, time.Now().Unix(), state.Queued) != nil; got != tc.wantAhead {
 				t.Errorf("change 1 holds the line = %v, want %v", got, tc.wantAhead)
 			}
 		})

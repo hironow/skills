@@ -78,17 +78,31 @@ func (l Line) CheckVersion() error {
 	return nil
 }
 
-// ParseLineRefs reads git ls-remote: the commit on LineRef, and the queue branches without the prefix.
-func ParseLineRefs(lsRemote, queuePrefix string) (commit string, queued []string) {
+// LineRefs is what git ls-remote says about LineRef and the branches.
+type LineRefs struct {
+	// Commit is on LineRef, and Heads has the commit of every branch.
+	Commit string
+	Heads  map[string]string
+	// Queued has the names of the queue branches without the prefix.
+	Queued []string
+}
+
+func ParseLineRefs(lsRemote, queuePrefix string) LineRefs {
+	refs := LineRefs{Heads: map[string]string{}}
 	for _, row := range ParseNonEmptyLines(lsRemote) {
 		sha, ref, _ := strings.Cut(row, "\t")
-		if name, ok := strings.CutPrefix(ref, "refs/heads/"+queuePrefix); ok {
-			queued = append(queued, name)
-		} else if ref == LineRef {
-			commit = sha
+		branch, isBranch := strings.CutPrefix(ref, "refs/heads/")
+		switch {
+		case ref == LineRef:
+			refs.Commit = sha
+		case isBranch:
+			refs.Heads[branch] = sha
+			if name, ok := strings.CutPrefix(branch, queuePrefix); ok {
+				refs.Queued = append(refs.Queued, name)
+			}
 		}
 	}
-	return commit, queued
+	return refs
 }
 
 // SubmissionName is the name of a numbered queue branch without the queue prefix.

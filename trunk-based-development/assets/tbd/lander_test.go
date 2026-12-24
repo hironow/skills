@@ -204,7 +204,7 @@ func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
 				q.finish(t, sub, id)
 			}
 		}
-		queued := state.queued
+		queued := state.Queued
 		maps.DeleteFunc(done, func(name string, _ bool) bool { return !slices.Contains(queued, name) })
 		for _, name := range queued {
 			if done[name] {
@@ -303,7 +303,7 @@ func TestTerminalsLandInTheOrderOfTheirNumbers(t *testing.T) {
 	terminals := []lander{q.terminal(t, "a"), q.terminal(t, "b"), q.terminal(t, "c")}
 	checking := 0
 	q.beforeLanding = func(submission) bool {
-		if n := len(q.line(t).queued); n != 1 {
+		if n := len(q.line(t).Queued); n != 1 {
 			t.Errorf("%d commits are checked at once, want 1", n)
 		}
 		checking++
@@ -315,7 +315,7 @@ func TestTerminalsLandInTheOrderOfTheirNumbers(t *testing.T) {
 	if want := []int{1, 2, 3}; !slices.Equal(q.landed, want) || checking != 3 {
 		t.Errorf("landed %v after %d checks, want %v after 3", q.landed, checking, want)
 	}
-	if left := q.line(t); len(left.line.Changes) != 0 || len(left.queued) != 0 {
+	if left := q.line(t); len(left.line.Changes) != 0 || len(left.Queued) != 0 {
 		t.Errorf("left behind: %+v", left)
 	}
 }
@@ -521,14 +521,14 @@ func TestNoWaitDoesNotPassAnEarlierChange(t *testing.T) {
 		t.Fatalf("exit code = %d\n%s", code, q.stderr)
 	}
 	state := q.line(t)
-	if len(state.queued) != 0 || len(state.line.Changes) != 2 || state.line.Ahead(3, time.Now().Unix(), nil)[0] != 1 {
+	if len(state.Queued) != 0 || len(state.line.Changes) != 2 || state.line.Ahead(3, time.Now().Unix(), nil)[0] != 1 {
 		t.Errorf("want nothing in the queue, and number 2 kept without holding the line: %+v", state)
 	}
 	if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line { return l.Leave(1, "") }); err != nil {
 		t.Fatal(err)
 	}
-	if code := terminal.land(); code != core.ExitOK || !strings.HasPrefix(strings.Join(q.line(t).queued, ","), "2-") {
-		t.Errorf("its turn: exit code = %d, queue %q", code, q.line(t).queued)
+	if code := terminal.land(); code != core.ExitOK || !strings.HasPrefix(strings.Join(q.line(t).Queued, ","), "2-") {
+		t.Errorf("its turn: exit code = %d, queue %q", code, q.line(t).Queued)
 	}
 }
 
@@ -640,10 +640,10 @@ func TestLandWaitsForTheExternalCheck(t *testing.T) {
 				t.Errorf("landed %v, want %v, and stderr with %q:\n%s", q.landed, tc.wantLanded, tc.wantErr, q.stderr)
 			}
 			state := q.line(t)
-			if got := state.line.Ahead(99, time.Now().Unix(), state.queued); got != nil {
+			if got := state.line.Ahead(99, time.Now().Unix(), state.Queued); got != nil {
 				t.Errorf("still in the line: %v", got)
 			}
-			if kept := len(state.queued) == 1; kept == tc.comes {
+			if kept := len(state.Queued) == 1; kept == tc.comes {
 				t.Errorf("queue entry kept = %v, want %v", kept, !tc.comes)
 			}
 		})

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -275,9 +276,10 @@ func TestAbandonSparesACommitThatAnotherTerminalPushed(t *testing.T) {
 
 func TestParseLineRefs(t *testing.T) {
 	const queued = "1-0123456789ab"
-	commit, names := ParseLineRefs("aaa\trefs/heads/main\nbbb\t"+LineRef+"\nccc\trefs/heads/queue/"+queued+"\n", "queue/")
-	if commit != "bbb" || !slices.Equal(names, []string{queued}) {
-		t.Errorf("got %q and %q", commit, names)
+	got := ParseLineRefs("aaa\trefs/heads/main\nbbb\t"+LineRef+"\nccc\trefs/heads/queue/"+queued+"\nddd\trefs/tags/v1\n", "queue/")
+	want := LineRefs{Commit: "bbb", Heads: map[string]string{"main": "aaa", "queue/" + queued: "ccc"}, Queued: []string{queued}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 

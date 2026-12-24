@@ -18,29 +18,27 @@ const lineWriteTries = 5
 
 var errLineMoved = errors.New("another change wrote " + core.LineRef + " first")
 
-// lineState is the line on the remote, the commit that holds it, and the queue branches that exist, without the prefix.
+// lineState is the line on the remote and the refs that were there at the same moment.
 type lineState struct {
-	line   core.Line
-	commit string
-	queued []string
+	core.LineRefs
+	line core.Line
 }
 
 func readLine(root, queuePrefix string) (lineState, error) {
-	res, err := gitRun(gitFetchTimeout, root, "ls-remote", "origin", core.LineRef, "refs/heads/"+queuePrefix+"*")
+	res, err := gitRun(gitFetchTimeout, root, "ls-remote", "origin", core.LineRef, "refs/heads/*")
 	if err != nil {
 		return lineState{}, gitFailure("ls-remote", res, err)
 	}
-	state := lineState{line: core.NewLine()}
-	state.commit, state.queued = core.ParseLineRefs(string(res.stdout), queuePrefix)
-	if state.commit == "" {
+	state := lineState{LineRefs: core.ParseLineRefs(string(res.stdout), queuePrefix), line: core.NewLine()}
+	if state.Commit == "" {
 		return state, nil
 	}
-	if _, err := gitRun(defaultCmdTimeout, root, "cat-file", "-e", state.commit); err != nil {
+	if _, err := gitRun(defaultCmdTimeout, root, "cat-file", "-e", state.Commit); err != nil {
 		if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", core.LineRef); err != nil {
 			return lineState{}, gitFailure("fetch "+core.LineRef, res, err)
 		}
 	}
-	res, err = gitRun(defaultCmdTimeout, root, "show", "-s", "--format=%B", state.commit)
+	res, err = gitRun(defaultCmdTimeout, root, "show", "-s", "--format=%B", state.Commit)
 	if err != nil {
 		return lineState{}, gitFailure("show "+core.LineRef, res, err)
 	}
@@ -58,7 +56,7 @@ func updateLine(root, queuePrefix string, change func(line core.Line, queued []s
 		if state, err = readLine(root, queuePrefix); err != nil {
 			return err
 		}
-		if err = pushLine(root, queuePrefix, state, change(state.line, state.queued)); !errors.Is(err, errLineMoved) {
+		if err = pushLine(root, queuePrefix, state, change(state.line, state.Queued)); !errors.Is(err, errLineMoved) {
 			return err
 		}
 	}
@@ -70,7 +68,7 @@ func pushLine(root, queuePrefix string, from lineState, line core.Line) error {
 	if reflect.DeepEqual(from.line, line) {
 		return nil
 	}
-	commit, err := commitLine(root, from.commit, line)
+	commit, err := commitLine(root, from.Commit, line)
 	if err != nil {
 		return err
 	}
@@ -78,7 +76,7 @@ func pushLine(root, queuePrefix string, from lineState, line core.Line) error {
 	if err == nil {
 		return nil
 	}
-	if now, readErr := readLine(root, queuePrefix); readErr == nil && now.commit != from.commit {
+	if now, readErr := readLine(root, queuePrefix); readErr == nil && now.Commit != from.Commit {
 		return errLineMoved
 	}
 	return gitFailure("push "+core.LineRef, res, err)

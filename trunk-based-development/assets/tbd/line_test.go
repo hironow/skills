@@ -46,11 +46,11 @@ func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
 	t.Parallel()
 	repo, _ := newLineRepo(t)
 	got, err := readLine(repo, "queue/")
-	if err != nil || got.commit != "" || got.line.Next != 1 {
+	if err != nil || got.Commit != "" || got.line.Next != 1 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if want := []string{"3-0123456789ab", "revert-0123456789ab"}; !slices.Equal(got.queued, want) {
-		t.Errorf("queued: got %q, want %q", got.queued, want)
+	if want := []string{"3-0123456789ab", "revert-0123456789ab"}; !slices.Equal(got.Queued, want) {
+		t.Errorf("queued: got %q, want %q", got.Queued, want)
 	}
 }
 

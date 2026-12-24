@@ -80,7 +80,7 @@ func (s submission) land(gh *ghClient, slug string) (landing, error) {
 		if err != nil {
 			return landing{}, err
 		}
-		line := state.line.Obey(commands, now.Unix(), state.queued)
+		line := state.line.Obey(commands, now.Unix(), state.Queued)
 		if why := line.WhyFrozen(s.sha); why != "" {
 			err := pushLine(s.root, s.cfg.QueuePrefix, state, line.Refuse(s.number, s.sha, now.Unix()))
 			if errors.Is(err, errLineMoved) {
@@ -88,10 +88,10 @@ func (s submission) land(gh *ghClient, slug string) (landing, error) {
 			}
 			return landing{frozen: why, incident: line.Freeze.Issue}, err
 		}
-		if why := line.WhyNotLand(s.number, s.sha, now.Unix(), state.queued); why != "" {
+		if why := line.WhyNotLand(s.number, s.sha, now.Unix(), state.Queued); why != "" {
 			return landing{stale: why}, nil
 		}
-		out, err := s.pushAndDrop(state.commit, line.Leave(s.number, s.sha), s.sha+":refs/heads/"+s.cfg.Trunk)
+		out, err := s.pushAndDrop(state.Commit, line.Leave(s.number, s.sha), s.sha+":refs/heads/"+s.cfg.Trunk)
 		if err == nil {
 			return landing{landed: true}, nil
 		}
@@ -99,7 +99,7 @@ func (s submission) land(gh *ghClient, slug string) (landing, error) {
 		if err != nil {
 			return landing{}, err
 		}
-		if latest.commit == state.commit && s.queuedIn(latest) {
+		if latest.Commit == state.Commit && s.queuedIn(latest) {
 			why, err := s.whyStale()
 			return landing{stale: why, refusal: out}, err
 		}
@@ -108,7 +108,7 @@ func (s submission) land(gh *ghClient, slug string) (landing, error) {
 }
 
 func (s submission) queuedIn(state lineState) bool {
-	return slices.Contains(state.queued, strings.TrimPrefix(s.branch, s.cfg.QueuePrefix))
+	return slices.Contains(state.Queued, strings.TrimPrefix(s.branch, s.cfg.QueuePrefix))
 }
 
 // withdrawnIn tells a branch that somebody deleted from one that a run deleted when it gave the commit up. Only the line
@@ -189,7 +189,7 @@ func (s submission) overtaken(why string, gh *ghClient, slug string, stderr io.W
 		if !s.queuedIn(state) {
 			return false, nil
 		}
-		if output, err = s.pushAndDrop(state.commit, state.line.Overtaken(s.number, s.sha, time.Now().Unix())); err != nil {
+		if output, err = s.pushAndDrop(state.Commit, state.line.Overtaken(s.number, s.sha, time.Now().Unix())); err != nil {
 			continue
 		}
 		if state.line.AskedFor(s.number, s.sha) {

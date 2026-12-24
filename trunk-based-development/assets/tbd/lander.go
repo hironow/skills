@@ -139,7 +139,7 @@ func (l lander) join(number int, last submission) (landingEntry, error) {
 	if state.line.TakenOver(number, now, last.sha, head) {
 		return landingEntry{Entry: core.Entry{Number: number, Outcome: core.JoinTaken}}, nil
 	}
-	entry := state.line.Enter(patch, head, now, state.queued, l.urgent)
+	entry := state.line.Enter(patch, head, now, state.Queued, l.urgent)
 	return landingEntry{Entry: entry, head: head}, pushLine(l.root, l.cfg.QueuePrefix, state, entry.Line)
 }
 
