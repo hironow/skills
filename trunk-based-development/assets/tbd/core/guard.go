@@ -240,6 +240,7 @@ type evalState struct {
 	commands         []string
 	commandLines     []string
 	readsCode        bool
+	readsPatch       bool
 	texts            []string
 	codeDepth        int
 	codeBytes        int
@@ -441,6 +442,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		}
 	default:
 		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args) {
+			s.judgeWriter(name, args)
 			s.judgeOperandCommand(name, args)
 		}
 	}
@@ -452,6 +454,10 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
 		s.writeAllOperands(args)
 	case "cp", "install", "ln":
+		flags, _ := splitFlags(args, `^$`)
+		if name == "ln" || name == "cp" && (anyLineMatches(flags, `^-[a-zA-Z]*[ls]`) || hasFlag(flags, "--link", "--l") || hasFlag(flags, "--symbolic-link", "--sy")) {
+			s.writeAllOperands(args)
+		}
 		s.writeDestination(args)
 	case "dd":
 		for _, a := range args {
@@ -649,31 +655,25 @@ func (s *evalState) writeAllOperands(args []Word) {
 }
 
 func (s *evalState) writeDestination(args []Word) {
-	take := false
-	for _, a := range args {
-		if take {
-			s.writeTarget(a)
-			return
-		}
+	files := operands(args)
+	for i, a := range args {
 		v := a.Value
+		var target Word
 		switch {
-		case v == "-t" || v == "--target-directory":
-			take = true
-		case strings.HasPrefix(v, "--target-directory="):
-			s.writeTarget(Word{Value: strings.TrimPrefix(v, "--target-directory="), HasExpansion: a.HasExpansion})
-			return
-		case strings.HasPrefix(v, "--"):
 		case strings.HasPrefix(v, "-t") && len(v) > 2:
-			s.writeTarget(Word{Value: strings.TrimPrefix(v, "-t"), HasExpansion: a.HasExpansion})
-			return
-		case strings.HasPrefix(v, "-") && strings.HasSuffix(v, "t"):
-			take = true
+			target = Word{Value: strings.TrimPrefix(v, "-t"), HasExpansion: a.HasExpansion}
+		case (v == "-t" || v == "--target-directory" || strings.HasPrefix(v, "-") && !strings.HasPrefix(v, "--") && strings.HasSuffix(v, "t")) && i+1 < len(args):
+			target = args[i+1]
+		case strings.HasPrefix(v, "--target-directory="):
+			target = Word{Value: strings.TrimPrefix(v, "--target-directory="), HasExpansion: a.HasExpansion}
+		default:
+			continue
 		}
+		s.writeTarget(target)
+		s.writeCopiedNames(target, files)
+		return
 	}
-	ops := operands(args)
-	if len(ops) > 0 {
-		s.writeTarget(ops[len(ops)-1])
-	}
+	s.writeCopies(files)
 }
 
 func (s *evalState) writeInPlaceFiles(args []Word, scriptFlags string) {
@@ -805,6 +805,8 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.skipsHooks = s.skipsHooks || anyLineMatches(flags, patCommitSkips)
 	case "interpret-trailers":
 		s.writesCommitText = true
+	case "apply", "am":
+		s.readsPatch = s.readsPatch || !anyLineMatches(flags, patReadsPatchOnly)
 	case "worktree":
 		s.judgeWorktree(args)
 	case "merge":

@@ -19,6 +19,9 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 	for i := 0; s.readsCode && i < len(s.texts); i++ {
 		s.judgeShellCode([]Word{{Value: s.texts[i]}})
 	}
+	if s.readsPatch {
+		s.judgePatches()
+	}
 	for _, command := range s.xargsCommands {
 		for _, text := range s.texts {
 			if s.codeBytes > maxCodeBytes {
@@ -60,7 +63,7 @@ func (s *evalState) judgeRunCommand(words []Word) {
 // the guard does not know, such as flock or uv run. It may run on another machine.
 func (s *evalState) judgeOperandCommand(name string, args []Word) {
 	start := slices.IndexFunc(args, func(w Word) bool {
-		return w.Value == "--" || w.Source == w.Value && isJudgedOperand(w.Value)
+		return w.Value == "--" || w.Source == w.Value && (isJudgedOperand(w.Value) || isWriter(w.Value))
 	})
 	if start < 0 || takesNoCommand(name) {
 		return
