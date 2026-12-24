@@ -84,3 +84,30 @@ func TestDecideGuardComputesParameterOperations(t *testing.T) {
 		{`f=/tmp/a.txt; rm "${f%$x}"; ls .githooks`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardCountsCharactersOrBytes(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f=あ--force; git push origin "x" ${f:1}`, DecisionBlock},
+		{`f=あ--force; git push origin "x" ${f:3}`, DecisionBlock},
+		{`f=あ--force; git push origin "x" ${f#?}`, DecisionBlock},
+		{`f=あ--force; git push origin "x" ${f#???}`, DecisionBlock},
+		{`f=--forceあ; git push origin "x" ${f%?}`, DecisionBlock},
+		{`f=--forceあ; git push origin "x" ${f%???}`, DecisionBlock},
+		{`f=あ--force; git push origin "x" ${f/?/}`, DecisionBlock},
+		{`f=あ--force; git push origin "x" ${f/???/}`, DecisionBlock},
+		{`f=.githooks/あ; rm "${f%/?}/pre-push"`, DecisionAsk},
+
+		{`f=あmain; git push origin ${f:1}`, DecisionAllow},
+		{`f=/tmp/あ.txt; rm "${f%?????}"; ls .githooks`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardPutsTheMatchInAReplacement(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f=force; git push origin "x" ${f/f/--&}`, DecisionBlock},
+		{`f=force; git push origin "x" ${f/#*/--&}`, DecisionBlock},
+		{`f=githooks; rm "${f/g/.&}/pre-push"`, DecisionAsk},
+
+		{`f=main; git push origin ${f/m/&}`, DecisionAllow},
+	})
+}

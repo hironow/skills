@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // valueOperator is what ${name#pattern} and its kin do to a value: the operator
@@ -44,7 +45,7 @@ func (s *evalState) changeValues(e Expansion, values [][]string) [][]string {
 			if !s.spend(e.operator.cost(value, operands)) {
 				return changed
 			}
-			changed = append(changed, s.changeValue(e, value, operands))
+			changed = append(changed, s.changeValue(e, value, operands)...)
 		}
 	}
 	if e.operator.givesOperand() {
@@ -63,28 +64,76 @@ func (o valueOperator) cost(value, operands []string) int {
 	return judgeCost + size + patternSize + size*patternSize/8
 }
 
-func (s *evalState) changeValue(e Expansion, value, operands []string) []string {
+// changeValue returns what an operator can make of a value. Some shells count
+// characters and others, such as Git Bash, bytes. Since bash 5.2 an & stands
+// for the match of a replacement.
+func (s *evalState) changeValue(e Expansion, value, operands []string) [][]string {
 	if e.operator.name == ":" && (e.EachField || e.Name == "*") {
-		return sliceList(value, operands, e.Name == argumentList || e.Name == "*")
+		return [][]string{sliceList(value, operands, e.Name == argumentList || e.Name == "*")}
 	}
-	changed := make([]string, len(value))
-	for i, text := range value {
-		changed[i] = s.changeText(e.operator.name, text, operands)
+	countsBytes := strings.Trim(e.operator.name, "#%/:") == "" && slices.ContainsFunc(value, func(text string) bool { return len(text) != utf8.RuneCountInString(text) })
+	putsMatch := strings.HasPrefix(e.operator.name, "/") && strings.Contains(operands[1], "&")
+	changed := [][]string{s.changeTexts(e.operator.name, value, operands, false)}
+	if putsMatch {
+		changed = append(changed, s.changeTexts(e.operator.name, value, operands, true))
+	}
+	if countsBytes {
+		inBytes := s.changeTexts(e.operator.name, mapTexts(value, bytesAsCharacters), mapTexts(operands, bytesAsCharacters), putsMatch)
+		changed = append(changed, mapTexts(inBytes, charactersAsBytes))
 	}
 	return changed
 }
 
-func (s *evalState) changeText(operator, text string, operands []string) string {
+func mapTexts(texts []string, change func(string) string) []string {
+	changed := make([]string, len(texts))
+	for i, text := range texts {
+		changed[i] = change(text)
+	}
+	return changed
+}
+
+// bytesAsCharacters gives each byte of a text a character of its own.
+func bytesAsCharacters(text string) string {
+	letters := make([]rune, len(text))
+	for i := range len(text) {
+		letters[i] = rune(text[i])
+	}
+	return string(letters)
+}
+
+func charactersAsBytes(text string) string {
+	var out strings.Builder
+	for _, letter := range text {
+		out.WriteByte(byte(letter & 0xff))
+	}
+	return out.String()
+}
+
+// characterStarts returns where each character of a text starts, and its end.
+func characterStarts(text string) []int {
+	starts := make([]int, 0, len(text)+1)
+	for i := range text {
+		starts = append(starts, i)
+	}
+	return append(starts, len(text))
+}
+
+func (s *evalState) changeTexts(operator string, value, operands []string, putsMatch bool) []string {
+	return mapTexts(value, func(text string) string { return s.changeText(operator, text, operands, putsMatch) })
+}
+
+func (s *evalState) changeText(operator, text string, operands []string, putsMatch bool) string {
 	switch operator {
 	case "#", "##":
 		return cutStart(text, operands[0], operator == "##")
 	case "%", "%%":
 		return cutEnd(text, operands[0], operator == "%%")
 	case "/", "//":
-		return s.replacePattern(text, operands[0], operands[1], operator == "//")
+		return s.replacePattern(text, operands[0], operands[1], operator == "//", putsMatch)
 	case ":":
-		start, end := sliceBounds(len(text), operands)
-		return text[start:end]
+		starts := characterStarts(text)
+		start, end := sliceBounds(len(starts)-1, operands)
+		return text[starts[start]:starts[end]]
 	case "^^", "@U":
 		return strings.ToUpper(text)
 	case ",,", "@L":
@@ -121,7 +170,8 @@ func cutStart(text, pattern string, isLongest bool) string {
 	if isLongest {
 		return text[at[1]:]
 	}
-	return text[sort.Search(len(text), func(end int) bool { return re.MatchString(text[:end]) }):]
+	ends := characterStarts(text)
+	return text[ends[sort.Search(len(ends)-1, func(i int) bool { return re.MatchString(text[:ends[i]]) })]:]
 }
 
 func cutEnd(text, pattern string, isLongest bool) string {
@@ -136,7 +186,9 @@ func cutEnd(text, pattern string, isLongest bool) string {
 	if isLongest {
 		return text[:at[0]]
 	}
-	return text[:len(text)-sort.Search(len(text), func(size int) bool { return re.MatchString(text[len(text)-size:]) })]
+	starts := characterStarts(text)
+	last := len(starts) - 1
+	return text[:starts[last-sort.Search(last, func(i int) bool { return re.MatchString(text[starts[last-i]:]) })]]
 }
 
 // compileOperand puts the pattern of an operator in the place of % in a regular
@@ -151,7 +203,7 @@ func compileOperand(format, pattern string) *regexp.Regexp {
 	return re
 }
 
-func (s *evalState) replacePattern(text, pattern, with string, isAll bool) string {
+func (s *evalState) replacePattern(text, pattern, with string, isAll, putsMatch bool) string {
 	if pattern == "" && isAll {
 		// the parser ends the pattern of ${name////-} at its own slash
 		pattern, with, _ = strings.Cut(with, "/")
@@ -175,13 +227,18 @@ func (s *evalState) replacePattern(text, pattern, with string, isAll bool) strin
 		return text
 	}
 	matches := re.FindAllStringIndex(text, count)
-	if !s.spend(len(matches) * len(with)) {
+	if !s.spend(len(matches)*len(with) + strings.Count(with, "&")*len(text)) {
 		return text
 	}
 	var out strings.Builder
 	end := 0
 	for _, at := range matches {
-		out.WriteString(text[end:at[0]] + with)
+		out.WriteString(text[end:at[0]])
+		if putsMatch {
+			out.WriteString(strings.ReplaceAll(with, "&", text[at[0]:at[1]]))
+		} else {
+			out.WriteString(with)
+		}
 		end = at[1]
 	}
 	return out.String() + text[end:]
