@@ -3,12 +3,36 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
 var errNotQueued = errors.New("queue に無い（取り下げ済み）。反映しない")
+
+// jobSettler is the settler of a job of CI, which may land.
+func jobSettler(stdout, stderr io.Writer) (settler, error) {
+	root, err := currentRepoRoot()
+	if err != nil {
+		return settler{}, err
+	}
+	cfg, err := loadConfig(root)
+	if err != nil {
+		return settler{}, err
+	}
+	slug, err := resolveRepoSlug(root)
+	if err != nil {
+		return settler{}, err
+	}
+	job, err := strconv.ParseInt(os.Getenv("GITHUB_RUN_ID"), 10, 64)
+	if err != nil {
+		job = -1
+	}
+	return settler{root: root, slug: slug, cfg: cfg, gh: newGHClient(), job: job, stdout: stdout, stderr: stderr}, nil
+}
 
 // record writes how the run of a submission ended, or with an empty result that it starts again.
 func (s settler) record(c core.LineChange, result core.Result) error {
