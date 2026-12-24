@@ -516,6 +516,6 @@ submission.go	submission.land	why != ""	branch	orchestration: stops when git or 
 submission.go	submission.overtaken	approved	branch	report: tells the author to land again only when an approval was lost; otherwise tbd land is still waiting
 submission.go	submission.pushToTrunk	s.number != 0	branch	orchestration: a commit without a number has no place in the line to give up
 submission.go	submission.readLine	s.number == 0	branch	orchestration: a commit without a number is not in the line and lands at any time
-submission.go	submission.record	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
+submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
 submission.go	submission.whyNotYet	s.number == 0	branch	orchestration: a commit without a number is not in the line and lands at any time
 submission.go	submission.whyStale	!gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk)	branch	git adapter: the commit is overtaken when neither it nor the trunk contains the other

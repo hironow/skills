@@ -50,7 +50,7 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, result.refusal)
 		switch core.ClassifyLandPushFailure(result.refusal, result.stale == "") {
 		case core.LandPushOvertaken:
-			sub.overtaken(gh, slug, stderr)
+			sub.overtaken(result.stale, gh, slug, stderr)
 			fmt.Fprintf(stdout, "TBD-STALE: %s。tbd land が rebase して出し直す\n", result.stale)
 		case core.LandPushCheckNotPassed:
 			fmt.Fprintln(stderr, "✗ trunk への反映が拒否された: このコミットの tbd-verify が別の実行で失敗のまま。失敗した実行を re-run する")

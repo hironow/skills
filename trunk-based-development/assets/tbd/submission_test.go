@@ -19,8 +19,8 @@ type submittedRepo struct {
 	branch string
 }
 
-// submissionGH is a fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals.
-type submissionGH struct{ calls, approvals string }
+// submissionGH is a fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
+type submissionGH struct{ calls, approvals, run string }
 
 func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
 	t.Helper()
@@ -37,6 +37,7 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	}
 	writeFile(t, r.calls, "", 0o600)
 	writeFile(t, r.approvals, "[]", 0o600)
+	writeFile(t, r.run, fmt.Sprintf(`{"id":7,"status":"completed","conclusion":"failure","run_attempt":1,"head_sha":%q,"head_branch":%q}`, r.verified, r.branch), 0o600)
 	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
 	t.Setenv("GITHUB_REF_NAME", r.branch)
 	t.Setenv("GITHUB_SHA", r.verified)
@@ -47,7 +48,7 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 func newSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
 	dir := t.TempDir()
-	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals")}
+	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), run: filepath.Join(dir, "run")}
 	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
@@ -72,11 +73,16 @@ func main() {
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/permission"):
 		fmt.Print("{\"permission\":\"admin\"}")
+	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
+		fmt.Print(%q)
+	case strings.Contains(endpoint, "/runs/7") && !strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
+		data, _ := os.ReadFile(%q)
+		fmt.Print(string(data))
 	default:
 		fmt.Print("{}")
 	}
 }
-`, gh.calls, gh.approvals))+string(os.PathListSeparator)+os.Getenv("PATH"))
+`, gh.calls, gh.approvals, landJobs(rejectAsked), gh.run))+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return gh
 }
 
@@ -90,13 +96,13 @@ func (r submittedRepo) moveMain(t *testing.T) {
 	runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.other)
 }
 
-func (r submittedRepo) commented(t *testing.T) bool {
+func (r submittedRepo) called(t *testing.T, endpoint string) bool {
 	t.Helper()
 	raw, err := os.ReadFile(r.calls)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.Contains(string(raw), "/commits/"+r.verified+"/comments")
+	return strings.Contains(string(raw), endpoint)
 }
 
 func TestARunRecordsItsEndInTheLine(t *testing.T) {
@@ -159,7 +165,7 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 			if queued := r.remoteRef(t, "refs/heads/"+r.branch) != ""; queued != tc.wantQueued {
 				t.Errorf("queue entry kept = %v, want %v", queued, tc.wantQueued)
 			}
-			if got := r.commented(t); got != tc.wantComment {
+			if got := r.called(t, "/commits/"+r.verified+"/comments"); got != tc.wantComment {
 				t.Errorf("commented on the commit = %v, want %v", got, tc.wantComment)
 			}
 			if !strings.Contains(errBuf.String(), tc.wantErr) {
@@ -260,6 +266,51 @@ func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
 			}
 			if got := strings.Join(patchesOf(state.line), ","); got != tc.wantPatches {
 				t.Errorf("in the line: got %s, want %s", got, tc.wantPatches)
+			}
+		})
+	}
+}
+
+func TestAnApprovalPutsTheChangeBackInTheLine(t *testing.T) {
+	gh, now := newSubmissionGH(t), time.Now().Unix()
+	for _, tc := range []struct {
+		name      string
+		branch    string
+		arrange   func(*testing.T, submittedRepo)
+		wantCode  int
+		wantRerun bool
+		wantAhead bool
+	}{
+		{name: "approved", arrange: func(t *testing.T, r submittedRepo) { r.approve(t) }, wantRerun: true, wantAhead: true},
+		{name: "not approved"},
+		{
+			name: "approved, and the line cannot be written", arrange: func(t *testing.T, r submittedRepo) {
+				r.approve(t)
+				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
+			},
+			wantCode: core.ExitViolation,
+		},
+		{name: "approved, from a tbd without the line", branch: "%s", arrange: func(t *testing.T, r submittedRepo) { r.approve(t) }, wantRerun: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
+			r.updateLine(t, func(l core.Line) core.Line { return l.Ask(1, r.verified, now) })
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			var out, errBuf bytes.Buffer
+			if code := run([]string{"approve-requeue", "completed", "7", "1"}, nil, &out, &errBuf); code != tc.wantCode {
+				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())
+			}
+			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
+				t.Errorf("the run started again = %v, want %v", got, tc.wantRerun)
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := state.line.Ahead(2, time.Now().Unix(), state.queued) != nil; got != tc.wantAhead {
+				t.Errorf("change 1 holds the line = %v, want %v", got, tc.wantAhead)
 			}
 		})
 	}

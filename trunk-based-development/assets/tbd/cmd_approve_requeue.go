@@ -101,7 +101,9 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 		fmt.Fprintf(stdout, "::notice::%s を含む queue が無い（取り下げ済みか、trunk が進んで出し直された）\n", short)
 		return core.ExitOK
 	}
+	branch := strings.TrimPrefix(matchRef, "refs/heads/")
 	q := url.Values{}
+	q.Set("branch", branch)
 	q.Set("head_sha", matchHead)
 	q.Set("per_page", "1")
 	runs, err := gh.listWorkflowRuns(slug, "tbd-queue.yaml", q)
@@ -109,7 +111,6 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
-	branch := strings.TrimPrefix(matchRef, "refs/heads/")
 	if len(runs) == 0 {
 		fmt.Fprintf(stdout, "▶ %s の検証を起動する\n", branch)
 		if err := gh.dispatchWorkflow(slug, "tbd-queue.yaml", branch); err != nil {
@@ -125,7 +126,7 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 	}
 	switch core.ClassifyApproveRun(r.Status, r.Conclusion) {
 	case core.ApproveRunRequeue:
-		return requeueIfApproved(root, cfg, gh, slug, r.ID, r.RunAttempt, matchHead, stdout, stderr)
+		return requeueIfApproved(newSubmission(root, cfg, branch, matchHead), gh, slug, r.ID, r.RunAttempt, stdout, stderr)
 	case core.ApproveRunSucceeded:
 		fmt.Fprintf(stdout, "::notice::run %d は承認を見て通っている（やり直し不要）\n", r.ID)
 		return core.ExitOK
@@ -145,10 +146,10 @@ func approveRequeueCompleted(root string, cfg *core.Config, gh *ghClient, slug s
 		fmt.Fprintf(stdout, "::notice::run %d はもう次の試行に進んでいる（試行 %d、%s）\n", runID, r.RunAttempt, r.Status)
 		return core.ExitOK
 	}
-	return requeueIfApproved(root, cfg, gh, slug, runID, attempt, r.HeadSHA, stdout, stderr)
+	return requeueIfApproved(newSubmission(root, cfg, r.HeadBranch, r.HeadSHA), gh, slug, runID, attempt, stdout, stderr)
 }
 
-func requeueIfApproved(root string, cfg *core.Config, gh *ghClient, slug string, runID int64, attempt int, head string, stdout, stderr io.Writer) int {
+func requeueIfApproved(sub submission, gh *ghClient, slug string, runID int64, attempt int, stdout, stderr io.Writer) int {
 	jobs, err := gh.listAttemptJobs(slug, runID, attempt)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
@@ -158,8 +159,8 @@ func requeueIfApproved(root string, cfg *core.Config, gh *ghClient, slug string,
 		fmt.Fprintf(stdout, "::notice::run %d は人の承認待ちではない理由で落ちた。自動ではやり直さない\n", runID)
 		return core.ExitOK
 	}
-	if _, err := gitRevParse(root, head+"^{commit}"); err != nil {
-		fmt.Fprintf(stdout, "::notice::queue の head %s が無い（取り下げ済み）\n", head)
+	if _, err := gitRevParse(sub.root, sub.sha+"^{commit}"); err != nil {
+		fmt.Fprintf(stdout, "::notice::queue の head %s が無い（取り下げ済み）\n", sub.sha)
 		return core.ExitOK
 	}
 	att, err := gh.getWorkflowRunAttempt(slug, runID, attempt)
@@ -167,21 +168,25 @@ func requeueIfApproved(root string, cfg *core.Config, gh *ghClient, slug string,
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
-	shas, err := gitRevListReverse(root, []string{"origin/" + cfg.Trunk + ".." + head})
+	shas, err := gitRevListReverse(sub.root, []string{"origin/" + sub.cfg.Trunk + ".." + sub.sha})
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
 	for _, sha := range shas {
-		_, _, _, body, err := gitCommitMeta(root, sha)
+		_, _, _, body, err := gitCommitMeta(sub.root, sha)
 		if err != nil {
 			continue
 		}
-		who, err := gh.isApproved(slug, sha, core.IssuesOf(body), att.RunStartedAt, cfg.Policy.AgentLogins)
+		who, err := gh.isApproved(slug, sha, core.IssuesOf(body), att.RunStartedAt, sub.cfg.Policy.AgentLogins)
 		if err != nil || who == "" {
 			continue
 		}
 		fmt.Fprintf(stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, runID)
+		if err := sub.answered(); err != nil {
+			fmt.Fprintf(stderr, "✗ TBD: 列に書けないので、やり直さない（tbd-approve.yaml の contents: write と checkout の認証を確かめる）: %v\n", err)
+			return core.ExitViolation
+		}
 		if err := gh.rerunFailedJobs(slug, runID); err == nil {
 			return core.ExitOK
 		}
