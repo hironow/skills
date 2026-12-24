@@ -4,18 +4,26 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestApprovals(t *testing.T) {
 	const sha, written = "abcdef1234567890abcdef1234567890abcdef12", "2026-12-18T11:00:00Z"
+	now, err := time.Parse(time.RFC3339, written)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name      string
+		age       time.Duration
 		change    func(*IssueComment)
 		wantNone  bool
 		wantInWhy string
 	}{
 		{name: "a person", change: func(*IssueComment) {}},
 		{name: "in the second that counts from", change: func(c *IssueComment) { c.CreatedAt, c.UpdatedAt = "2026-12-18T10:30:00Z", "2026-12-18T10:30:00Z" }},
+		{name: "a day old", age: 24 * time.Hour, change: func(*IssueComment) {}},
+		{name: "more than a day old", age: 24*time.Hour + time.Second, change: func(*IssueComment) {}, wantInWhy: "24 時間"},
 		{name: "too early", change: func(c *IssueComment) { c.CreatedAt, c.UpdatedAt = "2026-12-18T10:29:59Z", "2026-12-18T10:29:59Z" }, wantNone: true},
 		{name: "a bot", change: func(c *IssueComment) { c.UserType = "Bot" }, wantNone: true},
 		{name: "only words", change: func(c *IssueComment) { c.Body = "looks good" }, wantNone: true},
@@ -27,7 +35,7 @@ func TestApprovals(t *testing.T) {
 	} {
 		c := IssueComment{UserLogin: "alice", UserType: "User", CreatedAt: written, UpdatedAt: written, Body: "/tbd approve " + sha}
 		tc.change(&c)
-		got := Approvals([]IssueComment{c}, "2026-12-18T10:30:00Z", []string{"aGENT"})
+		got := Approvals([]IssueComment{c}, "2026-12-18T10:30:00Z", now.Add(tc.age), []string{"aGENT"})
 		if tc.wantNone {
 			if len(got) != 0 {
 				t.Errorf("%s: got %+v, want none", tc.name, got)

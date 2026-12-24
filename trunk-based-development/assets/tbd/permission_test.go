@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -59,7 +60,7 @@ func TestAdminsAndMaintainersMayApprove(t *testing.T) {
 	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	permission := filepath.Join(t.TempDir(), "permission")
-	comment := fmt.Sprintf(`[{"user":{"login":"someone","type":"User"},"body":%q}]`, strings.Join([]string{"/tbd", "approve", sha}, " "))
+	comment := fmt.Sprintf(`[{"user":{"login":"someone","type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":%[2]q}]`, time.Now().UTC().Format(time.RFC3339), strings.Join([]string{"/tbd", "approve", sha}, " "))
 	gh := newGHClient()
 	gh.bin = filepath.Join(buildFakeGH(t, fmt.Sprintf(`package main
 
@@ -91,7 +92,7 @@ func main() {
 		{"read", "triage", false},
 	} {
 		writeFile(t, permission, fmt.Sprintf(`{"permission":%q,"role_name":%q}`, tc.permission, tc.role), 0o600)
-		who := approverOf(gh, "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
+		who := approverOf(t.TempDir(), gh, "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
 		if (who != "") != tc.want {
 			t.Errorf("%s: approved by %q, want %v", tc.role, who, tc.want)
 		}

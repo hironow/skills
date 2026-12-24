@@ -1,16 +1,16 @@
 # The decisions the tbd shell makes, each with its reason. Verified by `just core-shell-gate`.
 # Format: <file><TAB><declaration><TAB><expression><TAB><kind><TAB><reason>
 # Duplicate keys are listed once per occurrence (multiset matching).
-approval.go	approverOf	a.SHA != sha	branch	orchestration: core.Approvals reads whole SHAs, and an approval of another commit is not one of this commit
+approval.go	approverOf	a.SHA != sha	branch	orchestration: core.WhyApprovalDoesNotStick compares the content of the approved commit with this one
 approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
 approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
 approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
-approval.go	approverOf	a.Why == "" && a.SHA != sha	branch	orchestration: core.Approvals reads whole SHAs, and an approval of another commit is not one of this commit
-approval.go	approverOf	core.Approvals(comments, since, agentLogins)	pingpong	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
+approval.go	approverOf	a.Why == "" && a.SHA != sha	branch	orchestration: core.WhyApprovalDoesNotStick compares the content of the approved commit with this one
 approval.go	approverOf	if a.Why == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
 approval.go	approverOf	if a.Why == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
-approval.go	approverOf	if a.Why == "" && a.SHA != sha	nesting	orchestration: core.Approvals reads whole SHAs, and an approval of another commit is not one of this commit
-approval.go	approverOf	range core.Approvals(comments, since, agentLogins)	nesting	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
+approval.go	approverOf	if a.Why == "" && a.SHA != sha	nesting	orchestration: core.WhyApprovalDoesNotStick compares the content of the approved commit with this one
+approval.go	approverOf	core.Approvals(comments, since, time.Now(), agentLogins)	pingpong	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
+approval.go	approverOf	range core.Approvals(comments, since, time.Now(), agentLogins)	nesting	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
 cmd_apply_github.go	runApplyGitHub	!info.HasIssues	branch	GitHub API adapter: patches has_issues=true only when GitHub reports Issues disabled
 cmd_apply_github.go	runApplyGitHub	cfg.Mode != "direct"	branch	report: appends manual-action warning when tbd-trunk ruleset fails and mode is not direct
 cmd_apply_github.go	runApplyGitHub	cfg.Mode == "queue"	branch	GitHub API payload: attaches required_status_checks (tbd-verify) to the tbd-trunk ruleset only in queue mode
@@ -484,6 +484,8 @@ git.go	gitRevListReverse	len(revArgs) == 0	branch	I/O guard: returns nil without
 git.go	gitRun	dir != ""	branch	git adapter: prepends -C <dir> only when caller specifies a repository directory
 git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exit code 1 (missing path) as exists=false
 git.go	gitShowFile	res.exitCode == 128	branch	git adapter: interprets git show exit code 128 (missing object/path) as exists=false
+git.go	gitContents	if len(res.stdout) >= maxStdoutBytes	nesting	process adapter: the output is cut at this length, and a part of it proves nothing
+git.go	gitContents	len(res.stdout) >= maxStdoutBytes	branch	process adapter: the output is cut at this length, and a part of it proves nothing
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
 lander.go	lander.enter	if l.noWait	nesting	orchestration: --no-wait returns instead of waiting for the turn or for the run
@@ -577,7 +579,7 @@ submission.go	submission.overtaken	s.withdrawnIn(state)	branch	report: core.Line
 submission.go	submission.withdrawnIn	!s.queuedIn(state) && (s.number == 0 || state.line.Submitted(s.number, s.sha))	branch	report: core.Line.Submitted says that no run gave the commit up, so somebody deleted its branch
 submission.go	submission.withdrawnIn	s.number == 0	branch	report: the line knows only numbered submissions
 submission.go	submission.withdrawnIn	s.number == 0 || state.line.Submitted(s.number, s.sha)	branch	report: the line knows only numbered submissions; without a number the missing branch is all there is to go by
-submission.go	submission.approved	approverOf(gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	branch	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
-submission.go	submission.approved	if approverOf(gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
+submission.go	submission.approved	approverOf(s.root, gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	branch	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
+submission.go	submission.approved	if approverOf(s.root, gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
 cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
 cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name

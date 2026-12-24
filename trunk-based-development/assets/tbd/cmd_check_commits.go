@@ -64,14 +64,14 @@ func evalCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string,
 	res := core.CheckCommits(in)
 	if !deferApproval && res.SoftFails > 0 {
 		if slug := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); slug != "" {
-			resolveApprovals(slug, &in, stdout)
+			resolveApprovals(root, slug, &in, stdout)
 			res = core.CheckCommits(in)
 		}
 	}
 	return res, nil
 }
 
-func resolveApprovals(slug string, in *core.CheckCommitsInput, stdout io.Writer) {
+func resolveApprovals(root, slug string, in *core.CheckCommitsInput, stdout io.Writer) {
 	gh := newGHClient()
 	for i := range in.Commits {
 		c := &in.Commits[i]
@@ -82,7 +82,7 @@ func resolveApprovals(slug string, in *core.CheckCommitsInput, stdout io.Writer)
 		if len(issues) == 0 {
 			continue
 		}
-		c.ApprovedBy = approverOf(gh, slug, c.SHA, issues, "", in.AgentLogins(), stdout)
+		c.ApprovedBy = approverOf(root, gh, slug, c.SHA, issues, "", in.AgentLogins(), stdout)
 	}
 }
 

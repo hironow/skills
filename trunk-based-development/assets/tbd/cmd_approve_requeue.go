@@ -234,7 +234,7 @@ func requeueIfReady(sub submission, gh *ghClient, slug string, runID int64, atte
 		if err != nil {
 			continue
 		}
-		who := approverOf(gh, slug, sha, core.IssuesOf(body), att.RunStartedAt, sub.cfg.Policy.AgentLogins, stdout)
+		who := approverOf(sub.root, gh, slug, sha, core.IssuesOf(body), att.RunStartedAt, sub.cfg.Policy.AgentLogins, stdout)
 		if who == "" {
 			continue
 		}

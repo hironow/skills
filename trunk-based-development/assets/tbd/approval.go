@@ -3,21 +3,23 @@ package main
 import (
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-// approverOf returns who approved the commit on one of the issues, and prints why it cannot use other approvals or read an issue.
-func approverOf(gh *ghClient, slug, sha string, issues []int, since string, agentLogins []string, out io.Writer) string {
+// approverOf returns who approved the commit, or another one with the same content, on one of the issues. It prints why it
+// cannot use other approvals or read an issue.
+func approverOf(root string, gh *ghClient, slug, sha string, issues []int, since string, agentLogins []string, out io.Writer) string {
 	for _, n := range issues {
 		comments, err := gh.issueComments(slug, n)
 		if err != nil {
 			fmt.Fprintf(out, "! #%d のコメントを読めない: %v\n", n, err)
 			continue
 		}
-		for _, a := range core.Approvals(comments, since, agentLogins) {
+		for _, a := range core.Approvals(comments, since, time.Now(), agentLogins) {
 			if a.Why == "" && a.SHA != sha {
-				continue
+				a.Why = whyApprovalDoesNotStick(root, a.SHA, sha)
 			}
 			if a.Why == "" {
 				a.Why = gh.whyMayNotApprove(slug, a.By)
@@ -40,4 +42,19 @@ func (c *ghClient) whyMayNotApprove(slug, login string) string {
 		return "役割が admin でも maintain でもない"
 	}
 	return ""
+}
+
+// whyApprovalDoesNotStick compares the commits with everything between them. Without an answer the approval does not count.
+func whyApprovalDoesNotStick(root, approved, wanted string) string {
+	if err := gitFetchCommit(root, approved); err != nil {
+		return err.Error()
+	}
+	contents := make([][]string, 4)
+	for i, revs := range []string{approved + "^!", wanted + "^!", approved + "^.." + wanted + "^", wanted + "^.." + approved + "^"} {
+		var err error
+		if contents[i], err = gitContents(root, revs); err != nil {
+			return err.Error()
+		}
+	}
+	return core.WhyApprovalDoesNotStick(contents[0], contents[1], contents[2], contents[3])
 }

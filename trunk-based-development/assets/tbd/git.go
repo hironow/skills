@@ -280,3 +280,36 @@ func lookupRemoteOnlyBranch(dir, name string, env []string) string {
 	}
 	return core.FindRemoteOnlyBranch(string(res.stdout), name)
 }
+
+// gitFetchCommit gets a commit that may be on no ref any more. The job that verifies has a token but no git credentials.
+func gitFetchCommit(root, sha string) error {
+	if _, err := gitRun(defaultCmdTimeout, root, "cat-file", "-e", sha+"^{commit}"); err == nil {
+		return nil
+	}
+	res, err := gitRun(gitFetchTimeout, root, "-c", "credential.helper=!gh auth git-credential", "fetch", "--quiet", "--no-tags", "origin", sha)
+	if err != nil {
+		return gitFailure("fetch "+sha, res, err)
+	}
+	return nil
+}
+
+// gitContents returns what each commit of a range is without its place in the history: author, message, and raw diff.
+func gitContents(root, revs string) ([]string, error) {
+	shas, err := gitRevListReverse(root, []string{revs})
+	if err != nil {
+		return nil, err
+	}
+	contents := make([]string, len(shas))
+	for i, sha := range shas {
+		res, err := gitRun(defaultCmdTimeout, root, "show", "--raw", "--no-abbrev", "--no-renames", "--no-notes", "--no-show-signature", "-z",
+			"--date=raw", "--format=%an%x00%ae%x00%ad%x00%B%x00", sha, "--")
+		if err != nil {
+			return nil, gitFailure("show "+sha, res, err)
+		}
+		if len(res.stdout) >= maxStdoutBytes {
+			return nil, fmt.Errorf("%s が大きすぎて、中身を比べられない", sha[:7])
+		}
+		contents[i] = string(res.stdout)
+	}
+	return contents, nil
+}

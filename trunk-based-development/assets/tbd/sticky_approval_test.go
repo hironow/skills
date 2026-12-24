@@ -1,0 +1,126 @@
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+const protectedChange = ".github/workflows/ci.yaml"
+
+// put checks out a commit and puts others on it, as a rebase does. It returns the new head.
+func (r revertRepo) put(t *testing.T, on string, commits ...string) string {
+	t.Helper()
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", on)
+	if len(commits) > 0 {
+		runGitOut(t, r.dir, append([]string{"cherry-pick"}, commits...)...)
+	}
+	return runGitOut(t, r.dir, "rev-parse", "HEAD")
+}
+
+func TestWhyAnApprovalDoesNotStick(t *testing.T) {
+	t.Parallel()
+	r := revertRepo{process: process{dir: initTestRepo(t)}}
+	base := r.commit(t, protectedChange, "a\nb\nc\n", "chore: init #1")
+	approved := r.commit(t, protectedChange, "a\nb\nc\nd\n", "ci: a step #2")
+	r.revert(t, approved)
+	landedAndReverted := r.put(t, "HEAD", approved)
+
+	r.put(t, base)
+	other := r.commit(t, "other.go", "x\n", "feat: other #3")
+	rebased := r.put(t, other, approved)
+	runGitOut(t, r.dir, "commit", "--amend", "-m", "ci: something else #2")
+	reworded := r.put(t, "HEAD")
+
+	r.put(t, base)
+	sameFile := r.commit(t, protectedChange, "z\na\nb\nc\n", "ci: a first step #3")
+	onSameFile := r.put(t, sameFile, approved)
+
+	r.put(t, base)
+	below := r.commit(t, "app.go", "x\n", "feat: below #2")
+	stacked := r.put(t, below, approved)
+	stackRebased := r.put(t, other, below, stacked)
+
+	for _, tc := range []struct {
+		name             string
+		approved, wanted string
+		sticks           bool
+	}{
+		{"rebased", approved, rebased, true},
+		{"rebased with the commit below", stacked, stackRebased, true},
+		{"put on one more commit of the same person", approved, stacked, true},
+		{"without the commit below", stacked, rebased, false},
+		{"another message", approved, reworded, false},
+		{"the trunk changed the same file", approved, onSameFile, false},
+		{"it landed and was reverted", approved, landedAndReverted, false},
+	} {
+		if why := whyApprovalDoesNotStick(r.dir, tc.approved, tc.wanted); (why == "") != tc.sticks {
+			t.Errorf("%s: %q, want sticks %v", tc.name, why, tc.sticks)
+		}
+	}
+}
+
+func TestQueueVerifyTakesAnApprovalOfTheSameContent(t *testing.T) {
+	t.Parallel()
+	gh := buildFakeGH(t, `package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	switch endpoint := strings.Join(os.Args, " "); {
+	case strings.Contains(endpoint, "/issues/2/comments?"):
+		data, _ := os.ReadFile("../comments")
+		fmt.Print(string(data))
+	case strings.Contains(endpoint, "/owner/permission"):
+		fmt.Print("{\"role_name\":\"maintain\"}")
+	case strings.Contains(endpoint, "/permission"):
+		fmt.Print("{\"role_name\":\"write\"}")
+	default:
+		fmt.Print("[]")
+	}
+}
+`)
+	r := revertRepo{process: process{dir: initTestRepo(t)}}
+	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	base := r.commit(t, protectedChange, "a\n", "chore: init #1")
+	approved := r.commit(t, protectedChange, "a\nb\n", "ci: a step #2")
+	r.put(t, base)
+	trunk := r.commit(t, "other.go", "x\n", "feat: other #3")
+	rebased := r.put(t, trunk, approved)
+	runGitOut(t, r.dir, "push", "origin", trunk+":refs/heads/main", rebased+":refs/heads/queue/x", approved+":refs/heads/queue/asked")
+
+	dir := t.TempDir()
+	bare := runGitOut(t, r.dir, "remote", "get-url", "origin")
+	job := process{dir: filepath.Join(dir, "job"), env: map[string]string{
+		"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/x", "PATH": pathWith(gh),
+	}}
+	runGitOut(t, r.dir, "push", "origin", ":refs/heads/queue/asked")
+	runGitOut(t, bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+	runGitOut(t, "", "clone", "--quiet", "--branch", "queue/x", "file://"+filepath.ToSlash(bare), job.dir)
+
+	for _, tc := range []struct {
+		name, person, sha string
+		age               time.Duration
+		want              int
+	}{
+		{"the approved commit is gone", "owner", strings.Repeat("1", 40), time.Hour, core.ExitAwaiting},
+		{"the person may not approve", "guest", approved, time.Hour, core.ExitAwaiting},
+		{"the approval is too old", "owner", approved, 25 * time.Hour, core.ExitAwaiting},
+		{"the same content", "owner", approved, time.Hour, core.ExitOK},
+	} {
+		writeFile(t, filepath.Join(dir, "comments"), fmt.Sprintf(`[
+			{"user":{"login":%[3]q,"type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":"/tbd `+`approve %[2]s"}
+		]`, time.Now().Add(-tc.age).UTC().Format(time.RFC3339), tc.sha, tc.person), 0o600)
+		if code, out := job.tbdOutput(t, "queue-verify"); code != tc.want {
+			t.Errorf("%s: exit %d, want %d\n%s", tc.name, code, tc.want, out)
+		}
+	}
+}

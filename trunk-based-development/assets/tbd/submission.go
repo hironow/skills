@@ -223,7 +223,7 @@ func (s submission) approved(gh *ghClient, slug string, stderr io.Writer) bool {
 		if err != nil {
 			continue
 		}
-		if approverOf(gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != "" {
+		if approverOf(s.root, gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != "" {
 			return true
 		}
 	}

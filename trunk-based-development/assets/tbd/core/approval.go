@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 const wholeSHALen = 40
@@ -13,7 +14,8 @@ type Approval struct{ SHA, By, Why string }
 
 // Approvals reads what people approved on an issue since a time. Only a whole SHA names a commit: somebody can make
 // another commit with the same beginning.
-func Approvals(comments []IssueComment, since string, agentLogins []string) []Approval {
+func Approvals(comments []IssueComment, since string, now time.Time, agentLogins []string) []Approval {
+	expired := now.Add(-ApprovalLife).UTC().Format(time.RFC3339)
 	var approvals []Approval
 	for _, c := range comments {
 		a := Approval{SHA: ApprovalSHA(c.Body), By: c.UserLogin}
@@ -27,6 +29,8 @@ func Approvals(comments []IssueComment, since string, agentLogins []string) []Ap
 			a.Why = "書き直されたコメントは使えない。新しいコメントで承認する"
 		case !IsWholeSHA(a.SHA):
 			a.Why = "SHA の先頭だけでは承認できない。40 桁で書く"
+		case c.CreatedAt < expired:
+			a.Why = fmt.Sprintf("書いてから %.0f 時間を過ぎた。もう一度承認する", ApprovalLife.Hours())
 		}
 		approvals = append(approvals, a)
 	}
