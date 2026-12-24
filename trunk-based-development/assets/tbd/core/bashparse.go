@@ -783,8 +783,9 @@ func (b *astBuilder) convertWord(w *syntax.Word) Word {
 func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strings.Builder, res *Word) {
 	hadExpansion := res.HasExpansion
 	res.HasExpansion = false
+	_, isQuoted := part.(*syntax.DblQuoted)
 	defer func() {
-		res.wasSplit = res.wasSplit || res.HasExpansion && !inDbl
+		res.wasSplit = res.wasSplit || res.HasExpansion && !inDbl && !isQuoted
 		res.HasExpansion = res.HasExpansion || hadExpansion
 	}()
 	switch p := part.(type) {
@@ -851,11 +852,13 @@ func (b *astBuilder) appendParameter(p *syntax.ParamExp, inDbl bool, buf *string
 	buf.WriteByte('$')
 	if p.Param != nil {
 		buf.WriteString(p.Param.Value)
+		eachField := p.Param.Value == "@" || indexText(p) == "@"
+		res.wasSplit = res.wasSplit || eachField
 		if isIndirect := p.Excl && p.Names == 0 && p.Index == nil; !p.Length && (!p.Excl || isIndirect) {
 			operator, isExact := b.convertOperator(p)
 			res.Expansions = append(res.Expansions, Expansion{
 				Start: start, End: buf.Len(), Name: p.Param.Value, Fallbacks: fallbackTexts(p), Quoted: inDbl,
-				EachField: p.Param.Value == "@" || indexText(p) == "@", IsPlain: isPlainExpansion(p, isExact),
+				EachField: eachField, IsPlain: isPlainExpansion(p, isExact),
 				isIndirect: isIndirect, operator: operator, key: b.expansionText(p),
 			})
 			if p.Exp != nil && (p.Exp.Op == syntax.AssignUnset || p.Exp.Op == syntax.AssignUnsetOrNull) {

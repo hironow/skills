@@ -123,7 +123,7 @@ func (f ScriptFacts) linesWithout(ranges []byteRange) []string {
 		breaks := part.breaks
 		pos := part.at.start
 		for _, r := range append(slices.Clip(ranges), byteRange{part.at.end, part.at.end}) {
-			if r.end < pos {
+			if r.start < part.at.start || r.end < pos {
 				continue
 			}
 			stop := min(max(r.start, pos), part.at.end)

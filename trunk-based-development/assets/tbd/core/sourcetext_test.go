@@ -12,6 +12,7 @@ func TestLinesWithoutBreaksAtCommands(t *testing.T) {
 		{"echo \"$(a; b)\"", "", "echo \"|$(a|; b)|\"|a|; b)"},
 		{"git x $(a; b)", "", "git x $(a; b)|a|; b)"},
 		{"a 'b c' d", "'b c'", "a  d"},
+		{"git x \"$(a 'b c')\"", "\"$(a 'b c')\"", "git x |a 'b c')"},
 		{"a \\\nb", "", "a b"},
 		{"a; b", "; b", "a|"},
 	} {
