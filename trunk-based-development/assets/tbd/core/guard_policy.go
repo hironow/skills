@@ -95,19 +95,19 @@ func askDecision(checkpoint, reason string) GuardDecision {
 }
 
 func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
-	if anyLineMatches(lines, patNoVerify) {
+	if git.skipsVerify || anyLineMatches(lines, patNoVerify) {
 		return blockDecision("--no-verify でフックを飛ばさない。失敗の理由を直す"), true
 	}
 	if git.skipsHooks || anyLineMatches(lines, patCommitN) {
 		return blockDecision("git commit -n でフックを飛ばさない"), true
 	}
-	if hasHooksSwitch(lines) || anyLineMatches(lines, patFishHooks) {
+	if git.changesHooksPath || hasHooksSwitch(lines) || anyLineMatches(lines, patFishHooks) {
 		return blockDecision("フックの無効化はしない"), true
 	}
 	if git.forcesPush || anyLineMatches(lines, patForcePush) {
 		return blockDecision("force push はしない（trunk は書き換えない。直すなら revert）"), true
 	}
-	if anyLineMatches(lines, patGhPrCreate) {
+	if git.opensPR || anyLineMatches(lines, patGhPrCreate) {
 		return blockDecision("PR は作らない。tbd land（.tbd/bin/tbd land）で queue に出す"), true
 	}
 	if anyLineMatches(lines, patCheckoutSwitch) {

@@ -94,6 +94,10 @@ const (
 	patPushValue        = `^(-[46dfnquv]*o|--(push-option|repo|receive-pack|exec|recurse-submodules))$`
 	patCommitSkips      = `^-[aeiopqsvz]*n`
 	patCommitValue      = `^(-[aeinopqsvz]*[mFcCt]|--(message|file|author|date|template|reedit-message|reuse-message|fixup|squash|trailer|cleanup|pathspec-from-file))$`
+	patHooksPathKey     = `^(?i:core\.hooksPath)`
+	patConfigValue      = `^(-f|--(file|blob|type|default|comment|value|url))$`
+	patConfigWrites     = `^(-e|--(edit|unset|unset-all|add|replace-all|(remove|rename)-section))$`
+	patGhValue          = `^(-R|--repo)$`
 	patWorktreeNoBranch = `^(--detach|-[fq]*d[dfq]*)$`
 	patWorktreeValue    = `^(-[fq]*[bB]|--reason)$`
 )
@@ -197,6 +201,9 @@ type gitFacts struct {
 	createsBranch    bool
 	remoteBranch     string
 	skipsHooks       bool
+	skipsVerify      bool
+	changesHooksPath bool
+	opensPR          bool
 	forcesPush       bool
 	branchesWorktree bool
 	merges           bool
@@ -380,6 +387,8 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		s.writeInPlaceFiles(args, "eE")
 	case "git":
 		s.judgeGit(args, false)
+	case "gh":
+		s.judgeGh(args)
 	case "sh", "bash", "zsh", "fish", "dash", "ksh":
 		s.judgeShell(args)
 	case "find":
@@ -638,7 +647,12 @@ func (s *evalState) judgeGit(args []Word, xargsAppends bool) {
 			}
 			i++
 		case isGitFlagWithValue(v):
+			if i+1 < len(args) {
+				s.judgeGitSetting(args[i+1].Value)
+			}
 			i++
+		case strings.HasPrefix(v, "--config-env="):
+			s.judgeGitSetting(strings.TrimPrefix(v, "--config-env="))
 		case strings.HasPrefix(v, "-") || args[i].HasExpansion:
 		default:
 			s.judgeGitSubcommand(v, args[i+1:], xargsAppends)
@@ -656,8 +670,29 @@ func isGitFlagWithValue(flag string) bool {
 	}
 }
 
+func (s *evalState) judgeGitSetting(setting string) {
+	name, _, _ := strings.Cut(setting, "=")
+	if strings.EqualFold(name, "core.hooksPath") {
+		s.changesHooksPath = true
+	}
+}
+
 func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends bool) {
+	takesValue := patPushValue
+	if sub == "commit" {
+		takesValue = patCommitValue
+	}
+	flags, targets := splitFlags(args, takesValue)
+	if slices.ContainsFunc(flags, func(f string) bool { return abbreviates(f, "--no-verify", "--no-veri") }) {
+		s.skipsVerify = true
+	}
 	switch sub {
+	case "config":
+		s.judgeGitConfig(args, xargsAppends)
+	case "stash":
+		if len(targets) > 0 && targets[0].Value == "branch" {
+			s.createsBranch = true
+		}
 	case "rm", "mv":
 		s.writeAllOperands(args)
 	case "branch", "checkout", "switch":
@@ -666,7 +701,6 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.judgePush(args)
 	case "commit":
 		s.writesCommitText = true
-		flags, _ := splitFlags(args, patCommitValue)
 		s.skipsHooks = s.skipsHooks || anyLineMatches(flags, patCommitSkips)
 	case "interpret-trailers":
 		s.writesCommitText = true
@@ -674,6 +708,32 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.judgeWorktree(args)
 	case "merge":
 		s.merges = true
+	}
+}
+
+// abbreviates reports whether word is flag or a beginning of it that git accepts:
+// one at least as long as the shortest that no other flag shares.
+func abbreviates(word, flag, shortest string) bool {
+	return strings.HasPrefix(word, shortest) && strings.HasPrefix(flag, word)
+}
+
+func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
+	flags, operands := splitFlags(args, patConfigValue)
+	if len(operands) > 0 && operands[0].Value == "get" {
+		operands = operands[1:]
+	}
+	reHooksPathKey := regexp.MustCompile(patHooksPathKey)
+	if !slices.ContainsFunc(operands, func(w Word) bool { return reHooksPathKey.MatchString(w.Value) }) {
+		return
+	}
+	reads := len(operands) == 1 && !operands[0].HasExpansion && !xargsAppends && !anyLineMatches(flags, patConfigWrites)
+	s.changesHooksPath = s.changesHooksPath || !reads
+}
+
+func (s *evalState) judgeGh(args []Word) {
+	_, operands := splitFlags(args, patGhValue)
+	if len(operands) > 1 && operands[0].Value == "pr" && (operands[1].Value == "create" || operands[1].Value == "new") {
+		s.opensPR = true
 	}
 }
 
