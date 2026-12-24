@@ -34,7 +34,9 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 // reportDrift compares the repository at root with the parts of this release.
 func reportDrift(root, runsOn, lightRunsOn string, stdout, stderr io.Writer) int {
 	in := core.DriftInput{BinaryVersion: version, GOOS: runtime.GOOS}
+	pins := core.ReleaseExternal()
 	if lock, err := loadLock(root); err == nil {
+		pins = lock.External
 		in.LockValid = true
 		in.LockVersion = lock.Version
 	}
@@ -58,7 +60,7 @@ func reportDrift(root, runsOn, lightRunsOn string, stdout, stderr io.Writer) int
 			return core.ExitConfigError
 		}
 		if strings.HasPrefix(mt.dst, ".github/workflows/") {
-			want = core.RenderWorkflow(want, runsOn, lightRunsOn, core.ReleaseExternal())
+			want = core.RenderWorkflow(want, runsOn, lightRunsOn, pins)
 		}
 		p := filepath.Join(root, filepath.FromSlash(mt.dst))
 		info, err := os.Stat(p)
@@ -73,6 +75,7 @@ func reportDrift(root, runsOn, lightRunsOn string, stdout, stderr io.Writer) int
 			got, readErr := os.ReadFile(p) //nolint:gosec // G304: managed repo-relative path
 			if readErr == nil {
 				state.Matches = bytes.Equal(got, want)
+				state.OtherCheckout = core.UsesOtherCheckout(got, pins)
 			}
 		}
 		in.Managed = append(in.Managed, state)

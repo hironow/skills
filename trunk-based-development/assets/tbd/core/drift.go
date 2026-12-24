@@ -17,8 +17,10 @@ type ManagedFileState struct {
 	Exists     bool
 	Executable bool
 	Matches    bool
-	MustExec   bool
-	AllowFit   bool
+	// OtherCheckout says that a step uses another actions/checkout than the lock pins.
+	OtherCheckout bool
+	MustExec      bool
+	AllowFit      bool
 }
 
 type DriftInput struct {
@@ -65,6 +67,9 @@ func EvalDrift(in DriftInput) DriftResult {
 		if !mf.Exists {
 			add("MISSING", mf.Path, true)
 			continue
+		}
+		if mf.OtherCheckout {
+			add("CHANGED", mf.Path+":actions/checkout", true)
 		}
 		if mf.AllowFit {
 			if !mf.Matches {

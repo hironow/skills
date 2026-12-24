@@ -479,6 +479,42 @@ func TestInitUsesTheCheckoutOfTheLock(t *testing.T) {
 	}
 }
 
+func TestDriftComparesTheCheckoutWithTheLock(t *testing.T) {
+	repo, lock := t.TempDir(), filepath.Join(t.TempDir(), "tbd.lock")
+	writeFile(t, lock, makeLockText(strings.Repeat("b", 64)), 0o644)
+	runGitOut(t, repo, "init", "-q", "-b", "main")
+	t.Chdir(repo)
+	var out, errOut bytes.Buffer
+	if rc := runInit([]string{"--mode", "queue", "--lock", lock}, &out, &errOut); rc != 0 {
+		t.Fatalf("init rc=%d err=%s", rc, errOut.String())
+	}
+	const other = "      - uses: actions/checkout@v4\n"
+	queue := filepath.Join(repo, filepath.FromSlash(queueWorkflow))
+	text, err := os.ReadFile(queue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drift := func() (int, string) {
+		out.Reset()
+		rc := runDrift(nil, &out, &errOut)
+		return rc, out.String()
+	}
+	writeFile(t, filepath.Join(repo, ".github", "workflows", "own.yaml"), "steps:\n"+other, 0o644)
+	if rc, got := drift(); rc != 0 {
+		t.Errorf("the repository's own workflow may use any checkout: exit %d\n%s", rc, got)
+	}
+	writeFile(t, queue, string(text)+"  own:\n    steps:\n"+other, 0o644)
+	if rc, got := drift(); rc != 1 || strings.Count(got, "CHANGED") != 1 || !strings.Contains(got, "TBD-DRIFT-CHANGED "+queueWorkflow+":actions/checkout\n") {
+		t.Errorf("a step with another checkout: exit %d\n%s", rc, got)
+	}
+	writeFile(t, queue, string(text), 0o644)
+	newer := strings.Replace(makeLockText(strings.Repeat("b", 64)), core.ReleaseExternal().CheckoutSHA, strings.Repeat("c", 40), 1)
+	writeFile(t, filepath.Join(repo, filepath.FromSlash(core.LockPath)), newer, 0o644)
+	if rc, got := drift(); rc != 1 || strings.Count(got, ":actions/checkout\n") != 5 {
+		t.Errorf("another checkout in the lock: exit %d\n%s", rc, got)
+	}
+}
+
 func TestInitPutsLightJobsOnTheirOwnRunner(t *testing.T) {
 	jobRunners := func(t *testing.T, args ...string) map[string]string {
 		t.Helper()

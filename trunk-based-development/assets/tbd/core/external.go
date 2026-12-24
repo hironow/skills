@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 )
@@ -81,6 +82,11 @@ func AlignCheckout(workflow []byte, pins External) []byte {
 		}
 		return []byte(aligned)
 	})
+}
+
+// UsesOtherCheckout says whether a step uses another actions/checkout than the pinned one.
+func UsesOtherCheckout(workflow []byte, pins External) bool {
+	return !bytes.Equal(AlignCheckout(workflow, pins), workflow)
 }
 
 // RenderWorkflow makes the workflow of a repository out of its template.

@@ -235,7 +235,7 @@ bash .tbd/bin/tbd drift [--runs-on '<label>'] [--light-runs-on '<label>']
 ```
 
 - Exit `0`: matches embedded templates (`TBD-DRIFT-SET` and `TBD-DRIFT-FITTED` lines list allowed per-repo overrides).
-- Exit `1`: drift found (`TBD-DRIFT-CHANGED`, `TBD-DRIFT-MISSING`, `TBD-DRIFT-EXTRA`, or `TBD-DRIFT-OUTDATED`). Fix managed files or register repo-owned scripts in `repo_files` in `.tbd/config.yaml`, then re-run.
+- Exit `1`: drift found (`TBD-DRIFT-CHANGED`, `TBD-DRIFT-MISSING`, `TBD-DRIFT-EXTRA`, or `TBD-DRIFT-OUTDATED`). Fix managed files or register repo-owned scripts in `repo_files` in `.tbd/config.yaml`, then re-run. `<workflow>:actions/checkout` means that a step of a managed workflow, also in a job that the repository added, does not use the `actions/checkout` that `.tbd/tbd.lock` pins: write the lock's commit and version there. `gh` and `actions/checkout` move only with a newer release of `tbd`; never edit the lock.
 - Exit `2`: comparison could not run.
 
 ### CLI subcommands and workflow layers
