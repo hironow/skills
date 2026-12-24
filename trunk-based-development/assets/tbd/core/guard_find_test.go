@@ -52,7 +52,20 @@ func TestDecideGuardKnowsWhatAListOfFilesHolds(t *testing.T) {
 		{`rm $(find . -name pre-push)`, DecisionAsk},
 		{`for f in $(find . -name '*.yaml'); do sed -i s/a/b/ "$f"; done`, DecisionAsk},
 		{`find . -name '*.yaml' | while read -r f; do rm "$f"; done`, DecisionAsk},
+		{`git ls-files | xargs sed -i s/a/b/`, DecisionAsk},
+		{`git ls-files '*.yaml' | xargs sed -i s/a/b/`, DecisionAsk},
+		{`git ls-files | grep hooks | xargs rm`, DecisionAsk},
+		{`git ls-files | grep -v '\.md$' | xargs rm`, DecisionAsk},
+		{`sed -i s/a/b/ $(git ls-files)`, DecisionAsk},
 
+		{`git ls-files | wc -l`, DecisionAllow},
+		{`git ls-files | xargs wc -l`, DecisionAllow},
+		{`git ls-files '*.go' | xargs gofmt -w`, DecisionAllow},
+		{`git ls-files docs | xargs sed -i s/a/b/`, DecisionAllow},
+		{`git ls-files | grep '\.go$' | xargs gofmt -w`, DecisionAllow},
+		{`git ls-files | grep -E '\.(md|txt)$' | xargs sed -i s/a/b/`, DecisionAllow},
+		{`git ls-files ':!.*' | xargs sed -i s/a/b/`, DecisionAllow},
 		{`find . -name '*.md' | xargs sed -i s/a/b/`, DecisionAllow},
+		{`find . -name '*.yaml' | grep -v '/\.' | xargs sed -i s/a/b/`, DecisionAllow},
 	})
 }

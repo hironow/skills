@@ -120,6 +120,9 @@ func (s *evalState) runFile(file Word, args []Word, isSameShell bool) {
 // passFilesOn follows the texts of written files through a command: one that
 // prints its files, copies them, or writes its input.
 func (s *evalState) passFilesOn(name string, args []Word, redirects []Redirect) {
+	if isSearchCommand(name) {
+		s.filterList(name, args)
+	}
 	switch name {
 	case "cat", "head", "tail", "tac", "nl", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "sort", "uniq", "cut", "envsubst":
 		for _, f := range operands(args) {

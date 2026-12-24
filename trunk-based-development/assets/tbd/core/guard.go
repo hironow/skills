@@ -803,6 +803,8 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.readsPatch = s.readsPatch || !anyLineMatches(flags, patReadsPatchOnly)
 	case "rev-parse":
 		s.printGitPaths(args)
+	case "ls-files":
+		s.listTrackedFiles(args)
 	case "worktree":
 		s.judgeWorktree(args)
 	case "merge":
