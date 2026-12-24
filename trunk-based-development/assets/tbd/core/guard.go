@@ -67,6 +67,7 @@ type ScriptFacts struct {
 	Events        []ScriptEvent
 	SubstEvents   [][]ScriptEvent
 	HasUnseenCode bool
+	UnknownNames  []string
 	UnclosedQuote bool
 	TooLarge      bool
 }

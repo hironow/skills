@@ -15,7 +15,11 @@ type Expansion struct {
 	Fallbacks  [][]string
 	Quoted     bool
 	EachField  bool
+	IsPlain    bool
 }
+
+// anyName stands for every variable in ScriptFacts.UnknownNames.
+const anyName = "="
 
 // Assignment gives a variable one value, or one value after another for the
 // words of a for loop.
@@ -24,6 +28,7 @@ type Assignment struct {
 	Words    []Word
 	Appends  bool
 	EachWord bool
+	IsMaybe  bool
 }
 
 const (
@@ -128,6 +133,9 @@ func appendFields(old, added []string) []string {
 }
 
 func (s *evalState) addValue(name string, fields []string) {
+	if len(fields) == 0 {
+		fields = []string{""}
+	}
 	s.noteHooksSwitch(name + "=" + strings.Join(fields, " "))
 	kept := slices.DeleteFunc(s.values[name], func(v []string) bool { return slices.Equal(v, fields) })
 	if len(kept) == maxVariableValues {
