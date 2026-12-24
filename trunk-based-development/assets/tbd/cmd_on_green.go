@@ -31,18 +31,15 @@ func runOnGreen(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "tbd on-green: GREEN_SHA/GITHUB_SHA is required")
 		return core.ExitConfigError
 	}
-	if _, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "--force", "origin", cfg.Trunk, "+refs/tbd/*:refs/tbd/*"); err != nil {
-		fmt.Fprintln(stderr, "tbd on-green: fetch failed")
-		return core.ExitConfigError
-	}
 	short := greenSHA[:min(7, len(greenSHA))]
-	if cur, err := gitRevParse(root, core.LastGreenRef+"^{commit}"); err == nil && cur != "" && gitIsAncestor(root, greenSHA, cur) {
-		fmt.Fprintf(stdout, "last-green (%s) は既に %s 以降\n", cur[:min(7, len(cur))], short)
-	} else {
-		if _, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "--force", "origin", greenSHA+":"+core.LastGreenRef); err != nil {
-			fmt.Fprintln(stderr, "tbd on-green: push last-green failed")
-			return core.ExitViolation
-		}
+	newest, err := moveLastGreen(root, cfg.Trunk, greenSHA)
+	switch {
+	case err != nil:
+		fmt.Fprintf(stderr, "tbd on-green: %v\n", err)
+		return core.ExitViolation
+	case newest != greenSHA:
+		fmt.Fprintf(stdout, "last-green (%s) は既に %s 以降\n", newest[:min(7, len(newest))], short)
+	default:
 		fmt.Fprintf(stdout, "last-green -> %s\n", short)
 	}
 
@@ -72,6 +69,32 @@ func runOnGreen(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return core.ExitOK
+}
+
+// moveLastGreen moves last-green forward to sha, and returns the commit that it names afterwards. The checks of several commits
+// can end at the same moment, so it tries again as long as somebody else moves it.
+func moveLastGreen(root, trunk, sha string) (newest string, err error) {
+	for before := ""; ; before = newest {
+		if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "--force", "origin", trunk, "+refs/tbd/*:refs/tbd/*"); err != nil {
+			return "", gitFailure("fetch "+core.LastGreenRef, res, err)
+		}
+		newest, _ = gitRevParse(root, core.LastGreenRef+"^{commit}")
+		switch {
+		case newest != "" && gitIsAncestor(root, sha, newest):
+			return newest, nil
+		case err != nil && newest == before:
+			return "", err
+		}
+		args := []string{"push", "--quiet", "origin", sha + ":" + core.LastGreenRef}
+		if newest != "" && !gitIsAncestor(root, newest, sha) {
+			args = append(args, "--force") // the trunk got another history
+		}
+		res, pushErr := gitRun(gitFetchTimeout, root, args...)
+		if pushErr == nil {
+			return sha, nil
+		}
+		err = gitFailure("push "+core.LastGreenRef, res, pushErr)
+	}
 }
 
 func closeRedIssue(gh *ghClient, slug string, num int, greenShort string, stdout io.Writer) {
