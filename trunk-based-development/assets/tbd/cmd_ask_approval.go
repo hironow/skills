@@ -36,8 +36,6 @@ func runAskApproval(args []string, stdout, stderr io.Writer) int {
 	plans := core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))
 
 	sub := newSubmission(root, cfg, refName, os.Getenv("GITHUB_SHA"))
-	sub.record(stderr, func(line core.Line, now int64) core.Line { return line.Ask(sub.number, sub.sha, now) })
-
 	gh := newGHClient()
 	for _, p := range plans {
 		for _, n := range p.Issues {
@@ -54,6 +52,7 @@ func runAskApproval(args []string, stdout, stderr io.Writer) int {
 			commentID, err := gh.createIssueComment(slug, n, body)
 			if err != nil {
 				fmt.Fprintf(stderr, "tbd ask-approval: %v\n", err)
+				sub.release(stderr)
 				return core.ExitViolation
 			}
 			if commentID != 0 {
@@ -63,5 +62,7 @@ func runAskApproval(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
+	// Last: a hold can last until the answer comes, and nobody answers a request that was not posted.
+	sub.record(stderr, func(line core.Line, now int64) core.Line { return line.Ask(sub.number, sub.sha, now) })
 	return core.ExitOK
 }

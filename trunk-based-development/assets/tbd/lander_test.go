@@ -349,3 +349,29 @@ func TestNoWaitDoesNotPassAnEarlierChange(t *testing.T) {
 		t.Errorf("its turn: exit code = %d, queue %q", code, q.line(t).queued)
 	}
 }
+
+type writerFunc func(string)
+
+func (f writerFunc) Write(p []byte) (int, error) { f(string(p)); return len(p), nil }
+
+func TestWaitingEndsWhenTheLineCannotBeRead(t *testing.T) {
+	q := newFakeQueue(t)
+	if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line {
+		l, _, _ = l.Join("earlier", "", time.Now().Unix(), nil)
+		return l
+	}); err != nil {
+		t.Fatal(err)
+	}
+	terminal := q.terminal(t, "a")
+	terminal.poll = time.Millisecond
+	terminal.stdout = writerFunc(func(text string) {
+		if strings.Contains(text, "順番を待つ") {
+			if err := os.Rename(q.bare, q.bare+".gone"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if code := terminal.land(); code != core.ExitConfigError {
+		t.Errorf("exit code = %d\n%s", code, q.stderr)
+	}
+}

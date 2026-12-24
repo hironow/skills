@@ -71,6 +71,8 @@ func main() {
 	case strings.Contains(endpoint, "/issues/2/comments?"):
 		data, _ := os.ReadFile(%q)
 		fmt.Print(string(data))
+	case strings.HasSuffix(endpoint, "/issues/404/comments"):
+		os.Exit(1)
 	case strings.Contains(endpoint, "/permission"):
 		fmt.Print("{\"permission\":\"admin\"}")
 	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
@@ -118,6 +120,7 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 		wantQueued  bool
 		wantComment bool
 		wantErr     string
+		wantExit    int
 	}{
 		{name: "rejected", args: []string{"queue-reject", "drop"}, wantChanges: 1, wantComment: true},
 		{
@@ -130,6 +133,16 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 		},
 		{name: "no result", args: []string{"queue-reject", "no-result"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true, wantComment: true},
 		{name: "waits for an approval", args: []string{"ask-approval"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true},
+		{
+			name: "a repeated request for an approval cannot be posted", args: []string{"ask-approval"}, arrange: func(t *testing.T, r submittedRepo) {
+				now := time.Now().Unix()
+				r.updateLine(t, func(l core.Line) core.Line {
+					return l.Overtaken(1, r.verified, true, now).Submit(1, r.verified, now)
+				})
+				t.Setenv("APPROVE", r.verified+" 404")
+			},
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", LostApprovals: 1}, wantQueued: true, wantExit: core.ExitViolation,
+		},
 		{name: "rejected, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true},
 		{
 			name: "the trunk moved, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t) },
@@ -148,7 +161,7 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 				tc.arrange(t, r)
 			}
 			var out, errBuf bytes.Buffer
-			if code := run(tc.args, nil, &out, &errBuf); code != core.ExitOK {
+			if code := run(tc.args, nil, &out, &errBuf); code != tc.wantExit {
 				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out.String(), errBuf.String())
 			}
 			state, err := readLine(r.dir, "queue/")

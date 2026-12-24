@@ -496,6 +496,8 @@ lander.go	lander.land	runID == 0	branch	polling: exits with ExitNoResult when no
 lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0 && runs[0].ID > lastRun	branch	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
 lander.go	lander.waitForQueueRun	if err == nil && len(runs) > 0 && runs[0].ID > lastRun	nesting	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
 lander.go	lander.waitForQueueRun	runs[0].ID > lastRun	branch	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
+lander.go	lander.enter	failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
+lander.go	lander.enter	joined.number == 0 || failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed

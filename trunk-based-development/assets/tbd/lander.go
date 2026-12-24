@@ -18,6 +18,9 @@ import (
 // lineRenewEvery is less than the time that is left when core.Line.Renew starts to write.
 const lineRenewEvery = 4 * time.Minute
 
+// maxLineFailures in a row end the wait for the turn.
+const maxLineFailures = 60
+
 var (
 	errNothingToLand  = errors.New("trunk に入れるコミットはない")
 	errRebaseConflict = errors.New("rebase が衝突した。解いて git rebase --continue してから再実行する")
@@ -61,12 +64,12 @@ func (l lander) land() int {
 
 // enter waits until it is the change's turn and pushes it to the queue. Without a submission the exit code says why.
 func (l lander) enter() (*submission, int) {
-	joined, told := submission{}, ""
+	joined, told, failures := submission{}, "", 0
 	for {
 		entry, err := l.join()
 		switch {
 		case err == nil:
-			joined = l.submission(entry)
+			joined, failures = l.submission(entry), 0
 		case errors.Is(err, errLineMoved):
 			continue
 		case errors.Is(err, errNothingToLand):
@@ -77,11 +80,12 @@ func (l lander) enter() (*submission, int) {
 			fmt.Fprintln(l.stderr, "✗ TBD: "+err.Error())
 			joined.release(l.stderr)
 			return nil, core.ExitViolation
-		case joined.number == 0:
+		case joined.number == 0 || failures == maxLineFailures:
 			fmt.Fprintf(l.stderr, "✗ TBD: queue に出せない: %v\n", err)
 			return nil, core.ExitConfigError
 		default:
 			fmt.Fprintf(l.stderr, "! TBD: 順番を確かめられない。もう一度試す: %v\n", err)
+			failures++
 			l.pause()
 			continue
 		}
