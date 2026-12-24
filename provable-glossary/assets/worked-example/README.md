@@ -4,7 +4,7 @@
 
 DDD の用語集 (Ubiquitous Language) を、機械で検査できる仕様の起点にする実験である。
 題材は、EC の注文と、映画館のチケット販売 (通常メンテナンス・緊急メンテナンスとの競合) である。
-`trunk-based-development` スキルのコミット列も、1 冊の用語集にしている。
+`trunk-based-development` スキルのコミット列と版も、2 冊の用語集にしている。
 
 用語集の正本は `Glossary/*.lean` にある。各用語は定義と参照を持ち、各主張は証拠を 1 つ持つ。
 判定は 3 つある。
@@ -131,6 +131,7 @@ Quint は bunx がその版を取得して実行するので、導入は要ら�
 | `Glossary/OrderBook.lean` | 用語集 A: 注文 |
 | `Glossary/Cinema.lean` | 用語集 B: 映画館のチケット販売 |
 | `Glossary/Tbd.lean` | 用語集 C: TBD のコミット列 |
+| `Glossary/TbdRelease.lean` | 用語集 D: TBD の版 |
 | `Glossary/Broken.lean` | 循環する草稿と、修正した用語集 |
 | `Glossary/EmptyConcept.lean` | 空の概念 (確定注文) |
 | `Glossary/PaidStages.lean` | 「支払い済み」は 1 つの概念ではない |
@@ -157,6 +158,10 @@ Quint は bunx がその版を取得して実行するので、導入は要ら�
 | `Spec/tbd_order.qnt` | TBD: 列の順番と、承認の取り直し |
 | `Spec/tbd_wait.qnt` | TBD: 検査の結果と承認を待つ理由 |
 | `Spec/tbd_freeze.qnt` | TBD: 凍結と特急 |
+| `Spec/tbd_withdraw.qnt` | TBD: 取り下げた変更が入らないか |
+| `Spec/tbd_merge_train.qnt` | TBD: 積んで同時に検査する変更の並び (merge train) |
+| `Spec/tbd_sticky_approval.qnt` | TBD: 出し直しても使える承認 (sticky approval) |
+| `Spec/tbd_red.qnt` | TBD: trunk が赤の間の検査 |
 
 ### 実験の記録
 
