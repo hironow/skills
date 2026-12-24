@@ -42,6 +42,11 @@ def test_audit_reports_on_a_cp932_console(tmp_path: Path) -> None:
 
 def test_readme_index_reports_on_a_cp932_console(tmp_path: Path) -> None:
     _skill(tmp_path, "alpha")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "skill_groups.toml").write_text(
+        '[[group]]\ntitle = "All"\n[group.skills]\nalpha = "Does alpha."\n',
+        encoding="utf-8",
+    )
     readme = tmp_path / "README.md"
     readme.write_text(
         "# skills\n\n<!-- skills-index:start -->\n<!-- skills-index:end -->\n\n"

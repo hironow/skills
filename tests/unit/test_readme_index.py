@@ -14,8 +14,11 @@ import pytest
 from readme_index import (
     MissingProvenanceError,
     SkillEntry,
+    SkillGroup,
+    SkillGroupsError,
     collect,
     main,
+    parse_groups,
     render_credits,
     render_index,
     replace_between_markers,
@@ -32,6 +35,18 @@ def _skill(root: Path, name: str, frontmatter: str) -> None:
     d.mkdir(parents=True)
     (d / "SKILL.md").write_text(
         f"---\n{frontmatter}---\n\n# {name}\n", encoding="utf-8"
+    )
+
+
+def _entry(name: str, *, user_invoked: bool = False) -> SkillEntry:
+    return SkillEntry(
+        name=name,
+        summary="Does it.",
+        user_invoked=user_invoked,
+        provenance="original",
+        upstream=None,
+        upstream_license=None,
+        changes=None,
     )
 
 
@@ -72,9 +87,38 @@ def test_render_index_links_each_skill_and_marks_flags(tmp_path: Path) -> None:
         "name: alpha\ndescription: Does A.\ndisable-model-invocation: true\n",
     )
     _skill(tmp_path, "beta", "name: beta\ndescription: Does B.\n" + DERIVED_MIT)
-    table = render_index(collect(tmp_path))
+    groups = [SkillGroup(title="G", summaries={"alpha": "A.", "beta": "B."})]
+    table = render_index(collect(tmp_path), groups)
     assert "| [`alpha`](alpha/SKILL.md) | Does A. | user-invoked |" in table
     assert "| [`beta`](beta/SKILL.md) | Does B. | fork of owner/repo |" in table
+
+
+def test_parse_groups_keeps_the_order_of_groups() -> None:
+    groups = parse_groups(
+        '[[group]]\ntitle = "Second letter first"\n[group.skills]\nbeta = "Does B."\n'
+        '[[group]]\ntitle = "Then the first"\n[group.skills]\nalpha = "Does A."\n'
+    )
+    assert groups == [
+        SkillGroup(title="Second letter first", summaries={"beta": "Does B."}),
+        SkillGroup(title="Then the first", summaries={"alpha": "Does A."}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("listed", "message"),
+    [
+        ([{"alpha": "Does A."}], "beta: not in any group"),
+        ([{"alpha": "A.", "beta": "B.", "gone": "G."}], "gone: no such skill"),
+        ([{"alpha": "A.", "beta": "B."}, {"beta": "B."}], "beta: in more than one"),
+        ([{"alpha": " ", "beta": "B."}], "alpha: the summary is empty"),
+    ],
+)
+def test_every_skill_is_in_exactly_one_group(
+    listed: list[dict[str, str]], message: str
+) -> None:
+    groups = [SkillGroup(title="G", summaries=summaries) for summaries in listed]
+    with pytest.raises(SkillGroupsError, match=message):
+        render_index([_entry("alpha"), _entry("beta")], groups)
 
 
 def test_render_credits_gives_each_derived_skill_its_own_row(tmp_path: Path) -> None:
@@ -212,8 +256,14 @@ def test_replace_between_markers_requires_both_markers() -> None:
         replace_between_markers("no markers here\n", "skills-index", "new")
 
 
-def test_main_writes_and_check_detects_drift(tmp_path: Path) -> None:
+def test_main_writes_and_check_detects_drift(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     _skill(tmp_path, "alpha", "name: alpha\ndescription: Does A.\n")
+    groups = tmp_path / "scripts" / "skill_groups.toml"
+    groups.parent.mkdir()
+    listed = '[[group]]\ntitle = "All"\n[group.skills]\nalpha = "Does A."\n'
+    groups.write_text(listed, encoding="utf-8")
     readme = tmp_path / "README.md"
     readme.write_text(
         "# skills\n\n<!-- skills-index:start -->\n<!-- skills-index:end -->\n\n"
@@ -226,6 +276,11 @@ def test_main_writes_and_check_detects_drift(tmp_path: Path) -> None:
     assert main([*args, "--check"]) == 0
     _skill(tmp_path, "zeta", "name: zeta\ndescription: Does Z.\n")
     assert main([*args, "--check"]) == 1
+    assert "zeta: not in any group" in capsys.readouterr().out
+    groups.write_text(listed + 'zeta = "Does Z."\n', encoding="utf-8")
+    assert main([*args, "--check"]) == 1
+    assert main(args) == 0
+    assert main([*args, "--check"]) == 0
 
 
 def test_collect_reads_metadata_with_a_trailing_comment(tmp_path: Path) -> None:
