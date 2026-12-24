@@ -359,7 +359,6 @@ cmd_queue_land.go	runQueueLand	len(args) != 0	branch	CLI usage: queue-land takes
 cmd_queue_land.go	runQueueLand	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is present so stale/landed queue ref can be deleted
 cmd_queue_land.go	runQueueLand	result.stale == ""	branch	input to core.ClassifyLandPushFailure, which names the failure
 cmd_queue_land.go	runQueueLand	result.frozen != ""	branch	orchestration: tells the people of the incident and keeps the entry when core.WhyFrozen stopped the commit
-cmd_queue_reject.go	currentRunURL	server == ""	branch	env/event: defaults GITHUB_SERVER_URL to https://github.com when empty
 cmd_queue_reject.go	currentRunURL	u != ""	branch	env/event: returns explicit RUN_URL override when set
 cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks action argument against "drop"
 cmd_queue_reject.go	runQueueReject	args[0] != "drop" && args[0] != "no-result"	branch	CLI usage: rejects actions other than drop or no-result

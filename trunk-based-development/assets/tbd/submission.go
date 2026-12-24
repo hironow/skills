@@ -133,13 +133,7 @@ func (s submission) whyStale() (string, error) {
 // may have begun, or the change was withdrawn. The branch has no refs/ in front of it, because git refuses to delete a
 // missing branch only then; with refs/ it would go on and move the other refs.
 func (s submission) pushAndDrop(from string, line core.Line, refs ...string) (output string, err error) {
-	commit, err := commitLine(s.root, from, line)
-	if err != nil {
-		return err.Error() + "\n", err
-	}
-	args := append([]string{"push", "--quiet", "--atomic", "origin", commit + ":" + core.LineRef, ":heads/" + s.branch}, refs...)
-	res, err := gitRun(gitFetchTimeout, s.root, args...)
-	return string(res.stdout) + string(res.stderr), err
+	return pushWithLine(s.root, from, line, append([]string{":heads/" + s.branch}, refs...)...)
 }
 
 func (s submission) drop() {

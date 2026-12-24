@@ -82,6 +82,16 @@ func pushLine(root, queuePrefix string, from lineState, line core.Line) error {
 	return gitFailure("push "+core.LineRef, res, err)
 }
 
+// pushWithLine pushes refs and the line that follows from. Either all of them move, or none.
+func pushWithLine(root, from string, line core.Line, refs ...string) (output string, err error) {
+	commit, err := commitLine(root, from, line)
+	if err != nil {
+		return err.Error() + "\n", err
+	}
+	res, err := gitRun(gitFetchTimeout, root, append([]string{"push", "--quiet", "--atomic", "origin", commit + ":" + core.LineRef}, refs...)...)
+	return string(res.stdout) + string(res.stderr), err
+}
+
 // commitLine writes a commit that follows parent, so that a push of it is refused once parent is not the latest.
 func commitLine(root, parent string, line core.Line) (string, error) {
 	message, err := json.MarshalIndent(line, "", "  ")

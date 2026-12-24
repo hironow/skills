@@ -68,9 +68,9 @@ func currentRunURL(slug string) string {
 	if u := os.Getenv("RUN_URL"); u != "" {
 		return u
 	}
-	server := os.Getenv("GITHUB_SERVER_URL")
-	if server == "" {
-		server = "https://github.com"
-	}
-	return server + "/" + slug + "/actions/runs/" + os.Getenv("GITHUB_RUN_ID")
+	return runURL(slug, os.Getenv("GITHUB_RUN_ID"))
+}
+
+func runURL(slug, runID string) string {
+	return core.FirstNonEmpty(os.Getenv("GITHUB_SERVER_URL"), "https://github.com") + "/" + slug + "/actions/runs/" + runID
 }
