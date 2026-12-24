@@ -135,7 +135,9 @@ func (s *evalState) readsKnownList() bool {
 }
 
 // replaceInput notes that exec without a command gives the shell another input.
+// Redirects alone print their file inside $( ).
 func (s *evalState) replaceInput(wrappers []Word, redirects []Redirect) {
+	s.passesInput = s.passesInput || !s.hasOwnInput && slices.ContainsFunc(redirects, func(r Redirect) bool { return isStandardInput(r.Target.Value) })
 	if len(wrappers) > 0 && readsFile(redirects) {
 		s.knowsInput = false
 	}
@@ -170,6 +172,39 @@ func passesLines(words []Word) bool {
 	}
 	flags, operands := splitFlags(words[1:], `^-n$`)
 	return len(operands) <= most && allMatch(flags, known)
+}
+
+// readsInput reports whether a command prints what it makes of its input: no
+// argument names a file.
+func readsInput(name string, args []Word) bool {
+	takesValue, most := noFlagTakesValue, 0
+	switch name {
+	case "cat", "tac", "nl", "uniq", "rev", "paste", "envsubst":
+	case "head", "tail":
+		takesValue = `^-[nc]$`
+	case "sort":
+		takesValue = `^-[kotST]$`
+	case "cut":
+		takesValue = `^-[bcdf]$`
+	case "grep", "egrep", "fgrep":
+		takesValue, most = patSearchValue, 1
+	case "sed":
+		takesValue, most = `^-[ef]$`, 1
+	case "awk", "gawk":
+		takesValue, most = patAwkFlagValue, 1
+	case "tr":
+		most = 2
+	case "tee":
+		most = len(args)
+	default:
+		return false
+	}
+	flags, files := splitFlags(args, takesValue)
+	if most == 1 && anyLineMatches(flags, `^-[a-zA-Z]*[ef]|^--(regexp|expression|file)`) {
+		most = 0
+	}
+	files = slices.DeleteFunc(files, func(w Word) bool { return w.Value == "-" })
+	return len(files) <= most
 }
 
 func allMatch(texts []string, pattern string) bool {

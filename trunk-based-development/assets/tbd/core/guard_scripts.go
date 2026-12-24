@@ -42,16 +42,13 @@ func (s *evalState) canonicalPath(file string) string {
 }
 
 // keepWritten moves what was printed since then into the files that the
-// redirects name. A command that prints nothing itself passes its input on.
+// redirects name. A command can pass its input on.
 func (s *evalState) keepWritten(redirects []Redirect, since int, isCertain bool) {
 	files := outputFiles(redirects)
 	if len(files) == 0 {
 		return
 	}
-	texts := slices.Clone(s.printed[since:])
-	if len(texts) == 0 {
-		texts = slices.Clone(s.inputs)
-	}
+	texts := slices.Concat(s.inputs, s.printed[since:])
 	s.printed = s.printed[:since]
 	for _, r := range files {
 		s.writeTexts(r.Target, texts, isCertain && !r.appends)
@@ -146,6 +143,7 @@ func (s *evalState) passFilesOn(name string, args []Word, redirects []Redirect) 
 		}
 		return s.textsIn(f)
 	}
+	s.passesInput = s.passesInput || !s.hasOwnInput && !readsFile(redirects) && readsInput(name, args)
 	switch name {
 	case "cat", "head", "tail", "tac", "nl", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "sort", "uniq", "cut", "envsubst":
 		for _, f := range operands(args) {

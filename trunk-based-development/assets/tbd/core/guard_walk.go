@@ -17,6 +17,7 @@ type openPart struct {
 	outputs []Redirect
 
 	knewInput     bool
+	hadOwnInput   bool
 	knewArguments bool
 	at            int
 	body          *unknownParts
@@ -27,7 +28,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 	var body *unknownParts
 	at := 0
 	enter := func() {
-		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed), nil, s.knowsInput, s.knowsArguments, at, body})
+		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed), nil, s.knowsInput, s.hasOwnInput, s.knowsArguments, at, body})
 		body = nil
 	}
 	leave := func() openPart {
@@ -56,11 +57,14 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.walkLoop(ev.Body)
 		case EventSubstitution:
 			enter()
-			outer := s.printed
-			s.printed = nil
+			outer, passedInput := s.printed, s.passesInput
+			s.printed, s.passesInput, s.hasOwnInput = nil, false, false
 			s.walkEvents(ev.Body)
 			output := s.printed
-			s.printed = outer
+			if s.passesInput {
+				output = slices.Concat(s.inputs, output)
+			}
+			s.printed, s.passesInput = outer, passedInput
 			s.endProcess(leave())
 			s.keepOutput(ev.Words[0].Value, output)
 			s.knownOutputs[ev.Words[0].Value] = len(output) > 0 && s.printsKnownText(ev.Body)
@@ -71,6 +75,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			pipeline := open[len(open)-1]
 			s.inputs = append(slices.Clip(s.inputs), s.printed[pipeline.printed:]...)
 			s.knowsInput = i-pipeline.at < maxKnownEvents && s.printsKnownText(events[pipeline.at:i])
+			s.hasOwnInput = true
 		case EventSubshellEnter:
 			enter()
 		case EventSubshellExit:
@@ -79,10 +84,11 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			enter()
 			s.judgeCommand(ev)
 			s.knowsInput = s.knowsInput && !readsFile(ev.Redirects)
+			s.hasOwnInput = s.hasOwnInput || readsFile(ev.Redirects)
 			open[len(open)-1].outputs = s.outputsOf(ev.Redirects)
 		case EventInputEnd:
 			part := leave()
-			s.inputs, s.knowsInput = s.inputs[:part.inputs], part.knewInput
+			s.inputs, s.knowsInput, s.hasOwnInput = s.inputs[:part.inputs], part.knewInput, part.hadOwnInput
 			s.keepWritten(part.outputs, part.printed, false)
 		case EventBranchEnter:
 			if change == nil || !ev.isAfterSuccess {
@@ -144,7 +150,7 @@ func (s *evalState) keepOutput(name string, texts []string) {
 func (s *evalState) endProcess(p openPart) {
 	s.judgeTraps(p.traps)
 	s.undoChanges(p.changes)
-	s.workDirs, s.knowsArguments = p.dirs, p.knewArguments
+	s.workDirs, s.knowsArguments, s.hasOwnInput = p.dirs, p.knewArguments, p.hadOwnInput
 }
 
 // endBranch keeps what the shell has when the branch ran and when it did not.

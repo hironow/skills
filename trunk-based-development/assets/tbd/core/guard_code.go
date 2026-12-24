@@ -78,12 +78,19 @@ func (s *evalState) fileNames(texts []string) []string {
 	for _, text := range texts {
 		mentions := s.mentionsGuardPath(text)
 		for word := range strings.FieldsSeq(text) {
-			if strings.HasPrefix(strings.TrimLeft(word, `"'`), "-") || mentions && s.mentionsGuardPath(word) {
+			if strings.HasPrefix(strings.TrimLeft(word, `"'`), "-") || mentions && s.mentionsGuardPath(word) || s.canMatchGuardPath(word) {
 				names = append(names, word)
 			}
 		}
 	}
 	return uniqueTexts(names)
+}
+
+// canMatchGuardPath reports whether a pattern that spells a hidden name can
+// match a guard rail.
+func (s *evalState) canMatchGuardPath(word string) bool {
+	spellsHidden := s.matchesDots || word[0] == '.' || strings.Contains(word, "/.")
+	return hasPattern(word) && spellsHidden && s.spend(judgeCost) && slices.ContainsFunc(s.resolveAll(slashPath(s.goos, word)), s.canBeGuardPath)
 }
 
 // takesOnlyFiles reports whether a command of xargs takes each word of its

@@ -343,6 +343,8 @@ type evalState struct {
 	inputs           []string
 	ownInputs        []Redirect
 	knowsInput       bool
+	hasOwnInput      bool
+	passesInput      bool
 	knowsArguments   bool
 	dropsPatterns    bool
 	openBodies       int
