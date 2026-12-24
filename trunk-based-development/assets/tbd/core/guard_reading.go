@@ -6,6 +6,8 @@ import (
 )
 
 const (
+	patSedInPlace      = `^-[a-zA-Z]*i|^--in-place`
+	patSedEdits        = `^[gpiIm0-9]*$`
 	patSedPrints       = `^[0-9$,;!{} \tpdqn=]*$`
 	patGitLists        = `^(list|get-url|--list|--show-current|-vv?|-a|-r)$`
 	patGitRunsOrWrites = `^(-O|--(ou|op|ex|te|up))`
@@ -28,13 +30,22 @@ func isReadOnly(name string, args []Word) bool {
 	case "rg":
 		return !anyFlagMatches(args, `^--pre`)
 	case "sed":
-		return !anyFlagMatches(args, `^-[a-zA-Z]*[if]|^--(in-place|file)`) &&
-			!slices.ContainsFunc(sedScripts(args), func(script string) bool { return !regexp.MustCompile(patSedPrints).MatchString(script) })
+		return !anyFlagMatches(args, patSedInPlace) && onlyEditsText(args)
 	case "git":
 		return onlyReadsRepo(args)
 	default:
 		return isDataCommand(name) || isSearchCommand(name) || isReader(name)
 	}
+}
+
+// onlyEditsText reports whether the scripts of sed neither run a command nor
+// name a file.
+func onlyEditsText(args []Word) bool {
+	rePrints, reEdits := regexp.MustCompile(patSedPrints), regexp.MustCompile(patSedEdits)
+	return !anyFlagMatches(args, `^-[a-zA-Z]*f|^--file`) && !slices.ContainsFunc(sedScripts(args), func(script string) bool {
+		_, flags, ok := sedSubstitution(script)
+		return (!ok || !reEdits.MatchString(flags)) && !rePrints.MatchString(script)
+	})
 }
 
 // onlyReadsRepo reports whether git, called with args, changes nothing and runs

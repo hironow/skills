@@ -171,7 +171,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	}
 	c.args = ev.Words[idx+1:]
 	c.name = commandName(s.goos, ev.Words[idx].Value)
-	c.isWritten = c.isWritten || c.name == "tee" && len(operands(c.args)) > 0
+	c.isWritten = c.isWritten || c.name == "tee" && len(operands(c.args)) > 0 || c.name == "sed" && anyFlagMatches(c.args, patSedInPlace)
 	switch {
 	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || len(s.functions[c.name]) > 0 || setsDefault(c.args):
 		c.isLoud = true
@@ -226,6 +226,8 @@ func isQuiet(name string, args []Word) bool {
 	case "tee", "mkdir", "rm", "rmdir", "mv", "cp", "touch", "chmod", "ln", "function", "which", "type", "exit", "return", "break", "continue", "shift", "wait",
 		"export", "declare", "typeset", "local", "readonly", "unset":
 		return true
+	case "sed":
+		return onlyEditsText(args)
 	default:
 		return isReadOnly(name, args)
 	}

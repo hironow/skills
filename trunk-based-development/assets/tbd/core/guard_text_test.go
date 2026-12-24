@@ -99,6 +99,9 @@ func TestDecideGuardLetsHarmlessTextPass(t *testing.T) {
 		{`n=$(git log --oneline | grep merge)`, DecisionAllow},
 		{`printf '%s\n' 'git branch x' | grep -c branch`, DecisionAllow},
 		{`echo 'next: git merge x'; go test ./...`, DecisionAllow},
+		{`sed -i 's/git merge/git rebase/' /tmp/notes.md`, DecisionAllow},
+		{`sed -i -e 's#git push -f#git push#g' -e '3d' /tmp/notes.md; git status`, DecisionAllow},
+		{`git log --format=%s | sed 's/git merge/m/' | head`, DecisionAllow},
 	})
 }
 
