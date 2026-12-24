@@ -71,7 +71,7 @@
 | 仮確保 (Hold) | 列の押さえ |
 | 外部の確認 (External confirmation) | 検査の結果 |
 | 権利 (Entitlement) | 反映 |
-| 停止 (Stop) | 凍結 |
+| 停止 (Stop) | 赤, 凍結 |
 | 計画停止 (Planned stop) | なし |
 | 期限 (Deadline) | なし |
 | 代わりの経路 (Fallback channel) | 特急 |
@@ -82,8 +82,12 @@
 
 | 判定 | 主張 | 用語 | 証拠 |
 |---|---|---|---|
+| 反例あり | 赤の印が読めない時に、赤でないとみなして検査を進めても、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_green.onlyFixesPassInRed` |
+| 証明済み | 赤の印が読めない時は結果なしで終えるなら、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint + TLC 全状態: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesPassInRed` |
+| 反例あり | 赤の印を検査の時にだけ読んでも、赤の間に反映されるのは直しだけである | 赤, 反映 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesLandInRed` |
 | 反例あり | land の job が凍結を読んでから trunk を進めるなら、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `read_then_push.onlyDesignatedLands` |
 | 反例あり | 指定を SHA でなく変更に付けても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 追い越し | Quint 反例: `Spec/tbd_freeze.qnt` `bound_to_change.onlyDesignatedLands` |
 | 反例あり | 前の凍結での指定が次の凍結に残っても、凍結中に入るのは、その凍結で指定した SHA だけである | 凍結, 指定, 特急 | Quint 反例: `Spec/tbd_freeze.qnt` `designation_outlives_freeze.onlyDesignatedLands` |
-| 証明済み | land の job が読んだ後に列が書かれたら反映が断られて読み直し、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 反映 | Quint + TLC 全状態: `Spec/tbd_freeze.qnt` `serialized.onlyDesignatedLands` |
+| 反例あり | 凍結の状態が読めない時に、凍結していないとみなして進んでも、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `unread_is_not_frozen.onlyDesignatedLands` |
+| 証明済み | land の job が読んだ後に列が書かれたら反映が断られて読み直し、読めない時は反映せず、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 反映 | Quint + TLC 全状態: `Spec/tbd_freeze.qnt` `serialized.onlyDesignatedLands` |
 

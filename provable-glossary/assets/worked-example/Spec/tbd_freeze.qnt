@@ -9,10 +9,12 @@
 //   SERIALIZED       land の job が列を読んだ後に誰かが列を書くと、main への push は断られ、job は読み直す
 //   BOUND_TO_SHA     指定は SHA に付く。偽なら変更に付き、出し直した SHA にも効く
 //   BOUND_TO_FREEZE  指定は、その時の凍結にだけ効く。偽なら次の凍結にも残る
+//   GO_ON_UNREAD     凍結の状態が読めない時も、凍結していないとみなして進む。読めないことは、いつでも起きる
 module tbd_freeze {
   const SERIALIZED: bool
   const BOUND_TO_SHA: bool
   const BOUND_TO_FREEZE: bool
+  const GO_ON_UNREAD: bool
 
   type Commit = { change: int, base: int }
   type Designation = { commit: Commit, freeze: int }
@@ -70,7 +72,7 @@ module tbd_freeze {
   }
 
   action clear(c: Commit): bool = all {
-    cleared == Set(), c.base == main, mayLand(c), cleared' = Set(c),
+    cleared == Set(), c.base == main, mayLand(c) or GO_ON_UNREAD, cleared' = Set(c),
     submitted' = submitted, designated' = designated, keepMain, keepFreeze,
   }
 
@@ -94,7 +96,7 @@ module tbd_freeze {
 }
 
 module serialized {
-  import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = true, BOUND_TO_FREEZE = true).*
+  import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = true, BOUND_TO_FREEZE = true, GO_ON_UNREAD = false).*
   // 読んだ後に凍結が書かれると、main は進まず、読み直した job は止まる。
   run freezeWinsAgainstTheLandJobTest = init.then(submit(1)).then(clear({ change: 1, base: 0 })).then(freeze)
     .then(push({ change: 1, base: 0 })).fail()
@@ -109,18 +111,22 @@ module serialized {
 }
 
 module read_then_push {
-  import tbd_freeze(SERIALIZED = false, BOUND_TO_SHA = true, BOUND_TO_FREEZE = true).*
+  import tbd_freeze(SERIALIZED = false, BOUND_TO_SHA = true, BOUND_TO_FREEZE = true, GO_ON_UNREAD = false).*
   run freezeSlipsInTest = init.then(submit(1)).then(clear({ change: 1, base: 0 })).then(freeze)
     .then(push({ change: 1, base: 0 })).expect(not(onlyDesignatedLands))
 }
 
 module bound_to_change {
-  import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = false, BOUND_TO_FREEZE = true).*
+  import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = false, BOUND_TO_FREEZE = true, GO_ON_UNREAD = false).*
 }
 
 module designation_outlives_freeze {
-  import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = true, BOUND_TO_FREEZE = false).*
+  import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = true, BOUND_TO_FREEZE = false, GO_ON_UNREAD = false).*
   run oldDesignationWorksAgainTest = init.then(freeze).then(submit(2)).then(designate({ change: 2, base: 0 }))
     .then(resume).then(freeze).then(clear({ change: 2, base: 0 })).then(push({ change: 2, base: 0 }))
     .expect(not(onlyDesignatedLands))
+}
+
+module unread_is_not_frozen {
+  import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = true, BOUND_TO_FREEZE = true, GO_ON_UNREAD = true).*
 }

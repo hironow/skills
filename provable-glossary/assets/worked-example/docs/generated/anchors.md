@@ -28,6 +28,7 @@
 | 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func ReasonToWait(` |
 | 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
 | 取り下げ | `withdrawal` | `trunk-based-development/assets/tbd/cmd_approve_requeue.go` | `取り下げ済み` |
+| 赤 | `trunkRed` | `trunk-based-development/assets/tbd/cmd_red_gate.go` | `func runRedGateWithConfig(` |
 | 凍結 | `freeze` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `type Freeze struct {` |
 | 特急 | `urgent` | `trunk-based-development/assets/tbd/cmd_land.go` | `urgent := fs.Bool(` |
 | 指定 | `designation` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `VerbDesignate` |

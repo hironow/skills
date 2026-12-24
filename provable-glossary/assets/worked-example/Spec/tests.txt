@@ -28,3 +28,4 @@ Spec/tbd_freeze.qnt designation_outlives_freeze
 Spec/tbd_withdraw.qnt asked_on_restart
 Spec/tbd_withdraw.qnt look_then_push
 Spec/tbd_withdraw.qnt with_entry
+Spec/tbd_red.qnt unread_is_no_result

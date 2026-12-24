@@ -3,14 +3,14 @@ import Glossary.Claim
 /-!
 # 用語集 C: TBD のコミット列
 
-`trunk-based-development` スキルが変更を main に入れるまでの言葉。順番、承認、待つ理由、凍結、取り下げを扱う。
+`trunk-based-development` スキルが変更を main に入れるまでの言葉。順番、承認、待つ理由、凍結、取り下げ、赤を扱う。
 -/
 
 namespace Glossary.Tbd
 
 inductive Term where
   | trunk | change | changeNumber | line | checkResult | stale | approval | hold | waitReason | landing
-  | freeze | urgent | designation | approver | withdrawal
+  | freeze | urgent | designation | approver | withdrawal | trunkRed
   deriving DecidableEq, Repr
 
 inductive Ctx where
@@ -59,6 +59,9 @@ def terms : List (Entry Term Ctx) := [
   { id := withdrawal, label := "取り下げ", context := .queue,
     gloss := "反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。",
     defDeps := [change, landing], anchors := [tbd "cmd_approve_requeue.go" "取り下げ済み"] },
+  { id := trunkRed, label := "赤", context := .incident, role := some .stop,
+    gloss := "trunk-red の issue が開いている間、直しのほかは検査に合格させないこと。直しは、revert か、その issue を参照するコミットだけの変更。",
+    defDeps := [trunk, change], assoc := [checkResult], anchors := [tbd "cmd_red_gate.go" "func runRedGateWithConfig("] },
   { id := freeze, label := "凍結", context := .incident, role := some .stop,
     gloss := "障害の間、指定した SHA のほかは反映しないこと。承認できる人が宣言し、列に書いた時に始まり、終わる。",
     defDeps := [landing, line, approver], assoc := [designation], anchors := [tbd "core/line_freeze.go" "type Freeze struct {"] },
@@ -99,6 +102,7 @@ def order (main invariant : String) : QuintRef := { file := "Spec/tbd_order.qnt"
 def wait (main invariant : String) : QuintRef := { file := "Spec/tbd_wait.qnt", main, invariant }
 def frozen (main invariant : String) : QuintRef := { file := "Spec/tbd_freeze.qnt", main, invariant }
 def withdrawn (main invariant : String) : QuintRef := { file := "Spec/tbd_withdraw.qnt", main, invariant }
+def red (main invariant : String) : QuintRef := { file := "Spec/tbd_red.qnt", main, invariant }
 
 def claims : List (Claim Term) := [
   -- 順番と承認
@@ -151,6 +155,16 @@ def claims : List (Claim Term) := [
   { about := [waitReason, checkResult, approval],
     statement := "待つ理由を 1 つだけ記録し、run が終わった時にも読み直すなら、結果と承認が届いた run は待ったままにならない",
     verdict := .proved, evidence := .holds (wait "one_reason" "neverStuck") },
+  -- 赤
+  { about := [trunkRed, checkResult],
+    statement := "赤の印が読めない時に、赤でないとみなして検査を進めても、赤の間に合格するのは直しだけである",
+    verdict := .counterexample, evidence := .violated (red "unread_is_green" "onlyFixesPassInRed") },
+  { about := [trunkRed, checkResult],
+    statement := "赤の印が読めない時は結果なしで終えるなら、赤の間に合格するのは直しだけである",
+    verdict := .proved, evidence := .holds (red "unread_is_no_result" "onlyFixesPassInRed") },
+  { about := [trunkRed, landing],
+    statement := "赤の印を検査の時にだけ読んでも、赤の間に反映されるのは直しだけである",
+    verdict := .counterexample, evidence := .violated (red "unread_is_no_result" "onlyFixesLandInRed") },
   -- 凍結と特急
   { about := [freeze, designation, landing],
     statement := "land の job が凍結を読んでから trunk を進めるなら、凍結中に入るのは指定した SHA だけである",
@@ -161,8 +175,11 @@ def claims : List (Claim Term) := [
   { about := [freeze, designation, urgent],
     statement := "前の凍結での指定が次の凍結に残っても、凍結中に入るのは、その凍結で指定した SHA だけである",
     verdict := .counterexample, evidence := .violated (frozen "designation_outlives_freeze" "onlyDesignatedLands") },
+  { about := [freeze, designation, landing],
+    statement := "凍結の状態が読めない時に、凍結していないとみなして進んでも、凍結中に入るのは指定した SHA だけである",
+    verdict := .counterexample, evidence := .violated (frozen "unread_is_not_frozen" "onlyDesignatedLands") },
   { about := [freeze, designation, urgent, landing],
-    statement := "land の job が読んだ後に列が書かれたら反映が断られて読み直し、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである",
+    statement := "land の job が読んだ後に列が書かれたら反映が断られて読み直し、読めない時は反映せず、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである",
     verdict := .proved, evidence := .holds (frozen "serialized" "onlyDesignatedLands") }
 ]
 

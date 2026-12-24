@@ -151,6 +151,7 @@
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
 | 取り下げ | `withdrawal` | queue | 反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。 | 変更, 反映 |  |
+| 赤 | `trunkRed` | incident | trunk-red の issue が開いている間、直しのほかは検査に合格させないこと。直しは、revert か、その issue を参照するコミットだけの変更。 | trunk, 変更 | 検査の結果 |
 | 凍結 | `freeze` | incident | 障害の間、指定した SHA のほかは反映しないこと。承認できる人が宣言し、列に書いた時に始まり、終わる。 | 反映, 列, 承認できる人 | 指定 |
 | 特急 | `urgent` | incident | 障害を直すため、凍結中に列の順番によらず反映する変更。検査と承認は省かない。 | 凍結, 列 |  |
 | 指定 | `designation` | incident | 承認できる人が、凍結中に反映してよい SHA を 1 つ名指しすること。その凍結が終われば効かなくなる。 | 凍結, 特急, 承認できる人 |  |
@@ -174,8 +175,12 @@
 | 反例あり | 足りないものを両方とも記録しても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `both_reasons.neverStuck` |
 | 反例あり | run が終わった時に読み直さなくても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `no_reread.neverStuck` |
 | 証明済み | 待つ理由を 1 つだけ記録し、run が終わった時にも読み直すなら、結果と承認が届いた run は待ったままにならない | 待つ理由, 検査の結果, 承認 | Quint + TLC 全状態: `Spec/tbd_wait.qnt` `one_reason.neverStuck` |
+| 反例あり | 赤の印が読めない時に、赤でないとみなして検査を進めても、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_green.onlyFixesPassInRed` |
+| 証明済み | 赤の印が読めない時は結果なしで終えるなら、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint + TLC 全状態: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesPassInRed` |
+| 反例あり | 赤の印を検査の時にだけ読んでも、赤の間に反映されるのは直しだけである | 赤, 反映 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesLandInRed` |
 | 反例あり | land の job が凍結を読んでから trunk を進めるなら、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `read_then_push.onlyDesignatedLands` |
 | 反例あり | 指定を SHA でなく変更に付けても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 追い越し | Quint 反例: `Spec/tbd_freeze.qnt` `bound_to_change.onlyDesignatedLands` |
 | 反例あり | 前の凍結での指定が次の凍結に残っても、凍結中に入るのは、その凍結で指定した SHA だけである | 凍結, 指定, 特急 | Quint 反例: `Spec/tbd_freeze.qnt` `designation_outlives_freeze.onlyDesignatedLands` |
-| 証明済み | land の job が読んだ後に列が書かれたら反映が断られて読み直し、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 反映 | Quint + TLC 全状態: `Spec/tbd_freeze.qnt` `serialized.onlyDesignatedLands` |
+| 反例あり | 凍結の状態が読めない時に、凍結していないとみなして進んでも、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `unread_is_not_frozen.onlyDesignatedLands` |
+| 証明済み | land の job が読んだ後に列が書かれたら反映が断られて読み直し、読めない時は反映せず、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 反映 | Quint + TLC 全状態: `Spec/tbd_freeze.qnt` `serialized.onlyDesignatedLands` |
 
