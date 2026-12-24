@@ -626,12 +626,13 @@ func decodeJobPages(raw []byte) ([]ghJob, error) {
 	return jobs, err
 }
 
-func (c *ghClient) failedRun(slug string, runID int64) core.FailedRun {
+// failedRun reads one attempt: approve-requeue can start the next one at any time.
+func (c *ghClient) failedRun(slug string, runID int64, attempt int) core.FailedRun {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
 		return core.FailedRun{Unread: []string{err.Error()}}
 	}
-	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs?per_page=100", nil, true)
+	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/actions/runs/"+strconv.FormatInt(runID, 10)+"/attempts/"+strconv.Itoa(attempt)+"/jobs?per_page=100", nil, true)
 	if err != nil {
 		return core.FailedRun{Unread: []string{err.Error()}}
 	}

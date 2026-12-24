@@ -25,6 +25,10 @@ type fakeQueue struct {
 	// beforeLanding runs when a commit was checked. When it returns false, the run ends without landing it.
 	beforeLanding func(sub submission) bool
 	landed        []int
+	// waits, when it is set, runs while the first attempt waits for the external check. False means that no result comes.
+	waits     func() bool
+	attempt   int
+	createdAt time.Time
 }
 
 type lockedBuffer struct {
@@ -46,7 +50,7 @@ func (b *lockedBuffer) String() string {
 
 func newFakeQueue(t *testing.T) *fakeQueue {
 	t.Helper()
-	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, beforeLanding: func(submission) bool { return true }}
+	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, attempt: 1, createdAt: time.Now(), beforeLanding: func(submission) bool { return true }}
 	q.bare = runGitOut(t, q.seed, "remote", "get-url", "origin")
 	writeFile(t, filepath.Join(q.seed, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	runGitOut(t, q.seed, "add", ".")
@@ -141,13 +145,28 @@ func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
 func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
 	t.Helper()
 	runGitOut(t, q.seed, "fetch", "--quiet", "origin", "refs/heads/"+sub.branch)
-	run := func(status, conclusion string) string {
-		raw, _ := json.Marshal(map[string]any{"id": id, "status": status, "conclusion": conclusion, "head_sha": sub.sha, "head_branch": sub.branch})
-		return string(raw)
-	}
 	key := strconv.Itoa(id)
-	writeFile(t, filepath.Join(q.runs, key), run("in_progress", ""), 0o600)
-	writeFile(t, filepath.Join(q.runs, strings.ReplaceAll(sub.branch, "/", "_")), run("in_progress", ""), 0o600)
+	jobs := func(jobs string) {
+		writeFile(t, filepath.Join(q.runs, fmt.Sprintf("%dattempts-%d-jobs", id, q.attempt)), jobs, 0o600)
+	}
+	run := func(status, conclusion string) {
+		raw, _ := json.Marshal(map[string]any{
+			"id": id, "status": status, "conclusion": conclusion, "head_sha": sub.sha, "head_branch": sub.branch,
+			"run_attempt": q.attempt, "created_at": q.createdAt.Format(time.RFC3339),
+		})
+		writeFile(t, filepath.Join(q.runs, key), string(raw), 0o600)
+		writeFile(t, filepath.Join(q.runs, strings.ReplaceAll(sub.branch, "/", "_")), string(raw), 0o600)
+	}
+	if q.waits != nil {
+		jobs(landJobs(failedBuild, rejectWaits))
+		writeFile(t, filepath.Join(q.runs, "1logs"), jobLogLines("##[error]Process completed with exit code 4."), 0o600)
+		run("completed", "failure")
+		if !q.waits() {
+			return
+		}
+		q.attempt++
+	}
+	run("in_progress", "")
 	conclusion, log := "success", ""
 	if q.beforeLanding(sub) {
 		result, err := sub.land()
@@ -166,9 +185,9 @@ func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
 		sub.record(q.stderr, func(l core.Line, _ int64) core.Line { return l.Leave(sub.number, sub.sha) })
 		sub.drop()
 	}
-	writeFile(t, filepath.Join(q.runs, key+"jobs"), landJobs(failedBuild, rejectDropped), 0o600)
+	jobs(landJobs(failedBuild, rejectDropped))
 	writeFile(t, filepath.Join(q.runs, "1logs"), jobLogLines(log, "##[error]Process completed with exit code 1."), 0o600)
-	writeFile(t, filepath.Join(q.runs, key), run("completed", conclusion), 0o600)
+	run("completed", conclusion)
 }
 
 // land runs the terminals at the same time and returns their exit codes.
@@ -373,5 +392,57 @@ func TestWaitingEndsWhenTheLineCannotBeRead(t *testing.T) {
 	})
 	if code := terminal.land(); code != core.ExitConfigError {
 		t.Errorf("exit code = %d\n%s", code, q.stderr)
+	}
+}
+
+func TestLandWaitsForTheExternalCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		age        time.Duration
+		comes      bool
+		unread     bool
+		wantCode   int
+		wantLanded []int
+		wantErr    string
+	}{
+		{name: "the result comes", comes: true, wantCode: core.ExitOK, wantLanded: []int{1}},
+		{name: "no result in time", age: 2 * time.Hour, wantCode: core.ExitNoResult, wantErr: "gh run rerun 7 --failed"},
+		{name: "no result in time, and the run cannot be read", age: time.Hour - 2*time.Second, unread: true, wantCode: core.ExitNoResult, wantErr: "gh run rerun 7 --failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := newFakeQueue(t)
+			q.createdAt = time.Now().Add(-tc.age)
+			terminal := q.terminal(t, "a")
+			// The terminal gets to know the check only when it rebases.
+			writeFile(t, filepath.Join(q.seed, ".tbd/config.yaml"), externalCheckConfig, 0o644)
+			runGitOut(t, q.seed, "commit", "-am", "ci: an external check #1")
+			runGitOut(t, q.seed, "push", "--quiet", "origin", "main")
+			terminal.renewEvery = 0
+			q.waits = func() bool {
+				for range 100 {
+					if strings.Contains(fmt.Sprint(terminal.stdout), "ci の結果を待つ") {
+						if tc.unread {
+							writeFile(t, filepath.Join(q.runs, "7"), "", 0o600)
+						}
+						return tc.comes
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+				return tc.comes
+			}
+			if codes := q.land(t, terminal); codes[0] != tc.wantCode {
+				t.Fatalf("exit code = %v, want %d\n%s%s", codes, tc.wantCode, terminal.stdout, q.stderr)
+			}
+			if !slices.Equal(q.landed, tc.wantLanded) || !strings.Contains(q.stderr.String(), tc.wantErr) {
+				t.Errorf("landed %v, want %v, and stderr with %q:\n%s", q.landed, tc.wantLanded, tc.wantErr, q.stderr)
+			}
+			state := q.line(t)
+			if got := state.line.Ahead(99, time.Now().Unix(), state.queued); got != nil {
+				t.Errorf("still in the line: %v", got)
+			}
+			if kept := len(state.queued) == 1; kept == tc.comes {
+				t.Errorf("queue entry kept = %v, want %v", kept, !tc.comes)
+			}
+		})
 	}
 }

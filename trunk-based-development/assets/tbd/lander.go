@@ -185,7 +185,7 @@ func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
 		return core.ExitOK, false
 	}
 
-	failed := l.gh.failedRun(l.slug, runID)
+	failed := l.gh.failedRun(l.slug, runID, runInfo.RunAttempt)
 	for _, reason := range failed.Unread {
 		fmt.Fprintf(l.stderr, "! TBD: ログを取れなかった: %s\n", reason)
 	}
@@ -193,6 +193,13 @@ func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
 	queueExists := lsRemote.exitCode != lsRemoteNoMatch
 
 	result := core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk)
+	check := externalCheckAt(l.root, sub.sha)
+	if result == core.LandWaitsForResult {
+		fmt.Fprintf(l.stdout, "▶ %s の結果を待つ（最長 %d 分。runner は使わない）\n", check.Name, check.WaitMinutes)
+		if l.waitForNextAttempt(sub, runInfo, check.WaitMinutes) {
+			return l.watch(sub, runID)
+		}
+	}
 	if result != core.LandAwaiting && result != core.LandStale {
 		sub.release(l.stderr)
 	}
@@ -205,6 +212,11 @@ func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
 		return core.ExitAwaiting, false
 	case core.LandStale:
 		return core.ExitViolation, true
+	case core.LandWaitsForResult:
+		fmt.Fprintf(l.stderr, "! TBD: %s の結果が %d 分たっても出ない。%s は queue に残してある\n", check.Name, check.WaitMinutes, sub.branch)
+		fmt.Fprintf(l.stderr, "! TBD: 人が検査の側を確かめてから gh run rerun %d --failed で検証をやり直す（出し直さない）\n", runID)
+		fmt.Fprintf(l.stdout, "TBD-NO-RESULT %d\n", runID)
+		return core.ExitNoResult, false
 	case core.LandNoResult:
 		printFailedSteps(failed.Logs, l.stderr)
 		fmt.Fprintf(l.stderr, "! TBD: 検証か、その後の処理が途中で止まった。不合格とは限らない（上のログ）。%s は queue に残してある\n", sub.branch)
@@ -243,18 +255,35 @@ func (l lander) waitForQueueRun(sub submission, lastRun int64) int64 {
 }
 
 func (l lander) waitForRunCompletion(sub submission, runID int64) ghWorkflowRun {
+	return l.pollRun(sub, ghWorkflowRun{ID: runID}, func(r ghWorkflowRun) bool { return r.Status == "completed" })
+}
+
+// waitForNextAttempt waits until approve-requeue starts the run again. It returns false when that takes too long.
+func (l lander) waitForNextAttempt(sub submission, run ghWorkflowRun, minutes int) bool {
+	next := l.pollRun(sub, run, func(r ghWorkflowRun) bool {
+		return r.RunAttempt > run.RunAttempt || core.ResultIsOverdue(r.CreatedAt, minutes, time.Now())
+	})
+	return next.RunAttempt > run.RunAttempt
+}
+
+// pollRun reads the run until it is done, and keeps the change's place in the line meanwhile. When GitHub does not
+// answer, done gets the run as it was last read, so that a deadline still passes.
+func (l lander) pollRun(sub submission, run ghWorkflowRun, done func(ghWorkflowRun) bool) ghWorkflowRun {
 	renewed := time.Now()
 	for {
-		r, err := l.gh.getWorkflowRun(l.slug, runID)
-		if err == nil && r.Status == "completed" {
-			return r
+		r, err := l.gh.getWorkflowRun(l.slug, run.ID)
+		if err == nil {
+			run = r
+		}
+		if done(run) {
+			return run
 		}
 		if err == nil && time.Since(renewed) >= l.renewEvery {
 			sub.record(l.stderr, func(line core.Line, now int64) core.Line { return line.Renew(sub.number, sub.sha, now) })
 			renewed = time.Now()
 		}
 		if l.poll == 0 {
-			return r
+			return run
 		}
 		l.pause()
 	}

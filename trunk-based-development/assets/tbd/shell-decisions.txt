@@ -494,14 +494,7 @@ lander.go	lander.land	sub == nil	branch	orchestration: nothing is in the queue, 
 lander.go	lander.rebase	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
 lander.go	lander.waitForQueueRun	len(runs) > 0	branch	polling: returns the first matching workflow run ID once GitHub lists one
-lander.go	lander.waitForRunCompletion	err == nil && r.Status == "completed"	branch	polling: stops waiting when getWorkflowRun succeeds and status is completed
-lander.go	lander.waitForRunCompletion	err == nil && time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
-lander.go	lander.waitForRunCompletion	if err == nil && r.Status == "completed"	nesting	polling: stops waiting when getWorkflowRun succeeds and status is completed
-lander.go	lander.waitForRunCompletion	if err == nil && time.Since(renewed) >= l.renewEvery	nesting	polling: offers a renewal to the core now and then, and only after the run was seen going on
-lander.go	lander.waitForRunCompletion	if l.poll == 0	nesting	polling: returns after one status read when polling is off (tests)
-lander.go	lander.waitForRunCompletion	l.poll == 0	branch	polling: returns after one status read when polling is off (tests)
 lander.go	lander.waitForRunCompletion	r.Status == "completed"	branch	polling: returns the workflow run once GitHub reports status completed
-lander.go	lander.waitForRunCompletion	time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
 lander.go	lander.watch	failed.LogText()	pingpong	report: prints the summary of the logs that core.ClassifyLandFailure judged
 lander.go	lander.watch	lsRemote.exitCode != lsRemoteNoMatch	branch	git adapter: only ls-remote's "no such ref" status counts as gone; a failed request leaves the ref in doubt
 lander.go	lander.watch	runInfo.Conclusion == "success"	branch	orchestration: reports the landing only when the run passed and the trunk has the commit
@@ -514,6 +507,17 @@ lander.go	lander.waitForQueueRun	runs[0].ID > lastRun	branch	polling: takes the 
 lander.go	lander.enter	failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
 lander.go	lander.enter	joined.number == 0 || failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
 lander.go	lander.watch	core.ReasonToWait(failed.Jobs)	pingpong	report: adds the rerun hint when tbd-approve would not restart the check by itself, the same test approve-requeue makes
+lander.go	lander.pollRun	err == nil && time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
+lander.go	lander.pollRun	if err == nil && time.Since(renewed) >= l.renewEvery	nesting	polling: offers a renewal to the core now and then, and only after the run was seen going on
+lander.go	lander.pollRun	if l.poll == 0	nesting	polling: returns after one status read when polling is off (tests)
+lander.go	lander.pollRun	l.poll == 0	branch	polling: returns after one status read when polling is off (tests)
+lander.go	lander.pollRun	time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
+lander.go	lander.waitForNextAttempt	next.RunAttempt > run.RunAttempt	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
+lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
+lander.go	lander.pollRun	done(run)	branch	polling: ends when the caller's condition holds for the run as it was last read
+lander.go	lander.pollRun	if done(run)	nesting	polling: ends when the caller's condition holds for the run as it was last read
+lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || core.ResultIsOverdue(r.CreatedAt, minutes, time.Now())	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
+lander.go	lander.watch	l.waitForNextAttempt(sub, runInfo, check.WaitMinutes)	branch	orchestration: judges the run again when it was started again in time
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed

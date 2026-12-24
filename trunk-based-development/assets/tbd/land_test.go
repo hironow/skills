@@ -81,8 +81,8 @@ func main() {
 	case strings.Contains(endpoint, "/workflows/tbd-queue.yaml/runs"):
 		fmt.Print("{\"workflow_runs\":[{\"id\":7}]}")
 	case strings.HasSuffix(endpoint, "/actions/runs/7"):
-		fmt.Printf("{\"id\":7,\"status\":\"completed\",\"conclusion\":%%q}", read("run"))
-	case strings.Contains(endpoint, "/actions/runs/7/jobs"):
+		fmt.Printf("{\"id\":7,\"run_attempt\":1,\"status\":\"completed\",\"conclusion\":%%q}", read("run"))
+	case strings.Contains(endpoint, "/actions/runs/7/attempts/1/jobs"):
 		if read("keep-ref") == "" {
 			_ = os.RemoveAll(filepath.Join(bare, "refs", "heads", "queue"))
 		}
