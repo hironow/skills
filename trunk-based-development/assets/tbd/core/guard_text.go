@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,8 +28,10 @@ type place struct {
 type spelledCommand struct {
 	place
 	name     string
+	note     string
 	words    []Word
 	args     []Word
+	files    []Word
 	texts    []byteRange
 	assigned []Word
 	pipeline int
@@ -44,6 +47,7 @@ type scriptText struct {
 	loudPipes    map[int]bool
 	writingPipes map[int]bool
 	isDataOnly   bool
+	passedOn     []namedFiles
 }
 
 // linesToSearch returns the lines of the script that the line rules search. The
@@ -61,6 +65,11 @@ func (s *evalState) linesToSearch(sc ScriptFacts) []string {
 		if c.pipeline > 0 {
 			t.loudPipes[c.pipeline] = t.loudPipes[c.pipeline] || c.isLoud
 			t.writingPipes[c.pipeline] = t.writingPipes[c.pipeline] || c.isWritten
+		}
+	}
+	for _, c := range t.commands {
+		if t.passesOn(c) {
+			t.passedOn = append(t.passedOn, t.filesOf(c))
 		}
 	}
 	lines := sc.linesWithout(t.silentRanges())
@@ -124,7 +133,78 @@ func (t scriptText) isUsed(c spelledCommand) bool {
 		return c.isWritten
 	}
 	isMoved := t.isRedirected || c.isHeld || c.isWritten || t.writingPipes[c.pipeline] || t.loudPipes[c.pipeline]
-	return isMoved && (t.hasLoud || !t.isDataOnly)
+	return isMoved && (t.hasLoud || !t.isDataOnly) && !t.isIdleNote(c)
+}
+
+// isIdleNote reports whether a command only writes into a note that no command
+// passes on: a file for people, such as the message of a commit.
+func (t scriptText) isIdleNote(c spelledCommand) bool {
+	if c.note == "" || t.isRedirected || c.isHeld || t.writingPipes[c.pipeline] && !c.isWritten || t.loudPipes[c.pipeline] {
+		return false
+	}
+	return !slices.ContainsFunc(t.passedOn, func(f namedFiles) bool { return f.writtenTo != c.note && f.canBe(c.note) })
+}
+
+// passesOn reports whether what is in the files of a command can become another
+// command or go into another file.
+func (t scriptText) passesOn(c spelledCommand) bool {
+	return c.isLoud || c.isHeld || c.isWritten || t.writingPipes[c.pipeline] || t.loudPipes[c.pipeline] || c.copiesFiles()
+}
+
+// namedFiles is what the arguments and the inputs of a command can name.
+// writtenTo is the note that the command itself only writes.
+type namedFiles struct {
+	writtenTo string
+	isAny     bool
+	names     []string
+	patterns  []*regexp.Regexp
+}
+
+func (t scriptText) filesOf(c spelledCommand) namedFiles {
+	files := namedFiles{writtenTo: c.note}
+	if c.isLoud || c.isHeld || t.loudPipes[c.pipeline] || c.copiesFiles() {
+		files.writtenTo = ""
+	}
+	for _, w := range slices.Concat(c.args, c.assigned, c.files) {
+		files.isAny = files.isAny || w.HasExpansion || strings.HasPrefix(w.Value, "/") && path.Ext(w.Value) == ""
+		files.names = append(files.names, w.Value)
+		if hasPattern(w.Value) {
+			if re, _ := compilePattern(path.Base(w.Value), true); re != nil {
+				files.patterns = append(files.patterns, re)
+			}
+		}
+	}
+	return files
+}
+
+func (f namedFiles) canBe(note string) bool {
+	return f.isAny || slices.ContainsFunc(f.names, func(name string) bool { return strings.Contains(name, note) }) ||
+		slices.ContainsFunc(f.patterns, func(re *regexp.Regexp) bool { return re.MatchString(note) })
+}
+
+// copiesFiles reports whether a command gives a file another name.
+func (c spelledCommand) copiesFiles() bool {
+	name := c.name
+	if command, _ := xargsCommand(c.args); name == "xargs" && len(command) > 0 {
+		name = command[0].Value
+	}
+	return name == "cp" || name == "mv" || name == "ln" || name == "install"
+}
+
+// noteName returns the name of the note that a command writes when it writes
+// nothing else.
+func noteName(redirects []Redirect) string {
+	files := outputFiles(redirects)
+	if len(files) != 1 {
+		return ""
+	}
+	switch name := path.Base(files[0].Target.Value); path.Ext(name) {
+	case ".txt", ".md", ".log":
+		if !hasExpansionText(name) {
+			return name
+		}
+	}
+	return ""
 }
 
 // textsInside returns the texts of the commands that print an argument of c,
@@ -175,6 +255,7 @@ func (s *evalState) spellCommands(events []ScriptEvent, at place) []spelledComma
 		case EventInput:
 			outer = append(outer, at)
 			at.isWritten = at.isWritten || writesFile(ev.Redirects)
+			commands = append(commands, spelledCommand{place: place{isHeld: true}, files: inputFiles(ev.Redirects)})
 		case EventInputEnd:
 			at, outer = outer[len(outer)-1], outer[:len(outer)-1]
 		case EventCommand, EventAssign:
@@ -182,6 +263,16 @@ func (s *evalState) spellCommands(events []ScriptEvent, at place) []spelledComma
 		}
 	}
 	return commands
+}
+
+func inputFiles(redirects []Redirect) []Word {
+	var files []Word
+	for _, r := range redirects {
+		if !r.IsWrite {
+			files = append(files, r.Target)
+		}
+	}
+	return files
 }
 
 func writesFile(redirects []Redirect) bool {
@@ -197,6 +288,10 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	runsText := prefixCode(s.goos, ev.Words, idx) != nil
 	hasOutput := slices.ContainsFunc(ev.Words, func(w Word) bool { return strings.Contains(w.Source, ">(") })
 	c.isWritten = c.isWritten || hasOutput || writesFile(ev.Redirects)
+	if !at.isWritten && !hasOutput {
+		c.note = noteName(ev.Redirects)
+	}
+	c.files = inputFiles(ev.Redirects)
 	if idx >= len(ev.Words) || printsCommand(ev.Words[:idx]) {
 		c.isLoud = runsText
 		if len(wrappers) > 0 && wrappers[0].Value == "exec" && writesFile(ev.Redirects) {
@@ -206,7 +301,9 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	}
 	c.args = ev.Words[idx+1:]
 	c.name = nameAt(s.goos, ev.Words, idx)
-	c.isWritten = c.isWritten || writesOperands(c.name, c.args)
+	if writesOperands(c.name, c.args) {
+		c.isWritten, c.note = true, ""
+	}
 	switch {
 	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || setsDefault(c.args):
 		c.isLoud = true

@@ -160,3 +160,31 @@ func TestDecideGuardLetsHelpPass(t *testing.T) {
 		{`git -c alias.x='push --force' x -h`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardFollowsANoteByItsName(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"cat > /tmp/m.txt <<'EOF'\nwhy git merge is refused\nEOF\ngo test ./... && git commit -F /tmp/m.txt && rm /tmp/m.txt", DecisionAllow},
+		{"D=/tmp/x; cat > \"$D/m.txt\" <<'EOF'\nwhy git merge is refused\nEOF\ngo test ./...; git commit -F \"$D/m.txt\"", DecisionAllow},
+		{`echo 'why git merge is refused' > notes.md; just check; cat notes.md`, DecisionAllow},
+		{`echo 'why git merge is refused' >> /tmp/run.log; go test ./... >> /tmp/run.log`, DecisionAllow},
+
+		{`echo 'git merge x' > /tmp/m.txt; python3 run.py < /tmp/m.txt`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; cat /tmp/m.txt | python3 -`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; cat < /tmp/m.txt | python3 -`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; cp /tmp/m.txt /tmp/y.txt; python3 run.py /tmp/y.txt`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; cat /tmp/m.txt > /tmp/y.txt; python3 run.py /tmp/y.txt`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; python3 run.py "$f"`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; python3 run.py /tmp`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; python3 run.py /tmp/*`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; python3 run.py --file=/tmp/m.txt`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; x=$(cat /tmp/m.txt); python3 -c "$x"`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; F=/tmp/m.txt python3 run.py`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; while read -r l; do python3 -c "$l"; done < /tmp/m.txt`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.txt; { python3 run.py; } < /tmp/m.txt`, DecisionBlock},
+		{`echo 'git merge x' | tee /tmp/m.txt /tmp/run; python3 run.py`, DecisionBlock},
+		{`tee run.sh > /tmp/m.txt <<< 'git merge x'; python3 run.py`, DecisionBlock},
+		{`{ echo 'git merge x'; python3 run.py; } > /tmp/m.txt`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.json; python3 run.py`, DecisionBlock},
+		{`echo 'git merge x' > Makefile; make`, DecisionBlock},
+	})
+}
