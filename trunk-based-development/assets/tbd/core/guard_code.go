@@ -24,7 +24,7 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 	}
 	for _, command := range s.xargsCommands {
 		for _, text := range s.texts {
-			if s.codeBytes > maxCodeBytes {
+			if !s.spend(judgeCost + len(text)) {
 				return
 			}
 			s.judgeRunCommand(fillXargs(command, text))
@@ -87,6 +87,7 @@ func (s *evalState) judgeOperandCommand(name string, args []Word) {
 // code is read down to maxCodeDepth and up to maxCodeBytes in all.
 func (s *evalState) judgeCode(code string) {
 	if s.codeDepth == maxCodeDepth || !s.spend(len(code)) {
+		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		return
 	}

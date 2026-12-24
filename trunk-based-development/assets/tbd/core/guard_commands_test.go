@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -220,18 +221,34 @@ func TestDecideGuardFillsInVariables(t *testing.T) {
 	})
 }
 
-func TestDecideGuardBoundsVariables(t *testing.T) {
-	start := time.Now()
-	for _, command := range []string{
-		strings.Repeat("echo $(", 200) + "echo x" + strings.Repeat(")", 200),
-		"a=x\n" + strings.Repeat("a=$a$a\n", 60) + "git push origin $a",
-		strings.Repeat("a=$RANDOM$a; b=x$a; git log $a $b\n", 1500),
-		"for a in " + strings.Repeat("x y z w ", 1500) + "\ndo\n" + strings.Repeat("git log $a\n", 2000) + "done",
-	} {
-		DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)})
+func numberedWords(n int) string {
+	var words strings.Builder
+	for i := range n {
+		words.WriteString(" v" + strconv.Itoa(i))
 	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Errorf("variables took %v", took)
+	return words.String()
+}
+
+func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
+	manyValues := "for a in" + numberedWords(256)
+	for name, command := range map[string]string{
+		"nested echoes":       strings.Repeat("echo $(", 200) + "echo x" + strings.Repeat(")", 200),
+		"growing value":       "a=x\n" + strings.Repeat("a=$a$a\n", 60) + "git push origin $a",
+		"computed values":     strings.Repeat("a=$RANDOM$a; b=x$a; git log $a $b\n", 1500),
+		"long loop":           "for a in " + strings.Repeat("x y z w ", 1500) + "\ndo\n" + strings.Repeat("git log $a\n", 2000) + "done",
+		"many arguments":      "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git push \"$@\"\n", 3000),
+		"long list":           "a=(" + strings.Repeat("a ", 8000) + ")\n" + strings.Repeat("git add \"${a[@]}\"\n", 500),
+		"many values":         manyValues + "; do :; done\n" + strings.Repeat("x="+strings.Repeat("$a", 1000)+"\n", 5),
+		"many values in push": manyValues + "; do\n" + strings.Repeat("git push origin $a\n", 2000) + "done",
+		"many texts":          strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
+	} {
+		start := time.Now()
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)}
+		ResolveGuardLookups(in)
+		DecideGuard(in)
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s: %d bytes took %v", name, len(command), took)
+		}
 	}
 }
 
@@ -344,4 +361,32 @@ func TestDecideGuardKnowsOtherSpellings(t *testing.T) {
 		{`dd if=.githooks/pre-push of=/tmp/x`, DecisionAllow},
 		{`HUSKY="1" git commit -m x`, DecisionAllow},
 	})
+}
+
+func TestDecideGuardAsksWhenItCannotReadToTheEnd(t *testing.T) {
+	deep := "git status"
+	for range maxCodeDepth + 1 {
+		deep = "eval " + quoteWord(deep)
+	}
+	loop := "for f in --force" + numberedWords(300)
+	for _, tc := range []struct {
+		name, command string
+		want          GuardDecisionKind
+	}{
+		{"text too long", strings.Repeat("echo hello\n", 8000) + `f=--force; git push origin "x" $f`, DecisionAsk},
+		{"line too long", ": " + strings.Repeat("a", maxGuardLineBytes) + `; f=--force; g"i"t push origin "x" $f`, DecisionAsk},
+		{"too many words", "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git add \"$@\"\n", 40) + `f=--force; git push origin "x" $f`, DecisionAsk},
+		{"code too deep", deep, DecisionAsk},
+		{"long value", `f="--force` + strings.Repeat(" ", 5000) + `"; git push origin "x" $f`, DecisionBlock},
+		{"many values", loop + `; do git push origin "x" $f; done`, DecisionBlock},
+
+		{"long text without git", strings.Repeat("echo hello\n", 8000), DecisionAllow},
+		{"long message", `B="` + strings.Repeat("why. ", 1500) + `"; gh issue create --body "$B"`, DecisionAllow},
+		{"function that calls itself", `f() { git status; f "$1"; }; f a`, DecisionAllow},
+	} {
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command)}
+		if got := DecideGuard(in).Kind; got != tc.want {
+			t.Errorf("%s: DecideGuard = %s, want %s", tc.name, got, tc.want)
+		}
+	}
 }

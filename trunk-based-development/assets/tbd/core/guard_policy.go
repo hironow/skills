@@ -90,8 +90,9 @@ func humanBlock(checkpoint, reason string) GuardDecision {
 	return GuardDecision{Kind: DecisionBlock, Checkpoint: checkpoint, Reason: reason}
 }
 
-func askDecision(checkpoint, reason string) GuardDecision {
-	return GuardDecision{Kind: DecisionAsk, Checkpoint: checkpoint, Reason: reason}
+// askDecision asks a person before a guardrail file may change.
+func askDecision(reason string) GuardDecision {
+	return GuardDecision{Kind: DecisionAsk, Checkpoint: "guard-guardrail-change", Reason: reason}
 }
 
 func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {

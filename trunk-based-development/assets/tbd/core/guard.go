@@ -156,7 +156,7 @@ func DecideGuard(in GuardInput) GuardDecision {
 	case isEditTool(in.ToolName):
 		resolved := resolvePath(in.GOOS, "", in.FilePath)
 		if isGuardPath(in.GOOS, resolved, in.DotGitDirs) {
-			return askDecision("guard-guardrail-change", "TBD のガードレール（"+in.FilePath+"）を変更しようとしている。人が確認し、コミットには人が Reviewed-by: を付ける")
+			return askDecision("TBD のガードレール（" + in.FilePath + "）を変更しようとしている。人が確認し、コミットには人が Reviewed-by: を付ける")
 		}
 		return GuardDecision{Kind: DecisionAllow}
 	default:
@@ -189,14 +189,21 @@ func decideBash(in GuardInput) GuardDecision {
 		return d
 	}
 	if s.writesGuardrail {
-		return askDecision("guard-guardrail-change", guardrailChangeReason)
+		return askDecision(guardrailChangeReason)
 	}
 	if s.runsUnseenCode || s.targetUnresolved || in.Script.TooLarge {
 		if s.visitsGuardrail || mentionsGuardPath(in.GOOS, in.Command) {
-			return askDecision("guard-guardrail-change", guardrailChangeReason)
+			return askDecision(guardrailChangeReason)
 		}
 	}
+	if (s.exceedsLimit || in.Script.TooLarge) && mentionsGit(in.Command) {
+		return askDecision("コマンドが大きすぎて、ガードが最後まで読めない。人が中身を確認する。長い文章はファイルに書いて渡す")
+	}
 	return GuardDecision{Kind: DecisionAllow}
+}
+
+func mentionsGit(command string) bool {
+	return regexp.MustCompile(`(?i)\b(git|gh)\b`).MatchString(strings.NewReplacer(`"`, "", "'", "", `\`, "").Replace(command))
 }
 
 type cwdFrame struct {
@@ -233,6 +240,7 @@ type evalState struct {
 	cwdUnresolved    bool
 	cdCount          int
 	runsUnseenCode   bool
+	exceedsLimit     bool
 	targetUnresolved bool
 	visitsGuardrail  bool
 	writesGuardrail  bool
@@ -249,6 +257,7 @@ type evalState struct {
 	values           map[string][][]string
 	functions        map[string][]ScriptEvent
 	arguments        [][]string
+	activeCalls      []string
 	aliases          map[string]string
 }
 
@@ -416,7 +425,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 	}
 	args := ev.Words[idx+1:]
 	if body, ok := s.functions[cmd.Value]; ok {
-		s.callFunction(body, args)
+		s.callFunction(cmd.Value, body, args)
 	}
 	name := s.nameCommand(ev.Words[idx:])
 	switch name {

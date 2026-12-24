@@ -27,9 +27,9 @@ type Assignment struct {
 }
 
 const (
-	maxVariableValues = 256
-	maxValueBytes     = 4096
-	patPlainWord      = `^[-+\w@%=:,./]+$`
+	maxVariableValues = 1024
+	judgeCost         = 64
+	plainWordBytes    = "-+@%=:,./_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
 
 // spend counts work on code inside code. It reports false when the limit is
@@ -37,6 +37,7 @@ const (
 func (s *evalState) spend(size int) bool {
 	s.codeBytes += size
 	if s.codeBytes > maxCodeBytes {
+		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		return false
 	}
@@ -60,6 +61,9 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		words = append(words, r.Target)
 	}
 	for round := range s.countRounds(words) {
+		if !s.spend(judgeCost + s.filledSize(words, round)) {
+			return
+		}
 		filled := ScriptEvent{Kind: ev.Kind, Words: s.fillWords(ev.Words, round)}
 		for _, r := range ev.Redirects {
 			for _, target := range s.fillWords([]Word{r.Target}, round) {
@@ -69,9 +73,6 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 				}
 				filled.Redirects = append(filled.Redirects, Redirect{Target: target, IsWrite: r.IsWrite, Text: text})
 			}
-		}
-		if !s.spend(16 + len(joinWords(filled.Words, wordValue))) {
-			return
 		}
 		s.cwd, s.cwdUnresolved, s.cdCount = before.cwd, before.unresolved, before.cdCount
 		s.noteFilledText(filled.Words)
@@ -96,15 +97,11 @@ func (s *evalState) noteFilledText(words []Word) {
 
 func (s *evalState) assign(a Assignment) {
 	for round := range max(1, s.countRounds(a.Words)) {
-		if round > 0 && !s.spend(16) {
+		if !s.spend(s.filledSize(a.Words, round)) {
 			return
 		}
 		var fields []string
 		for _, w := range s.fillWords(a.Words, round) {
-			if len(w.Value) > maxValueBytes {
-				s.runsUnseenCode = true
-				return
-			}
 			if a.EachWord {
 				s.addValue(a.Name, []string{w.Value})
 			}
@@ -130,6 +127,7 @@ func (s *evalState) addValue(name string, fields []string) {
 	s.noteHooksSwitch(name + "=" + strings.Join(fields, " "))
 	kept := slices.DeleteFunc(s.values[name], func(v []string) bool { return slices.Equal(v, fields) })
 	if len(kept) == maxVariableValues {
+		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		kept = kept[1:]
 	}
@@ -137,6 +135,9 @@ func (s *evalState) addValue(name string, fields []string) {
 }
 
 func (s *evalState) valuesOf(e Expansion) [][]string {
+	if len(e.Fallbacks) == 0 && len(s.arguments) == 0 {
+		return s.values[e.Name]
+	}
 	values := slices.Clone(e.Fallbacks)
 	if e.Name == "@" || e.Name == "*" {
 		return append(values, s.arguments...)
@@ -162,22 +163,30 @@ func (s *evalState) addArguments(words []Word) {
 // callFunction judges the body of a function with the arguments of a call.
 // Code that is judged later, such as a substitution in the body, sees the
 // arguments of every call.
-func (s *evalState) callFunction(body []ScriptEvent, args []Word) {
+func (s *evalState) callFunction(name string, body []ScriptEvent, args []Word) {
+	call := name + " " + joinWords(args, wordSource)
+	if slices.Contains(s.activeCalls, call) {
+		return
+	}
 	if s.codeDepth == maxCodeDepth {
+		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		return
 	}
+	s.activeCalls = append(s.activeCalls, call)
+	defer func() { s.activeCalls = s.activeCalls[:len(s.activeCalls)-1] }()
 	outer := s.arguments
 	s.arguments = nil
 	s.addArguments(args)
-	call := s.arguments
+	given := s.arguments
 	frame := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
 	s.codeDepth++
 	s.walkEvents(body)
 	s.codeDepth--
 	s.cwd, s.cwdUnresolved, s.cdCount = frame.cwd, frame.unresolved, frame.cdCount
-	s.arguments = slices.Concat(call, outer)
+	s.arguments = slices.Concat(given, outer)
 	if len(s.arguments) > maxVariableValues {
+		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		s.arguments = s.arguments[:maxVariableValues]
 	}
@@ -191,6 +200,25 @@ func (s *evalState) countRounds(words []Word) int {
 		}
 	}
 	return rounds
+}
+
+// filledSize returns how much text and how many words one round puts together.
+func (s *evalState) filledSize(words []Word, round int) int {
+	size := 0
+	if s.codeBytes > maxCodeBytes {
+		return size
+	}
+	for _, w := range words {
+		size += len(w.Value) + 1
+		for _, e := range w.Expansions {
+			if values := s.valuesOf(e); len(values) > 0 {
+				for _, field := range values[max(0, len(values)-1-round)] {
+					size += len(field) + 1
+				}
+			}
+		}
+	}
+	return size
 }
 
 // fillWords fills in the values of one round; round 0 has the last values.
@@ -264,7 +292,7 @@ func splitBlanks(text string) []string {
 }
 
 func quoteWord(value string) string {
-	if regexp.MustCompile(patPlainWord).MatchString(value) {
+	if value != "" && strings.Trim(value, plainWordBytes) == "" {
 		return value
 	}
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
