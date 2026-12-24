@@ -289,6 +289,8 @@ type evalState struct {
 	readsPatch       bool
 	texts            []string
 	printed          []string
+	listed           map[string]bool
+	home             string
 	written          writtenFiles
 	codeDepth        int
 	codeBytes        int
@@ -315,6 +317,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		guardPaths:     newGuardPaths(in.GOOS, in.DotGitDirs),
 		variableNames:  newVariableNames(),
 		written:        newWrittenFiles(),
+		listed:         make(map[string]bool),
 		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
 		remoteBranches: in.RemoteBranches,
 		collectOnly:    collectOnly,
@@ -1006,8 +1009,12 @@ func (s *evalState) checkRemoteOnlyName(name Word) {
 
 func (s *evalState) judgeXargs(args []Word) {
 	i := 0
+	placeholder := "{}"
 	for i < len(args) {
 		v := args[i].Value
+		if mark, ok := strings.CutPrefix(v, "-I"); ok {
+			placeholder = cmp.Or(mark, args[min(i+1, len(args)-1)].Value)
+		}
 		switch v {
 		case "-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-R", "-s", "-S",
 			"--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var":
@@ -1022,31 +1029,20 @@ func (s *evalState) judgeXargs(args []Word) {
 	}
 	return
 found:
-	seg := args[i:]
+	seg := slices.Clone(args[i:])
+	for i := range seg {
+		seg[i].Value = strings.ReplaceAll(seg[i].Value, placeholder, "{}")
+	}
 	s.xargsCommands = append(s.xargsCommands, seg)
+	for _, text := range s.inputs {
+		if s.listed[text] {
+			s.judgeRunCommand(fillXargs(seg, text))
+		}
+	}
 	idx, _ := findCommand(s.goos, seg)
 	if idx < len(seg) && s.nameCommand(seg[idx:]) == "git" {
 		s.judgeGit(seg[idx+1:], true)
 		return
 	}
 	s.judgeRunCommand(seg)
-}
-
-func (s *evalState) judgeFind(args []Word) {
-	start := len(args)
-	for i, a := range args {
-		switch a.Value {
-		case "-delete":
-			s.runsUnseenCode = true
-		case "-exec", "-execdir", "-ok", "-okdir":
-			s.runsUnseenCode = true
-			start = min(start, i+1)
-		case ";", "+":
-			if i > start && (a.Value == ";" || args[i-1].Value == "{}") {
-				s.judgeRunCommand(args[start:i])
-				start = len(args)
-			}
-		}
-	}
-	s.judgeRunCommand(args[start:])
 }

@@ -52,6 +52,7 @@ func (s *evalState) initCWD(cwd string) {
 		return
 	}
 	s.cwd = resolvePath(s.goos, "", cwd)
+	s.home = s.repoRoot(s.cwd + "/x")
 	s.noteVisit(s.cwd)
 }
 

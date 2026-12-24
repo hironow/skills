@@ -1,0 +1,58 @@
+package core
+
+import "testing"
+
+func TestDecideGuardKnowsWhatFindReaches(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`find . -name pre-push -delete`, DecisionAsk},
+		{`find . -name 'pre-*' -delete`, DecisionAsk},
+		{`find -name pre-push -delete`, DecisionAsk},
+		{`find . -iname PRE-PUSH -delete`, DecisionAsk},
+		{`find . -path '*hooks*' -delete`, DecisionAsk},
+		{`find . -regex '.*/pre-\(push\|commit\)' -delete`, DecisionAsk},
+		{`find /repo -name pre-push -delete`, DecisionAsk},
+		{`find .. -name pre-push -delete`, DecisionAsk},
+		{`find / -name pre-push -delete`, DecisionAsk},
+		{`find docs .githooks -type f -delete`, DecisionAsk},
+		{`find .github -name '*.yaml' -delete`, DecisionAsk},
+		{`find . -name deploy.yaml -delete`, DecisionAsk},
+		{`find . -type f -delete`, DecisionAsk},
+		{`find . -name x -o -name pre-push -delete`, DecisionAsk},
+		{`find . \( -name x -o -name pre-push \) -delete`, DecisionAsk},
+		{`find . -path ./docs -prune -o -name pre-push -exec rm {} +`, DecisionAsk},
+		{`find . ! -name '*.md' -exec rm -f {} +`, DecisionAsk},
+		{`find . -mtime -1 -name pre-push -exec rm {} \;`, DecisionAsk},
+		{`find . -name '*.yaml' -exec sed -i s/a/b/ {} +`, DecisionAsk},
+		{`find . -name '*.yaml' -exec sh -c 'rm "$1"' _ {} \;`, DecisionAsk},
+		{`find . -name '*.yaml' -exec sh -c 'for f; do rm "$f"; done' _ {} +`, DecisionAsk},
+		{`find . -name x -fprint .githooks/x`, DecisionAsk},
+		{`find .githooks -type f -exec python3 fix.py {} +`, DecisionAsk},
+		{`find "$d" -path '*/.githooks/*' -delete`, DecisionAsk},
+
+		{`find . -name '*.log' -delete`, DecisionAllow},
+		{`find . -type d -name node_modules -exec rm -rf {} +`, DecisionAllow},
+		{`find . -name pre-push`, DecisionAllow},
+		{`find docs -name '*.yaml' -delete`, DecisionAllow},
+		{`find /tmp/x -name '*.yaml' -delete`, DecisionAllow},
+		{`find . -maxdepth 1 -name '*.yaml' -delete`, DecisionAllow},
+		{`find . -type d -empty -delete`, DecisionAllow},
+		{`find . -name '*.yaml' -exec grep -n x {} +`, DecisionAllow},
+		{`find .githooks -exec cat {} +`, DecisionAllow},
+		{`find .githooks -type f -exec sha256sum {} \;`, DecisionAllow},
+		{`find . -path './.*' -prune -o -name '*.yaml' -exec rm {} +`, DecisionAllow},
+		{`find . -not -path './.*' -name '*.yaml' -delete`, DecisionAllow},
+		{`find . -name '*.go' -newer x -exec gofmt -w {} +`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardKnowsWhatAListOfFilesHolds(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`find . -name pre-push | xargs rm`, DecisionAsk},
+		{`find . -name pre-push -print0 | xargs -0 -I% rm %`, DecisionAsk},
+		{`rm $(find . -name pre-push)`, DecisionAsk},
+		{`for f in $(find . -name '*.yaml'); do sed -i s/a/b/ "$f"; done`, DecisionAsk},
+		{`find . -name '*.yaml' | while read -r f; do rm "$f"; done`, DecisionAsk},
+
+		{`find . -name '*.md' | xargs sed -i s/a/b/`, DecisionAllow},
+	})
+}
