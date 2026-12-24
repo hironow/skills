@@ -152,6 +152,12 @@ func (s *evalState) judgeGitFiles(sub string, args []Word) {
 		s.printGitPaths(args)
 	case "ls-files":
 		s.listTrackedFiles(args)
+	case "diff", "log", "show":
+		s.writeFlagValues(args, "", "--output")
+	case "format-patch":
+		s.writeFlagValues(args, "o", "--output-directory")
+	case "archive":
+		s.writeFlagValues(args, "o", "--output")
 	}
 }
 

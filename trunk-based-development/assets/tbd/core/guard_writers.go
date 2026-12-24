@@ -14,6 +14,8 @@ const (
 	patCopyValue      = `^-([a-zA-Z]*[eTBMfFiJloPS]|-(exclude|exclude-from|include|include-from|filter|files-from|rsh|rsync-path|temp-dir|compare-dest|copy-dest|link-dest|backup-dir|suffix|bwlimit|port|password-file|log-file|chmod|chown|max-size|min-size|timeout))$`
 	sedPlainCommands  = "0123456789$,;!{}~+ \t\n=dDgGhHlnNpPqQx"
 	sedFlags          = "gpiIMme0123456789"
+	patUniqValue      = `^-([a-zA-Z]*[fsw]|-(skip-fields|skip-chars|check-chars))$`
+	patXxdValue       = `^-(c|cols|g|groupsize|l|len|n|name|o|s|seek)$`
 	patSedWrites      = `(?:^|[;{}\n0-9$/|,!][gpiI]*)[ \t]*[wW][ \t]+([^\n;}]+)`
 	patSedRuns        = `(?:^|[;{\n0-9$/])[ \t]*e[ \t]+([^\n]+)`
 )
@@ -33,6 +35,8 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 		s.writeDownloads(files)
 	case "sort", "tree":
 		s.writeFlagValues(args, "o", "--output")
+	case "uniq", "xxd":
+		s.writeAllOperands(outputOperands(name, args))
 	case "tar", "bsdtar":
 		s.judgeTar(args)
 	case "unzip":
@@ -66,6 +70,16 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 			s.writeAllOperands(args)
 		}
 	}
+}
+
+// outputOperands returns the operands of uniq or xxd behind the first, their input.
+func outputOperands(name string, args []Word) []Word {
+	takesValue := patUniqValue
+	if name == "xxd" {
+		takesValue = patXxdValue
+	}
+	_, files := splitFlags(args, takesValue)
+	return files[min(1, len(files)):]
 }
 
 // changesInPlace reports whether a program writes back the files that it reads.
@@ -272,7 +286,7 @@ func (s *evalState) judgePatches() {
 
 func isWriter(name string) bool {
 	switch name {
-	case "curl", "wget", "sort", "tree", "tar", "bsdtar", "unzip", "rsync", "scp", "patch", "ed", "ex", "vi", "vim", "nvim",
+	case "curl", "wget", "sort", "tree", "uniq", "xxd", "tar", "bsdtar", "unzip", "rsync", "scp", "patch", "ed", "ex", "vi", "vim", "nvim",
 		"nano", "emacs", "sponge", "split", "dos2unix", "unix2dos", "rename", "sd", "awk", "gawk", "yq", "gofmt",
 		"goimports", "gofumpt", "shfmt", "prettier", "install", "ln", "dd":
 		return true

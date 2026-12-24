@@ -118,3 +118,26 @@ func TestDecideGuardFollowsTheInputThatAFileStandsFor(t *testing.T) {
 		{"cp /dev/stdin /tmp/m.md <<'EOF'\nwhy git push -f is refused\nEOF\ngit commit -F /tmp/m.md", DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsReadersThatCanWrite(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`bash -c 'uniq a .githooks/pre-push'`, DecisionAsk},
+		{`uniq a .githooks/pre-push`, DecisionAsk},
+		{`uniq -c a .githooks/pre-push`, DecisionAsk},
+		{`bash -c 'xxd -r a .githooks/pre-push'`, DecisionAsk},
+		{`xxd -r a .githooks/pre-push`, DecisionAsk},
+		{`git diff --output=.githooks/pre-push`, DecisionAsk},
+		{`git log --output .githooks/pre-push`, DecisionAsk},
+		{`git format-patch -o .githooks HEAD~1`, DecisionAsk},
+		{`git format-patch --output-directory=.githooks HEAD~1`, DecisionAsk},
+
+		{`uniq .githooks/pre-push`, DecisionAllow},
+		{`uniq -f 2 .githooks/pre-push`, DecisionAllow},
+		{`sort a | uniq -c`, DecisionAllow},
+		{`xxd .githooks/pre-push`, DecisionAllow},
+		{`xxd -l 16 .githooks/pre-push`, DecisionAllow},
+		{`xxd .githooks/pre-push /tmp/x`, DecisionAllow},
+		{`git diff --output=/tmp/a.diff -- .githooks`, DecisionAllow},
+		{`git format-patch -o /tmp HEAD~1 -- .githooks`, DecisionAllow},
+	})
+}

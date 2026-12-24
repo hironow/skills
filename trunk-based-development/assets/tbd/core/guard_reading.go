@@ -28,6 +28,8 @@ func isReadOnly(name string, args []Word) bool {
 		return !anyFlagMatches(args, `^-[a-zA-Z]*o|^--(o|co)`)
 	case "rg":
 		return !anyFlagMatches(args, `^--pre`)
+	case "uniq", "xxd":
+		return len(outputOperands(name, args)) == 0
 	case "sed":
 		return !anyFlagMatches(args, patSedInPlace) && onlyEditsText(args)
 	case "git":
@@ -76,7 +78,7 @@ func anyFlagMatches(args []Word, pattern string) bool {
 // isReader reports whether a program only reads the files that it names.
 func isReader(name string) bool {
 	switch name {
-	case "test", "[", "[[", ":", "false", "stat", "file", "du", "diff", "cmp", "comm", "cut", "tr", "uniq", "nl", "tac", "od", "xxd", "strings", "jq",
+	case "test", "[", "[[", ":", "false", "stat", "file", "du", "diff", "cmp", "comm", "cut", "tr", "nl", "tac", "od", "strings", "jq",
 		"md5sum", "sha1sum", "sha256sum", "cksum", "basename", "dirname", "realpath", "readlink", "date", "sleep", "seq", "uname":
 		return true
 	default:
