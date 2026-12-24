@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,6 +40,8 @@ func (s submission) record(stderr io.Writer, change func(line core.Line, now int
 // landing is how an attempt to move the trunk ended.
 type landing struct {
 	landed bool
+	// withdrawn says that the queue branch is gone: whoever deleted it does not want the commit on the trunk.
+	withdrawn bool
 	// stale says why the commit can never land, and refusal is what git printed when a rule of the trunk refused it.
 	stale, refusal string
 	// frozen says why the freeze stopped the commit, and incident is the issue of the freeze.
@@ -53,15 +56,24 @@ const commandMemory = 7 * 24 * time.Hour
 // command into the line, but it can still wait for a runner.
 func (s submission) land(gh *ghClient, slug string) (landing, error) {
 	for range lineWriteTries {
-		if why, err := s.whyStale(); err != nil || why != "" {
-			return landing{stale: why}, err
-		}
-		if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk) {
-			return landing{landed: true}, nil
-		}
+		// The queue is read before the trunk: when another run landed the commit and deleted its entry, the trunk has it.
 		state, err := readLine(s.root, s.cfg.QueuePrefix)
 		if err != nil {
 			return landing{}, err
+		}
+		stale, err := s.whyStale()
+		if err != nil {
+			return landing{}, err
+		}
+		if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk) {
+			s.drop()
+			return landing{landed: true}, nil
+		}
+		if !s.queuedIn(state) {
+			return landing{withdrawn: true}, nil
+		}
+		if stale != "" {
+			return landing{stale: stale}, nil
 		}
 		now := time.Now()
 		commands, err := gh.freezeCommands(slug, now.Add(-commandMemory), s.cfg.Policy.AgentLogins)
@@ -87,12 +99,16 @@ func (s submission) land(gh *ghClient, slug string) (landing, error) {
 		if err != nil {
 			return landing{}, err
 		}
-		if latest.commit == state.commit {
+		if latest.commit == state.commit && s.queuedIn(latest) {
 			why, err := s.whyStale()
 			return landing{stale: why, refusal: out}, err
 		}
 	}
 	return landing{}, errLineMoved
+}
+
+func (s submission) queuedIn(state lineState) bool {
+	return slices.Contains(state.queued, strings.TrimPrefix(s.branch, s.cfg.QueuePrefix))
 }
 
 func (s submission) whyStale() (string, error) {
@@ -106,14 +122,17 @@ func (s submission) whyStale() (string, error) {
 	return "", nil
 }
 
-// pushToTrunk moves the trunk, and in the same transaction writes the line that follows from. If somebody wrote the line
-// meanwhile, neither moves: an earlier change may have come back, or a freeze may have begun.
+// pushToTrunk moves the trunk, and in the same transaction writes the line that follows from and deletes the queue branch.
+// If somebody wrote the line or deleted the branch meanwhile, nothing moves: an earlier change may have come back, a freeze
+// may have begun, or the change was withdrawn. The branch has no refs/ in front of it, because git refuses to delete a
+// missing branch only then; with refs/ it would go on and move the trunk.
 func (s submission) pushToTrunk(from string, line core.Line) (output string, err error) {
 	commit, err := commitLine(s.root, from, line.Leave(s.number, s.sha))
 	if err != nil {
 		return err.Error() + "\n", err
 	}
-	res, err := gitRun(gitFetchTimeout, s.root, "push", "--quiet", "--atomic", "origin", s.sha+":refs/heads/"+s.cfg.Trunk, commit+":"+core.LineRef)
+	res, err := gitRun(gitFetchTimeout, s.root, "push", "--quiet", "--atomic", "origin",
+		s.sha+":refs/heads/"+s.cfg.Trunk, commit+":"+core.LineRef, ":heads/"+s.branch)
 	return string(res.stdout) + string(res.stderr), err
 }
 

@@ -86,6 +86,7 @@ func newSubmissionGH(t *testing.T) submissionGH {
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -109,6 +110,9 @@ func main() {
 	case strings.HasSuffix(endpoint, "/issues/404/comments"):
 		os.Exit(1)
 	case strings.Contains(endpoint, "/issues/comments?"):
+		if args, err := os.ReadFile(file("git-args")); err == nil {
+			_ = exec.Command("git", strings.Split(string(args), "\n")...).Run()
+		}
 		data, _ := os.ReadFile(file("comments"))
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/permission"):
@@ -267,6 +271,80 @@ func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Lin
 	after := r.remoteRef(t, core.LineRef)
 	runGitOut(t, r.bare, "update-ref", core.LineRef, before)
 	writeFile(t, filepath.Join(r.dir, ".git/hooks/pre-push"), "#!/bin/sh\n[ -e .git/won ] || git --git-dir=\"$2\" update-ref "+core.LineRef+" "+after+"\n: > .git/won\n", 0o755)
+}
+
+func (r submittedRepo) withdraw(t *testing.T) {
+	t.Helper()
+	runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+}
+
+// withdrawBeforeThePush deletes the queue entry when queue-land, which has seen it, reads the comments.
+func (r submittedRepo) withdrawBeforeThePush(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(filepath.Dir(r.calls), "git-args"), "--git-dir\n"+r.bare+"\nupdate-ref\n-d\nrefs/heads/"+r.branch, 0o600)
+}
+
+func (r submittedRepo) withdrawDuringThePush(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(r.dir, ".git/hooks/pre-push"), "#!/bin/sh\ngit --git-dir=\"$2\" update-ref -d refs/heads/"+r.branch+"\n", 0o755)
+}
+
+func TestAWithdrawnChangeDoesNotLand(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name, branch string
+		arrange      func(*testing.T, submittedRepo)
+	}{
+		{"during the checks", "1-%s", func(t *testing.T, r submittedRepo) { r.withdraw(t) }},
+		{"during the checks, no number", "%s", func(t *testing.T, r submittedRepo) { r.withdraw(t) }},
+		{"before the push", "1-%s", func(t *testing.T, r submittedRepo) { r.withdrawBeforeThePush(t) }},
+		{"before the push, no number", "%s", func(t *testing.T, r submittedRepo) { r.withdrawBeforeThePush(t) }},
+		{"during the push", "1-%s", func(t *testing.T, r submittedRepo) { r.withdrawDuringThePush(t) }},
+		{"during the push, no number", "%s", func(t *testing.T, r submittedRepo) { r.withdrawDuringThePush(t) }},
+		{"and the trunk moved", "1-%s", func(t *testing.T, r submittedRepo) { r.withdraw(t); r.moveMain(t) }},
+		{"during a freeze", "1-%s", func(t *testing.T, r submittedRepo) { r.withdraw(t); r.updateLine(t, freezeLine) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newSubmittedRepo(t, gh, tc.branch)
+			tc.arrange(t, r)
+			code, out, errOut := r.tbd(t, "queue-land")
+			if code != core.ExitViolation || out != "" || !strings.Contains(errOut, "取り下げ済み") {
+				t.Errorf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
+			}
+			if r.remoteRef(t, "refs/heads/main") == r.verified {
+				t.Error("it landed")
+			}
+			if r.called(t, "/dispatches") || r.called(t, "/issues/9/comments") {
+				t.Error("it told somebody that it landed or that it was refused")
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ahead := state.line.Ahead(2, time.Now().Unix(), state.queued); (ahead != nil) != (tc.branch == "%s") {
+				t.Errorf("the next change waits for %v", ahead)
+			}
+		})
+	}
+}
+
+func TestAnotherRunLandedTheChange(t *testing.T) {
+	t.Parallel()
+	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")
+	// The other run lands between two of the questions that this one asks: git-upload-pack answers the first of them.
+	bare := filepath.ToSlash(r.bare)
+	script := "#!/bin/sh\n\"$@\"\ncode=$?\nif [ ! -e " + bare + "/once ]; then\n: > " + bare + "/once\n" +
+		"git --git-dir=" + bare + " update-ref refs/heads/main " + r.verified + "\n" +
+		"git --git-dir=" + bare + " update-ref -d refs/heads/" + r.branch + "\nfi\nexit $code\n"
+	hook := filepath.Join(t.TempDir(), "pack")
+	writeFile(t, hook, script, 0o755)
+	runGitOut(t, r.dir, "config", "remote.origin.uploadpack", filepath.ToSlash(hook)+" git-upload-pack")
+	code, out, errOut := r.tbd(t, "queue-land")
+	if code != core.ExitOK || !strings.Contains(out, "trunk に反映した") {
+		t.Errorf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
+	}
 }
 
 func (r submittedRepo) updateLine(t *testing.T, change func(core.Line) core.Line) {

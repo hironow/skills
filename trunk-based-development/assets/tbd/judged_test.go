@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,7 +36,7 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
-	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo"}}
+	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/x"}}
 	useGH := func(body string) {
 		p.env["PATH"] = pathWith(buildFakeGH(t, "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() { fmt.Print(\"[]\"); os.Exit("+body+") }\n"))
 	}
@@ -79,6 +80,59 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 			code, output := p.tbdOutput(t, "queue-verify")
 			if code != tc.wantCode || strings.Contains(output, judgedLine) != tc.wantJudged {
 				t.Errorf("exit %d, output %q, want exit %d, judged %t", code, output, tc.wantCode, tc.wantJudged)
+			}
+		})
+	}
+}
+
+func TestQueueVerifySaysStaleOnlyOfAChangeInTheQueue(t *testing.T) {
+	t.Parallel()
+	repo := initTestRepo(t)
+	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	runGitOut(t, repo, "add", ".")
+	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
+	runGitOut(t, repo, "commit", "--allow-empty", "-m", "feat: other (Refs #1)")
+	runGitOut(t, repo, "push", "-u", "origin", "main")
+	runGitOut(t, repo, "checkout", "--quiet", "--detach", "HEAD~1")
+	refs := filepath.Join(t.TempDir(), "refs")
+	p := process{dir: repo, env: map[string]string{
+		"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/1-abc",
+		"PATH": pathWith(buildFakeGH(t, fmt.Sprintf(`package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	data, err := os.ReadFile(%q)
+	if err != nil || !strings.HasSuffix(strings.Join(os.Args, " "), "/git/matching-refs/heads/queue/1-abc") {
+		os.Exit(1)
+	}
+	fmt.Print(string(data))
+}
+`, refs))),
+	}}
+	for _, tc := range []struct {
+		name, refs, wantOut, wantErr string
+		wantCode                     int
+	}{
+		{"in the queue", `[{"ref":"refs/heads/queue/1-abc"}]`, "TBD-STALE:", "", core.ExitViolation},
+		{"withdrawn", `[]`, "", "queue に無い", core.ExitViolation},
+		{"withdrawn, and a longer name is there", `[{"ref":"refs/heads/queue/1-abcd"}]`, "", "queue に無い", core.ExitViolation},
+		{"GitHub does not answer", "", "", "分からない", core.ExitNoResult},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.RemoveAll(refs); err != nil {
+				t.Fatal(err)
+			}
+			if tc.refs != "" {
+				writeFile(t, refs, tc.refs, 0o600)
+			}
+			code, out, errOut := p.tbd(t, "queue-verify")
+			if code != tc.wantCode || !strings.Contains(errOut, tc.wantErr) || strings.Contains(out, "TBD-STALE:") != (tc.wantOut != "") {
+				t.Errorf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
 			}
 		})
 	}

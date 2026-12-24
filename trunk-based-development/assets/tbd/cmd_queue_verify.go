@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
@@ -40,8 +42,7 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
 		return core.ExitConfigError
 	}
 	if !upToDate {
-		fmt.Fprintln(stdout, "TBD-STALE: trunk が先に進んでいる。tbd land が rebase して出し直す")
-		return core.ExitViolation
+		return reportStale(root, os.Getenv("GITHUB_REF_NAME"), stdout, stderr)
 	}
 	shas, err := gitRevListReverse(root, []string{trunk + ".." + sha})
 	if err != nil {
@@ -76,6 +77,27 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
 		return res.ExitCode
 	}
 	return runRedGateWithConfig(root, []string{trunk + ".." + sha}, core.ExitNoResult, stderr)
+}
+
+// reportStale asks GitHub first whether the entry is still in the queue: tbd land submits a stale change again, and
+// a change that was withdrawn must not come back. This job has no rights for git.
+func reportStale(root, branch string, stdout, stderr io.Writer) int {
+	slug, err := resolveRepoSlug(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd queue-verify: %v\n", err)
+		return core.ExitConfigError
+	}
+	refs, err := newGHClient().matchingHeadRefs(slug, branch)
+	if err != nil {
+		fmt.Fprintf(stderr, "✗ TBD: trunk が先に進んだが、%s が queue にあるか分からない: %v\n", branch, err)
+		return core.ExitNoResult
+	}
+	if !slices.ContainsFunc(refs, func(r ghMatchingRef) bool { return r.Ref == "refs/heads/"+branch }) {
+		fmt.Fprintf(stderr, "✗ TBD: %s は queue に無い（取り下げたか、別の run が反映した）\n", branch)
+		return core.ExitViolation
+	}
+	fmt.Fprintln(stdout, "TBD-STALE: trunk が先に進んでいる。tbd land が rebase して出し直す")
+	return core.ExitViolation
 }
 
 // verifyExternalCheck reads the check of the other GitHub App once. A run that waits for it uses no runner:

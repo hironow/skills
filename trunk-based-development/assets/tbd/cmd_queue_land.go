@@ -46,6 +46,11 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "✗ TBD: 反映できるか分からない: %v\n", err)
 		return core.ExitConfigError
 	}
+	if result.withdrawn {
+		sub.release(stderr)
+		fmt.Fprintf(stderr, "✗ TBD: %s は queue に無い（取り下げ済み）。反映しない\n", refName)
+		return core.ExitViolation
+	}
 	if result.frozen != "" {
 		_, _, subject, _, _ := gitCommitMeta(root, landSHA)
 		if _, err := gh.createIssueComment(slug, result.incident, core.RefusalNotice(landSHA, subject, refName)); err != nil {
@@ -73,7 +78,6 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 		return core.ExitViolation
 	}
 
-	sub.drop()
 	logRes, _ := gitRun(defaultCmdTimeout, root, "log", "-1", "--format=%h %s", landSHA)
 	fmt.Fprintf(stdout, "✓ %s を trunk に反映した\n", strings.TrimSpace(string(logRes.stdout)))
 

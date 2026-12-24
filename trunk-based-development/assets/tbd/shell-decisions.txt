@@ -553,18 +553,23 @@ submission.go	submission.approved	core.IssuesOf(body)	pingpong	pingpong: gitComm
 submission.go	submission.approved	err == nil && who != ""	branch	orchestration: stops at the first commit a person approved
 submission.go	submission.approved	if err == nil && who != ""	nesting	orchestration: stops at the first commit a person approved
 submission.go	submission.approved	who != ""	branch	orchestration: stops at the first commit a person approved
-submission.go	submission.land	err != nil || why != ""	branch	orchestration: stops when the commit cannot land any more, or git cannot say
 submission.go	submission.land	gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	branch	git adapter: a job that runs again finds its commit on the trunk
-submission.go	submission.land	if err != nil || why != ""	nesting	orchestration: stops when the commit cannot land any more, or git cannot say
 submission.go	submission.land	if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	nesting	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
-submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.overtaken	approved	branch	report: tells the author to land again only when an approval was lost; otherwise tbd land is still waiting
 submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
 submission.go	submission.whyStale	!gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk)	branch	git adapter: the commit is overtaken when neither it nor the trunk contains the other
-submission.go	submission.land	if latest.commit == state.commit	nesting	I/O guard: the line did not move, so the trunk itself refused the push
-submission.go	submission.land	latest.commit == state.commit	branch	I/O guard: the line did not move, so the trunk itself refused the push
 submission.go	submission.land	state.line.Obey(commands, now.Unix(), state.queued)	pingpong	pingpong: the freeze is what the line and the comments together say; the core applies the comments to the line that was read
+cmd_queue_land.go	runQueueLand	result.withdrawn	branch	report: says that the queue entry is gone, and nothing else follows
+submission.go	submission.land	!s.queuedIn(state)	branch	git adapter: whoever deleted the queue entry withdrew the commit; asked before stale, or tbd land would submit it again
+submission.go	submission.land	if !s.queuedIn(state)	nesting	git adapter: whoever deleted the queue entry withdrew the commit; asked before stale, or tbd land would submit it again
+submission.go	submission.land	stale != ""	branch	orchestration: stops when the trunk went on without the commit
+submission.go	submission.land	if stale != ""	nesting	orchestration: stops when the trunk went on without the commit
+submission.go	submission.land	latest.commit == state.commit && s.queuedIn(latest)	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
+submission.go	submission.land	if latest.commit == state.commit && s.queuedIn(latest)	nesting	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
+submission.go	submission.land	latest.commit == state.commit	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
+cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
+cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name
