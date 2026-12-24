@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -40,9 +41,17 @@ type landing struct {
 	landed bool
 	// stale says why the commit can never land, and refusal is what git printed when a rule of the trunk refused it.
 	stale, refusal string
+	// frozen says why the freeze stopped the commit, and incident is the issue of the freeze.
+	frozen   string
+	incident int
 }
 
-func (s submission) land() (landing, error) {
+// commandMemory is how long a command counts that nobody could write into the line. After that the line alone knows.
+const commandMemory = 7 * 24 * time.Hour
+
+// land reads the freeze right before it moves the trunk, from the line and from the comments: tbd-approve writes a new
+// command into the line, but it can still wait for a runner.
+func (s submission) land(gh *ghClient, slug string) (landing, error) {
 	for range lineWriteTries {
 		if why, err := s.whyStale(); err != nil || why != "" {
 			return landing{stale: why}, err
@@ -50,22 +59,35 @@ func (s submission) land() (landing, error) {
 		if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk) {
 			return landing{landed: true}, nil
 		}
-		state, err := s.readLine()
+		state, err := readLine(s.root, s.cfg.QueuePrefix)
 		if err != nil {
 			return landing{}, err
 		}
-		if why := s.whyNotYet(state); why != "" {
+		now := time.Now()
+		commands, err := gh.freezeCommands(slug, now.Add(-commandMemory), s.cfg.Policy.AgentLogins)
+		if err != nil {
+			return landing{}, err
+		}
+		line := state.line.Obey(commands, now.Unix(), state.queued)
+		if why := line.WhyFrozen(s.sha); why != "" {
+			err := pushLine(s.root, s.cfg.QueuePrefix, state, line.Refuse(s.number, s.sha, now.Unix()))
+			if errors.Is(err, errLineMoved) {
+				continue
+			}
+			return landing{frozen: why, incident: line.Freeze.Issue}, err
+		}
+		if why := line.WhyNotLand(s.number, s.sha, now.Unix(), state.queued); why != "" {
 			return landing{stale: why}, nil
 		}
-		out, err := s.pushToTrunk(state)
+		out, err := s.pushToTrunk(state.commit, line)
 		if err == nil {
 			return landing{landed: true}, nil
 		}
-		now, err := s.readLine()
+		latest, err := readLine(s.root, s.cfg.QueuePrefix)
 		if err != nil {
 			return landing{}, err
 		}
-		if now.commit == state.commit {
+		if latest.commit == state.commit {
 			why, err := s.whyStale()
 			return landing{stale: why, refusal: out}, err
 		}
@@ -84,32 +106,14 @@ func (s submission) whyStale() (string, error) {
 	return "", nil
 }
 
-func (s submission) readLine() (lineState, error) {
-	if s.number == 0 {
-		return lineState{}, nil
+// pushToTrunk moves the trunk, and in the same transaction writes the line that follows from. If somebody wrote the line
+// meanwhile, neither moves: an earlier change may have come back, or a freeze may have begun.
+func (s submission) pushToTrunk(from string, line core.Line) (output string, err error) {
+	commit, err := commitLine(s.root, from, line.Leave(s.number, s.sha))
+	if err != nil {
+		return err.Error() + "\n", err
 	}
-	return readLine(s.root, s.cfg.QueuePrefix)
-}
-
-func (s submission) whyNotYet(state lineState) string {
-	if s.number == 0 {
-		return ""
-	}
-	return state.line.WhyNotLand(s.number, s.sha, time.Now().Unix(), state.queued)
-}
-
-// pushToTrunk moves the trunk, and in the same transaction takes the change out of the line that was read. If somebody
-// wrote the line meanwhile, neither moves: an earlier change may have come back.
-func (s submission) pushToTrunk(state lineState) (output string, err error) {
-	args := []string{"push", "--quiet", "--atomic", "origin", s.sha + ":refs/heads/" + s.cfg.Trunk}
-	if s.number != 0 {
-		commit, err := commitLine(s.root, state.commit, state.line.Leave(s.number, s.sha))
-		if err != nil {
-			return err.Error() + "\n", err
-		}
-		args = append(args, commit+":"+core.LineRef)
-	}
-	res, err := gitRun(gitFetchTimeout, s.root, args...)
+	res, err := gitRun(gitFetchTimeout, s.root, "push", "--quiet", "--atomic", "origin", s.sha+":refs/heads/"+s.cfg.Trunk, commit+":"+core.LineRef)
 	return string(res.stdout) + string(res.stderr), err
 }
 

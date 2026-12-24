@@ -384,20 +384,50 @@ func (c *ghClient) upsertRuleset(slug, name string, payload map[string]any) erro
 }
 
 type ghCommentItem struct {
-	User struct {
+	ID       int64  `json:"id"`
+	IssueURL string `json:"issue_url"`
+	User     struct {
 		Login string `json:"login"`
 		Type  string `json:"type"`
 	} `json:"user"`
 	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 	Body      string `json:"body"`
 }
 
 func (c *ghClient) issueComments(slug string, issueNum int) ([]core.IssueComment, error) {
+	return c.listComments(slug, "issues/"+strconv.Itoa(issueNum)+"/comments?per_page=100")
+}
+
+// freezeCommands returns the commands since a time. When it cannot read everything, there may be one that it does not know.
+func (c *ghClient) freezeCommands(slug string, since time.Time, agentLogins []string) ([]core.FreezeCommand, error) {
+	comments, err := c.listComments(slug, "issues/comments?per_page=100&since="+since.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	var commands []core.FreezeCommand
+	for _, cm := range comments {
+		command, ok := core.FreezeCommandOf(cm, agentLogins)
+		if !ok {
+			continue
+		}
+		role, err := c.collaboratorPermission(slug, cm.UserLogin)
+		if err != nil {
+			return nil, err
+		}
+		if core.CanApprovePermission(role) {
+			commands = append(commands, command)
+		}
+	}
+	return commands, nil
+}
+
+func (c *ghClient) listComments(slug, list string) ([]core.IssueComment, error) {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
 		return nil, err
 	}
-	endpoint := "repos/" + owner + "/" + repo + "/issues/" + strconv.Itoa(issueNum) + "/comments?per_page=100"
+	endpoint := "repos/" + owner + "/" + repo + "/" + list
 	raw, err := c.api("GET", endpoint, nil, true)
 	if err != nil {
 		return nil, err
@@ -409,9 +439,12 @@ func (c *ghClient) issueComments(slug string, issueNum int) ([]core.IssueComment
 	out := make([]core.IssueComment, len(items))
 	for i, it := range items {
 		out[i] = core.IssueComment{
+			ID:        it.ID,
+			Issue:     core.IssueOfURL(it.IssueURL),
 			UserLogin: it.User.Login,
 			UserType:  it.User.Type,
 			CreatedAt: it.CreatedAt,
+			UpdatedAt: it.UpdatedAt,
 			Body:      it.Body,
 		}
 	}

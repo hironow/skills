@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -49,6 +50,15 @@ func FreezeCommandOf(c IssueComment, agentLogins []string) (FreezeCommand, bool)
 	return FreezeCommand{ID: c.ID, Issue: c.Issue, Verb: verb, SHA: sha}, true
 }
 
+// IssueOfURL returns the number at the end of an issue's URL, or 0.
+func IssueOfURL(url string) int {
+	number, err := strconv.Atoi(url[strings.LastIndex(url, "/")+1:])
+	if err != nil {
+		return 0
+	}
+	return number
+}
+
 // Obey applies the commands that the line does not know yet, in the order in which they were written.
 func (l Line) Obey(commands []FreezeCommand, now int64, queued []string) Line {
 	byID := func(a, b FreezeCommand) int { return cmp.Compare(a.ID, b.ID) }
@@ -88,6 +98,11 @@ func (l Line) WhyFrozen(sha string) string {
 		return ""
 	}
 	return fmt.Sprintf("trunk は凍結中（issue #%d）", l.Freeze.Issue)
+}
+
+// RefusalNotice tells the people of the incident which commit waits for them.
+func RefusalNotice(sha, subject, queueRef string) string {
+	return fmt.Sprintf("⏸ %s（%s）は検査に通ったが、凍結中なので反映していない。queue の `%s` に残してある。\n障害の直しとして入れるなら、admin / maintain の人が次の 1 行だけをコメントする。指定しなければ、凍結が終わった後に続きから進む。\n/tbd designate %s", sha, subject, queueRef, sha[:min(12, len(sha))])
 }
 
 // Refuse records that the freeze stopped a submission that passed its checks. It stays in the queue.

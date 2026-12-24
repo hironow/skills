@@ -50,6 +50,10 @@ func TestReasonToWait(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
+	land := WorkflowJob{Name: LandJobName, Steps: []JobStep{{FreezeStepName, "success"}}}
+	if got := ReasonToWait([]WorkflowJob{{Name: "build"}, land}); got != WaitsForFreeze {
+		t.Errorf("the freeze stopped the land job: got %v", got)
+	}
 	if got := ReasonToWait(nil); got != WaitsForNothing {
 		t.Errorf("no jobs: got %v", got)
 	}
@@ -88,6 +92,10 @@ func TestClassifyLandFailure(t *testing.T) {
 		f.Jobs[1].Steps = append([]JobStep{{Name: "Ensure gh", Conclusion: "failure"}}, f.Jobs[1].Steps...)
 		return f
 	}
+	refused := func(f FailedRun) FailedRun {
+		f.Jobs = []WorkflowJob{{Name: LandJobName, Steps: []JobStep{{FreezeStepName, "success"}}}}
+		return f
+	}
 	lost := FailedRun{Logs: []JobLog{{Job: "queue-build", Text: "TBD-STALE: x\ncleanup\n"}}}
 	unread := FailedRun{Unread: []string{"queue-build: HTTP 404"}}
 	awaiting, stale, boom := logged("TBD-AWAITING-APPROVAL: x\nTBD-NEEDS-APPROVAL abc 2"), logged("TBD-STALE: x"), logged("boom")
@@ -110,6 +118,8 @@ func TestClassifyLandFailure(t *testing.T) {
 		{"cancelled, log unread", unread, "cancelled", true, false, LandNoResult},
 		{"waits for the external check", ran(boom, WaitStepName), "failure", true, false, LandWaitsForResult},
 		{"waits for the external check, log unread", ran(unread, WaitStepName), "failure", true, false, LandWaitsForResult},
+		{"refused by the freeze", refused(boom), "failure", true, false, LandFrozen},
+		{"refused by the freeze, log unread", refused(unread), "failure", true, false, LandFrozen},
 		{"dropped", ran(boom), "failure", false, false, LandFailed},
 		{"dropped, the ref stayed", ran(boom), "failure", true, false, LandFailed},
 		{"dropped, a test prints the stale marker", ran(logged("TBD-STALE: x\n--- FAIL: TestStale")), "failure", false, false, LandFailed},

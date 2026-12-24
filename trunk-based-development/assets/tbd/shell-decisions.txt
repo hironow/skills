@@ -341,6 +341,7 @@ cmd_queue_land.go	runQueueLand	landSHA == "" || refName == ""	branch	env/event: 
 cmd_queue_land.go	runQueueLand	len(args) != 0	branch	CLI usage: queue-land takes no positional arguments
 cmd_queue_land.go	runQueueLand	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is present so stale/landed queue ref can be deleted
 cmd_queue_land.go	runQueueLand	result.stale == ""	branch	input to core.ClassifyLandPushFailure, which names the failure
+cmd_queue_land.go	runQueueLand	result.frozen != ""	branch	orchestration: tells the people of the incident and keeps the entry when core.WhyFrozen stopped the commit
 cmd_queue_reject.go	currentRunURL	server == ""	branch	env/event: defaults GITHUB_SERVER_URL to https://github.com when empty
 cmd_queue_reject.go	currentRunURL	u != ""	branch	env/event: returns explicit RUN_URL override when set
 cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks action argument against "drop"
@@ -461,6 +462,7 @@ gh.go	writeGitHubOutput	path == ""	branch	env/event: skips writing outputs when 
 gh.go	writeGitHubOutput	path == "" || len(pairs) == 0	branch	I/O guard: no-op when GITHUB_OUTPUT is unset or pairs is empty
 gh.go	ghClient.newestQueueRun	err != nil || len(runs) == 0	branch	gh adapter: no run yet
 gh.go	ghClient.newestQueueRun	len(runs) == 0	branch	orchestration: dispatches tbd-queue.yaml when no workflow run exists yet for the matched queue head SHA
+gh.go	ghClient.freezeCommands	core.CanApprovePermission(role)	pingpong	pingpong: reads the role only of a person whose comment core.FreezeCommandOf took for a command
 git.go	gitCheckAncestor	res.exitCode == 1	branch	git adapter: merge-base --is-ancestor exits 1 for no and 128 when it cannot answer
 git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
 git.go	gitGenuineRevert	err != nil || !ok	branch	git adapter: a target that is not an ancestor of the parent undoes nothing in this history; a git failure goes to the caller
@@ -513,10 +515,10 @@ lander.go	lander.waitForNextAttempt	next.RunAttempt > run.RunAttempt	branch	poll
 lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
 lander.go	lander.pollRun	done(run)	branch	polling: ends when the caller's condition holds for the run as it was last read
 lander.go	lander.pollRun	if done(run)	nesting	polling: ends when the caller's condition holds for the run as it was last read
-lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || core.ResultIsOverdue(r.CreatedAt, minutes, time.Now())	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
-lander.go	lander.watch	l.waitForNextAttempt(sub, runInfo, check.WaitMinutes)	branch	orchestration: judges the run again when it was started again in time
-lander.go	lander.enter	entry.Why != told	branch	report: prints who is ahead only when that changed
-lander.go	lander.enter	if entry.Why != told	nesting	report: prints who is ahead only when that changed
+lander.go	lander.enter	entry.Why != told	branch	report: prints what the change waits for only when that changed
+lander.go	lander.enter	if entry.Why != told	nesting	report: prints what the change waits for only when that changed
+lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || giveUp(r)	branch	polling: ends when the run started again or the caller's condition holds
+lander.go	lander.watch	goesOn	branch	orchestration: watches the run again when the next attempt started
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
@@ -543,14 +545,14 @@ submission.go	submission.land	err != nil || why != ""	branch	orchestration: stop
 submission.go	submission.land	gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	branch	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if err != nil || why != ""	nesting	orchestration: stops when the commit cannot land any more, or git cannot say
 submission.go	submission.land	if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	nesting	git adapter: a job that runs again finds its commit on the trunk
-submission.go	submission.land	if now.commit == state.commit	nesting	I/O race check: the line did not move, so the trunk itself refused the push
 submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
-submission.go	submission.land	now.commit == state.commit	branch	I/O race check: the line did not move, so the trunk itself refused the push
+submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
+submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.overtaken	approved	branch	report: tells the author to land again only when an approval was lost; otherwise tbd land is still waiting
-submission.go	submission.pushToTrunk	s.number != 0	branch	orchestration: a commit without a number has no place in the line to give up
-submission.go	submission.readLine	s.number == 0	branch	orchestration: a commit without a number is not in the line and lands at any time
 submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
-submission.go	submission.whyNotYet	s.number == 0	branch	orchestration: a commit without a number is not in the line and lands at any time
 submission.go	submission.whyStale	!gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk)	branch	git adapter: the commit is overtaken when neither it nor the trunk contains the other
+submission.go	submission.land	if latest.commit == state.commit	nesting	I/O guard: the line did not move, so the trunk itself refused the push
+submission.go	submission.land	latest.commit == state.commit	branch	I/O guard: the line did not move, so the trunk itself refused the push
+submission.go	submission.land	state.line.Obey(commands, now.Unix(), state.queued)	pingpong	pingpong: the freeze is what the line and the comments together say; the core applies the comments to the line that was read

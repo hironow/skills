@@ -33,7 +33,7 @@ type lander struct {
 	gh             *ghClient
 	poll           time.Duration
 	renewEvery     time.Duration
-	noWait         bool
+	noWait, urgent bool
 	stdout, stderr io.Writer
 }
 
@@ -127,7 +127,7 @@ func (l lander) join() (landingEntry, error) {
 	if err != nil {
 		return landingEntry{}, err
 	}
-	entry := state.line.Enter(patch, head, time.Now().Unix(), state.queued, false)
+	entry := state.line.Enter(patch, head, time.Now().Unix(), state.queued, l.urgent)
 	return landingEntry{Entry: entry, head: head}, pushLine(l.root, l.cfg.QueuePrefix, state, entry.Line)
 }
 
@@ -193,11 +193,19 @@ func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
 
 	result := core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk)
 	check := externalCheckAt(l.root, sub.sha)
-	if result == core.LandWaitsForResult {
+	var goesOn bool
+	switch result {
+	case core.LandWaitsForResult:
 		fmt.Fprintf(l.stdout, "▶ %s の結果を待つ（最長 %d 分。runner は使わない）\n", check.Name, check.WaitMinutes)
-		if l.waitForNextAttempt(sub, runInfo, check.WaitMinutes) {
-			return l.watch(sub, runID)
-		}
+		goesOn = l.waitForNextAttempt(sub, runInfo, func(r ghWorkflowRun) bool {
+			return core.ResultIsOverdue(r.CreatedAt, check.WaitMinutes, time.Now())
+		})
+	case core.LandFrozen:
+		fmt.Fprintf(l.stdout, "⏸ %s は検査に通ったが、trunk は凍結中。障害の issue に案内を書いた。指定か解除の後に続きから進む\n", sub.sha)
+		goesOn = l.waitForNextAttempt(sub, runInfo, func(ghWorkflowRun) bool { return false })
+	}
+	if goesOn {
+		return l.watch(sub, runID)
 	}
 	if result != core.LandAwaiting && result != core.LandStale {
 		sub.release(l.stderr)
@@ -208,6 +216,8 @@ func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
 		if core.ReasonToWait(failed.Jobs) != core.WaitsForApproval {
 			fmt.Fprintln(l.stdout, core.FormatApprovalNextHint("false", strconv.FormatInt(runID, 10)))
 		}
+		return core.ExitAwaiting, false
+	case core.LandFrozen:
 		return core.ExitAwaiting, false
 	case core.LandStale:
 		return core.ExitViolation, true
@@ -257,11 +267,9 @@ func (l lander) waitForRunCompletion(sub submission, runID int64) ghWorkflowRun 
 	return l.pollRun(sub, ghWorkflowRun{ID: runID}, func(r ghWorkflowRun) bool { return r.Status == "completed" })
 }
 
-// waitForNextAttempt waits until approve-requeue starts the run again. It returns false when that takes too long.
-func (l lander) waitForNextAttempt(sub submission, run ghWorkflowRun, minutes int) bool {
-	next := l.pollRun(sub, run, func(r ghWorkflowRun) bool {
-		return r.RunAttempt > run.RunAttempt || core.ResultIsOverdue(r.CreatedAt, minutes, time.Now())
-	})
+// waitForNextAttempt waits until approve-requeue starts the run again. It returns false when it gives up before.
+func (l lander) waitForNextAttempt(sub submission, run ghWorkflowRun, giveUp func(ghWorkflowRun) bool) bool {
+	next := l.pollRun(sub, run, func(r ghWorkflowRun) bool { return r.RunAttempt > run.RunAttempt || giveUp(r) })
 	return next.RunAttempt > run.RunAttempt
 }
 

@@ -29,6 +29,9 @@ type fakeQueue struct {
 	waits     func() bool
 	attempt   int
 	createdAt time.Time
+	// people, when it is set, sees the line again and again and may write commands.
+	people  func(line core.Line)
+	refused map[int]submission
 }
 
 type lockedBuffer struct {
@@ -50,7 +53,7 @@ func (b *lockedBuffer) String() string {
 
 func newFakeQueue(t *testing.T) *fakeQueue {
 	t.Helper()
-	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, attempt: 1, createdAt: time.Now(), beforeLanding: func(submission) bool { return true }}
+	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, attempt: 1, createdAt: time.Now(), refused: map[int]submission{}, beforeLanding: func(submission) bool { return true }}
 	q.bare = runGitOut(t, q.seed, "remote", "get-url", "origin")
 	writeFile(t, filepath.Join(q.seed, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	runGitOut(t, q.seed, "add", ".")
@@ -127,7 +130,18 @@ func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
 			return
 		case <-time.After(50 * time.Millisecond):
 		}
-		queued := q.line(t).queued
+		state := q.line(t)
+		if q.people != nil {
+			q.people(state.line)
+		}
+		for id, sub := range q.refused {
+			if state.line.WhyFrozen(sub.sha) == "" {
+				delete(q.refused, id)
+				q.attempt++
+				q.finish(t, sub, id)
+			}
+		}
+		queued := state.queued
 		maps.DeleteFunc(done, func(name string, _ bool) bool { return !slices.Contains(queued, name) })
 		for _, name := range queued {
 			if done[name] {
@@ -169,9 +183,15 @@ func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
 	run("in_progress", "")
 	conclusion, log := "success", ""
 	if q.beforeLanding(sub) {
-		result, err := sub.land()
+		result, err := sub.land(newGHClient(), "owner/repo")
 		if err != nil {
 			t.Error(err)
+		}
+		if result.frozen != "" {
+			jobs(landJobs(landRefused))
+			run("completed", "failure")
+			q.refused[id] = sub
+			return
 		}
 		if result.landed {
 			q.landed = append(q.landed, sub.number)
@@ -392,6 +412,42 @@ func TestWaitingEndsWhenTheLineCannotBeRead(t *testing.T) {
 	})
 	if code := terminal.land(); code != core.ExitConfigError {
 		t.Errorf("exit code = %d\n%s", code, q.stderr)
+	}
+}
+
+func TestOnlyAnUrgentChangeLandsDuringAFreeze(t *testing.T) {
+	q := newFakeQueue(t)
+	write := func(id int64, verb, sha string) {
+		if err := updateLine(q.seed, "queue/", func(l core.Line, queued []string) core.Line {
+			return l.Obey([]core.FreezeCommand{{ID: id, Issue: 9, Verb: verb, SHA: sha}}, time.Now().Unix(), queued)
+		}); err != nil {
+			t.Error(err)
+		}
+	}
+	write(1, core.VerbFreeze, "")
+	q.people = func(line core.Line) {
+		for _, c := range line.Changes {
+			if len(line.Changes) == 3 && c.Refused && line.WhyFrozen(c.SHA) != "" {
+				write(2, core.VerbDesignate, c.SHA)
+			}
+		}
+		if len(q.landed) == 1 {
+			write(3, core.VerbUnfreeze, "")
+		}
+	}
+	terminals := []lander{q.terminal(t, "a"), q.terminal(t, "b"), q.terminal(t, "c")}
+	terminals[1].urgent = true
+	if codes := q.land(t, terminals...); !slices.Equal(codes, []int{0, 0, 0}) {
+		t.Fatalf("exit codes = %v\n%s", codes, q.stderr)
+	}
+	if first := runGitOut(t, q.seed, "log", "--reverse", "--format=%an", "origin/main"); !strings.HasPrefix(strings.SplitN(first, "\n", 2)[1], "b\n") {
+		t.Errorf("the urgent change did not land first: %s", first)
+	}
+	if len(q.landed) != 3 || q.landed[1] > q.landed[2] {
+		t.Errorf("landed %v, want the other two in the order of their numbers", q.landed)
+	}
+	if out := fmt.Sprint(terminals[0].stdout); !strings.Contains(out, "凍結中（issue #9）") {
+		t.Errorf("the waiting terminal does not say why: %s", out)
 	}
 }
 

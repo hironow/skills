@@ -116,11 +116,14 @@ const (
 	WaitsForNothing WaitReason = iota
 	WaitsForApproval
 	WaitsForResult
+	WaitsForFreeze
 )
 
 func ReasonToWait(jobs []WorkflowJob) WaitReason {
 	run := FailedRun{Jobs: jobs}
 	switch {
+	case run.stepOf(LandJobName, FreezeStepName) == "success":
+		return WaitsForFreeze
 	case run.rejectStep(NoResultStepName) != "skipped":
 		return WaitsForNothing
 	case run.rejectStep(AskStepName) == "success":
@@ -157,6 +160,7 @@ const (
 	LandAwaiting
 	LandStale
 	LandWaitsForResult
+	LandFrozen
 	LandNoResult
 	LandPostWarn
 	LandUnread
@@ -194,6 +198,8 @@ func ClassifyLandFailure(failed FailedRun, runConclusion string, queueExists, on
 		return LandAwaiting
 	case failed.rejectStep(WaitStepName) == "success":
 		return LandWaitsForResult
+	case failed.stepOf(LandJobName, FreezeStepName) == "success":
+		return LandFrozen
 	case failed.overtaken():
 		return LandStale
 	case dropped && !unread:
@@ -239,9 +245,11 @@ func (f FailedRun) dropped() bool {
 		})
 }
 
-func (f FailedRun) rejectStep(step string) (conclusion string) {
+func (f FailedRun) rejectStep(step string) (conclusion string) { return f.stepOf(RejectJobName, step) }
+
+func (f FailedRun) stepOf(job, step string) (conclusion string) {
 	for _, j := range f.Jobs {
-		if i := slices.IndexFunc(j.Steps, func(s JobStep) bool { return s.Name == step }); j.Name == RejectJobName && i >= 0 {
+		if i := slices.IndexFunc(j.Steps, func(s JobStep) bool { return s.Name == step }); j.Name == job && i >= 0 {
 			return j.Steps[i].Conclusion
 		}
 	}

@@ -41,10 +41,22 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 	gh := newGHClient()
 	sub := newSubmission(root, cfg, refName, landSHA)
 
-	result, err := sub.land()
+	result, err := sub.land(gh, slug)
 	if err != nil {
 		fmt.Fprintf(stderr, "✗ TBD: 反映できるか分からない: %v\n", err)
 		return core.ExitConfigError
+	}
+	if result.frozen != "" {
+		_, _, subject, _, _ := gitCommitMeta(root, landSHA)
+		if _, err := gh.createIssueComment(slug, result.incident, core.RefusalNotice(landSHA, subject, refName)); err != nil {
+			fmt.Fprintf(stderr, "! TBD: issue #%d に知らせられなかった: %v\n", result.incident, err)
+		}
+		fmt.Fprintf(stdout, "⏸ %sなので反映していない。%s は queue に残してある。指定か解除の後に続きから進む\n", result.frozen, refName)
+		if err := writeGitHubOutput(map[string]string{"frozen": "true"}); err != nil {
+			fmt.Fprintf(stderr, "tbd queue-land: %v\n", err)
+			return core.ExitConfigError
+		}
+		return core.ExitAwaiting
 	}
 	if !result.landed {
 		fmt.Fprint(stderr, result.refusal)

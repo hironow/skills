@@ -47,9 +47,14 @@ func TestQueueLand(t *testing.T) {
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 func main() {
+	if strings.Contains(os.Args[len(os.Args)-1], "/issues/comments?") {
+		fmt.Print("[]")
+		return
+	}
 	f, _ := os.OpenFile(%q, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	_, _ = fmt.Fprintln(f, os.Args[len(os.Args)-1])
 	_ = f.Close()

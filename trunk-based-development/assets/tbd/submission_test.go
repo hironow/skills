@@ -20,7 +20,7 @@ type submittedRepo struct {
 }
 
 // submissionGH is a fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
-type submissionGH struct{ calls, approvals, run, jobs, checkRuns, refs string }
+type submissionGH struct{ calls, approvals, comments, role, run, jobs, checkRuns, refs string }
 
 func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
 	t.Helper()
@@ -37,6 +37,8 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	}
 	writeFile(t, r.calls, "", 0o600)
 	writeFile(t, r.approvals, "[]", 0o600)
+	writeFile(t, r.comments, "[]", 0o600)
+	writeFile(t, r.role, `"maintain"`, 0o600)
 	writeFile(t, r.jobs, landJobs(rejectAsked), 0o600)
 	if err := os.RemoveAll(r.checkRuns); err != nil {
 		t.Fatal(err)
@@ -58,7 +60,7 @@ func (r submittedRepo) setRun(t *testing.T, status, conclusion string) {
 func newSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
 	dir := t.TempDir()
-	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), run: filepath.Join(dir, "run"), jobs: filepath.Join(dir, "jobs"), checkRuns: filepath.Join(dir, "check-runs"), refs: filepath.Join(dir, "refs")}
+	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), comments: filepath.Join(dir, "comments"), role: filepath.Join(dir, "role"), run: filepath.Join(dir, "run"), jobs: filepath.Join(dir, "jobs"), checkRuns: filepath.Join(dir, "check-runs"), refs: filepath.Join(dir, "refs")}
 	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
@@ -83,8 +85,12 @@ func main() {
 		fmt.Print(string(data))
 	case strings.HasSuffix(endpoint, "/issues/404/comments"):
 		os.Exit(1)
+	case strings.Contains(endpoint, "/issues/comments?"):
+		data, _ := os.ReadFile(%q)
+		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/permission"):
-		fmt.Print("{\"role_name\":\"admin\"}")
+		data, _ := os.ReadFile(%q)
+		fmt.Printf("{\"role_name\":%%s}", data)
 	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
 		data, _ := os.ReadFile(%q)
 		fmt.Print(string(data))
@@ -107,13 +113,27 @@ func main() {
 		fmt.Print("{}")
 	}
 }
-`, gh.calls, gh.approvals, gh.jobs, gh.checkRuns, gh.refs, gh.run, gh.run))+string(os.PathListSeparator)+os.Getenv("PATH"))
+`, gh.calls, gh.approvals, gh.comments, gh.role, gh.jobs, gh.checkRuns, gh.refs, gh.run, gh.run))+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return gh
 }
 
 func (r submittedRepo) approve(t *testing.T) {
 	t.Helper()
 	writeFile(t, r.approvals, `[{"user":{"login":"owner","type":"User"},"created_at":"2026-12-23T00:00:00Z","body":"/tbd `+"approve "+r.verified+`"}]`, 0o600)
+}
+
+// write posts the commands on issue 9, in this order.
+func (r submittedRepo) write(t *testing.T, commands ...string) {
+	t.Helper()
+	comments := make([]string, len(commands))
+	for i, c := range commands {
+		comments[i] = fmt.Sprintf(`{"id":%d,"issue_url":"https://api.github.com/repos/owner/repo/issues/9","user":{"login":"owner","type":"User"},"created_at":"x","updated_at":"x","body":%q}`, i+1, "/tbd "+c)
+	}
+	writeFile(t, r.comments, "["+strings.Join(comments, ",")+"]", 0o600)
+}
+
+func freezeLine(l core.Line) core.Line {
+	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}}, time.Now().Unix(), nil)
 }
 
 func (r submittedRepo) moveMain(t *testing.T) {
@@ -306,6 +326,73 @@ func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
 			}
 			if got := strings.Join(patchesOf(state.line), ","); got != tc.wantPatches {
 				t.Errorf("in the line: got %s, want %s", got, tc.wantPatches)
+			}
+		})
+	}
+}
+
+func TestQueueLandDuringAFreeze(t *testing.T) {
+	gh, now := newSubmissionGH(t), time.Now().Unix()
+	for _, tc := range []struct {
+		name       string
+		branch     string
+		arrange    func(*testing.T, submittedRepo)
+		wantLanded bool
+		wantFrozen bool
+		wantErr    string
+	}{
+		{name: "frozen", arrange: func(t *testing.T, r submittedRepo) { r.updateLine(t, freezeLine) }, wantFrozen: true},
+		{name: "frozen, no number", branch: "%s", arrange: func(t *testing.T, r submittedRepo) { r.updateLine(t, freezeLine) }, wantFrozen: true},
+		{name: "frozen by a comment that the line does not know", arrange: func(t *testing.T, r submittedRepo) { r.write(t, "freeze") }, wantFrozen: true},
+		{
+			name: "designated, behind another change", branch: "2-%s", arrange: func(t *testing.T, r submittedRepo) {
+				r.updateLine(t, func(l core.Line) core.Line {
+					return l.Overtaken(1, r.verified, false, now).Submit(2, r.verified, now)
+				})
+				r.write(t, "freeze", "designate "+r.verified[:12])
+			},
+			wantLanded: true,
+		},
+		{name: "ended", arrange: func(t *testing.T, r submittedRepo) { r.updateLine(t, freezeLine); r.write(t, "freeze", "unfreeze") }, wantLanded: true},
+		{name: "declared during the push", arrange: func(t *testing.T, r submittedRepo) { r.writeLineDuringThePush(t, freezeLine) }, wantFrozen: true},
+		{name: "declared during the push, no number", branch: "%s", arrange: func(t *testing.T, r submittedRepo) { r.writeLineDuringThePush(t, freezeLine) }, wantFrozen: true},
+		{name: "somebody without the right", arrange: func(t *testing.T, r submittedRepo) { r.write(t, "freeze"); writeFile(t, r.role, `"write"`, 0o600) }, wantLanded: true},
+		{name: "the comments cannot be read", arrange: func(t *testing.T, r submittedRepo) { writeFile(t, r.comments, "not json", 0o600) }, wantErr: "反映できるか分からない"},
+		{name: "the role cannot be read", arrange: func(t *testing.T, r submittedRepo) { r.write(t, "freeze"); writeFile(t, r.role, "", 0o600) }, wantErr: "反映できるか分からない"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
+			tc.arrange(t, r)
+			output := filepath.Join(t.TempDir(), "output")
+			writeFile(t, output, "", 0o600)
+			t.Setenv("GITHUB_OUTPUT", output)
+			var out, errBuf bytes.Buffer
+			code := run([]string{"queue-land"}, nil, &out, &errBuf)
+			if got := r.remoteRef(t, "refs/heads/main") == r.verified; got != tc.wantLanded || (code == core.ExitOK) != tc.wantLanded {
+				t.Fatalf("exit = %d, landed = %v, want %v\nout=%s\nerr=%s", code, got, tc.wantLanded, out.String(), errBuf.String())
+			}
+			if !strings.Contains(errBuf.String(), tc.wantErr) {
+				t.Errorf("stderr lacks %q: %s", tc.wantErr, errBuf.String())
+			}
+			if queued := r.remoteRef(t, "refs/heads/"+r.branch) != ""; queued == tc.wantLanded {
+				t.Errorf("queue entry kept = %v", queued)
+			}
+			raw, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(raw) == "frozen=true\n"; got != tc.wantFrozen {
+				t.Errorf("output %q, want that it says frozen: %v", raw, tc.wantFrozen)
+			}
+			if got := r.called(t, "/issues/9/comments"); got != tc.wantFrozen {
+				t.Errorf("told the people of the incident = %v, want %v", got, tc.wantFrozen)
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := state.line.Freeze != nil && state.line.Changes[0].Refused; got != (tc.wantFrozen && tc.branch == "") {
+				t.Errorf("refused in the line = %v: %+v", got, state.line)
 			}
 		})
 	}

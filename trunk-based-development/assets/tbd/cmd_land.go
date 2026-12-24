@@ -19,8 +19,9 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("land", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	noWait := fs.Bool("no-wait", false, "push to queue and return without waiting for CI; fails when an earlier change is in the line")
+	urgent := fs.Bool("urgent", false, "during a freeze, have a repair checked at once; it lands only when a person designates it")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: tbd land [--no-wait]")
+		fmt.Fprintln(stderr, "usage: tbd land [--no-wait] [--urgent]")
 		return core.ExitConfigError
 	}
 	root, err := currentRepoRoot()
@@ -49,7 +50,7 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 	}
 	return lander{
 		root: root, slug: slug, cfg: cfg, gh: newGHClient(), poll: time.Duration(core.ParsePollSeconds(os.Getenv("TBD_POLL_SECONDS"))) * time.Second,
-		renewEvery: lineRenewEvery, noWait: *noWait, stdout: stdout, stderr: stderr,
+		renewEvery: lineRenewEvery, noWait: *noWait, urgent: *urgent, stdout: stdout, stderr: stderr,
 	}.land()
 }
 
