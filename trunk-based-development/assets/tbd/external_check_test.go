@@ -104,7 +104,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 	gh := newSubmissionGH(t)
 	for _, tc := range []struct {
 		name, config, checkRuns, run string
-		withdrawn                    bool
+		withdrawn, unreachable       bool
 		status                       string // the commit of a commit status. Without it, the event is the end of the run.
 		wantCode                     int
 		wantRerun                    bool
@@ -117,6 +117,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 		{name: "a status that announces nothing", checkRuns: checkRun("in_progress", ""), status: "SHA"},
 		{name: "passed while the run goes on", checkRuns: checkRun("completed", "success"), run: "in_progress", status: "SHA"},
 		{name: "a status on a commit that is not in the queue", checkRuns: checkRun("completed", "success"), status: strings.Repeat("1", 40)},
+		{name: "origin does not answer", checkRuns: checkRun("completed", "success"), unreachable: true, wantCode: core.ExitViolation},
 		{name: "cannot be read", status: "SHA", wantCode: core.ExitViolation},
 		{name: "the commit names no external check", config: "schema_version: 1\n", checkRuns: checkRun("completed", "success"), status: "SHA", wantCode: core.ExitViolation},
 	} {
@@ -131,6 +132,10 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", main)
 			if tc.withdrawn {
 				runGitOut(t, r.dir, "push", "--quiet", "origin", "--delete", "refs/heads/"+r.branch)
+				runGitOut(t, r.dir, "update-ref", "refs/remotes/origin/"+r.branch, r.verified) // withdrawn after the checkout
+			}
+			if tc.unreachable {
+				runGitOut(t, r.dir, "remote", "set-url", "origin", filepath.Join(r.dir, "nowhere"))
 			}
 			r.setRun(t, core.FirstNonEmpty(tc.run, "completed"), "failure")
 			writeFile(t, r.jobs, landJobs(rejectWaits), 0o600)
