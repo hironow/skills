@@ -272,6 +272,11 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"many removed files":      strings.Repeat("rm"+strings.Repeat(" a", 7000)+"\n", 4),
 		"many directories":        strings.Repeat("cd some/directory/of/the/repo\n", 1200),
 		"directories in cases":    strings.Repeat("case $x in a) cd a;; b) cd b;; esac\n", 800),
+		"many cut starts":         "a=" + strings.Repeat("abcdefghij", 100) + "\n" + strings.Repeat("git add ${a##*z/}\n", 3000),
+		"many cut ends":           "a=" + strings.Repeat("abcdefghij", 1000) + "\n" + strings.Repeat("git add ${a%z*}\n", 3000),
+		"many stars":              "a=" + strings.Repeat("abcdefghij", 100) + "\n" + strings.Repeat("git add ${a#"+strings.Repeat("*a", 400)+"z}\n", 40),
+		"growing replacement":     "a=" + strings.Repeat("x", 8000) + "\ngit add ${a//x/$a}",
+		"replaced groups":         "shopt -s extglob\na=" + strings.Repeat("a", 12000) + "\n" + strings.Repeat("git add ${a//@(a|a*b)/c}\n", 10),
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
 		checkWork(t, name, func() {

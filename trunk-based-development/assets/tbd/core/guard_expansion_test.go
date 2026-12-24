@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDecideGuardFollowsAReferenceToAVariable(t *testing.T) {
 	checkGuardCases(t, []guardCase{
@@ -65,6 +68,10 @@ func TestDecideGuardComputesParameterOperations(t *testing.T) {
 		{`y=--force; : ${f:=$y}; git push origin "x" $f`, DecisionBlock},
 		{`git push origin "x" ${f:-$(echo --force)}`, DecisionBlock},
 		{`g() { git push "${@:2}"; }; g x origin "x" --force`, DecisionBlock},
+		{"f=" + strings.Repeat("x", 2000) + `--force; git push origin "x" ${f##*x}`, DecisionBlock},
+		{"f=--force" + strings.Repeat("x", 2000) + `; git push origin "x" ${f%%x*}`, DecisionBlock},
+		{`f=--forceaxbx; git push origin "x" ${f%a*x}`, DecisionBlock},
+		{`f=axbx--force; git push origin "x" ${f#a*b?}`, DecisionBlock},
 		{`f=.githooks/pre-push; rm "${f%/*}/a"`, DecisionAsk},
 		{`f=.githooks/pre-push; rm -r ${f%/*}`, DecisionAsk},
 		{`f=/tmp/.githooks; rm "${f#/tmp/}/a"`, DecisionAsk},

@@ -3,13 +3,11 @@ package core
 import (
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 )
-
-// maxPatternValue limits the values in which a pattern is searched step by step.
-const maxPatternValue = 1024
 
 // valueOperator is what ${name#pattern} and its kin do to a value: the operator
 // and the words behind it.
@@ -43,10 +41,10 @@ func (s *evalState) changeValues(e Expansion, values [][]string) [][]string {
 			continue
 		}
 		for _, value := range values {
-			if !s.spend(judgeCost + len(strings.Join(value, " "))) {
+			if !s.spend(e.operator.cost(value, operands)) {
 				return changed
 			}
-			changed = append(changed, e.change(value, operands))
+			changed = append(changed, s.changeValue(e, value, operands))
 		}
 	}
 	if e.operator.givesOperand() {
@@ -55,25 +53,35 @@ func (s *evalState) changeValues(e Expansion, values [][]string) [][]string {
 	return changed
 }
 
-func (e Expansion) change(value, operands []string) []string {
+// cost is the work of an operator on a value. The parts of a pattern are
+// compared with each part of the text.
+func (o valueOperator) cost(value, operands []string) int {
+	size, patternSize := len(strings.Join(value, " ")), 0
+	if strings.Trim(o.name, "#%/") == "" {
+		patternSize = len(operands[0])
+	}
+	return judgeCost + size + patternSize + size*patternSize/8
+}
+
+func (s *evalState) changeValue(e Expansion, value, operands []string) []string {
 	if e.operator.name == ":" && (e.EachField || e.Name == "*") {
 		return sliceList(value, operands, e.Name == argumentList || e.Name == "*")
 	}
 	changed := make([]string, len(value))
 	for i, text := range value {
-		changed[i] = changeText(e.operator.name, text, operands)
+		changed[i] = s.changeText(e.operator.name, text, operands)
 	}
 	return changed
 }
 
-func changeText(operator, text string, operands []string) string {
+func (s *evalState) changeText(operator, text string, operands []string) string {
 	switch operator {
 	case "#", "##":
 		return cutStart(text, operands[0], operator == "##")
 	case "%", "%%":
 		return cutEnd(text, operands[0], operator == "%%")
 	case "/", "//":
-		return replacePattern(text, operands[0], operands[1], operator == "//")
+		return s.replacePattern(text, operands[0], operands[1], operator == "//")
 	case ":":
 		start, end := sliceBounds(len(text), operands)
 		return text[start:end]
@@ -101,64 +109,82 @@ func changeFirst(text string, change func(rune) rune) string {
 }
 
 // cutStart cuts the shortest or the longest start that matches a pattern.
-func cutStart(text, pattern string, longest bool) string {
-	at := matchingCut(text, longest, func(re *regexp.Regexp, i int) bool { return re.MatchString(text[:i]) }, pattern)
-	return text[max(at, 0):]
-}
-
-func cutEnd(text, pattern string, longest bool) string {
-	at := matchingCut(text, !longest, func(re *regexp.Regexp, i int) bool { return re.MatchString(text[i:]) }, pattern)
-	if at < 0 {
+func cutStart(text, pattern string, isLongest bool) string {
+	re := compileOperand("^(?:%)", pattern)
+	if re == nil {
 		return text
-	}
-	return text[:at]
-}
-
-// matchingCut returns the first place, from the start or from the end of a
-// text, where a part of it matches a pattern, or -1.
-func matchingCut(text string, fromEnd bool, matches func(*regexp.Regexp, int) bool, pattern string) int {
-	expr, _ := patternExpr(pattern)
-	re, err := regexp.Compile("(?s)^(?:" + expr + ")$")
-	if err != nil || len(text) > maxPatternValue {
-		return -1
-	}
-	for i := range len(text) + 1 {
-		if fromEnd {
-			i = len(text) - i
-		}
-		if matches(re, i) {
-			return i
-		}
-	}
-	return -1
-}
-
-func replacePattern(text, pattern, with string, isAll bool) string {
-	if pattern == "" && isAll {
-		// the parser ends the pattern of ${name////-} at its own slash
-		pattern, with, _ = strings.Cut(with, "/")
-		pattern = "/" + pattern
-	}
-	format := "(?s)(?:%)"
-	if !isAll && strings.HasPrefix(pattern, "#") {
-		format, pattern = "(?s)^(?:%)", pattern[1:]
-	} else if !isAll && strings.HasPrefix(pattern, "%") {
-		format, pattern = "(?s)(?:%)$", pattern[1:]
-	}
-	expr, _ := patternExpr(pattern)
-	re, err := regexp.Compile(strings.Replace(format, "%", expr, 1))
-	if err != nil || format == "(?s)(?:%)" && (text == "" || pattern == "") {
-		return text
-	}
-	re.Longest()
-	if isAll {
-		return re.ReplaceAllLiteralString(text, with)
 	}
 	at := re.FindStringIndex(text)
 	if at == nil {
 		return text
 	}
-	return text[:at[0]] + with + text[at[1]:]
+	if isLongest {
+		return text[at[1]:]
+	}
+	return text[sort.Search(len(text), func(end int) bool { return re.MatchString(text[:end]) }):]
+}
+
+func cutEnd(text, pattern string, isLongest bool) string {
+	re := compileOperand("(?:%)$", pattern)
+	if re == nil {
+		return text
+	}
+	at := re.FindStringIndex(text)
+	if at == nil {
+		return text
+	}
+	if isLongest {
+		return text[:at[0]]
+	}
+	return text[:len(text)-sort.Search(len(text), func(size int) bool { return re.MatchString(text[len(text)-size:]) })]
+}
+
+// compileOperand puts the pattern of an operator in the place of % in a regular
+// expression that finds the longest match.
+func compileOperand(format, pattern string) *regexp.Regexp {
+	expr, _ := patternExpr(pattern)
+	re, err := regexp.Compile("(?s)" + strings.Replace(format, "%", expr, 1))
+	if err != nil {
+		return nil
+	}
+	re.Longest()
+	return re
+}
+
+func (s *evalState) replacePattern(text, pattern, with string, isAll bool) string {
+	if pattern == "" && isAll {
+		// the parser ends the pattern of ${name////-} at its own slash
+		pattern, with, _ = strings.Cut(with, "/")
+		pattern = "/" + pattern
+	}
+	format, count := "(?:%)", 1
+	switch {
+	case isAll:
+		count = -1
+	case strings.HasPrefix(pattern, "#"):
+		format, pattern = "^(?:%)", pattern[1:]
+	case strings.HasPrefix(pattern, "%"):
+		format, pattern = "(?:%)$", pattern[1:]
+	}
+	re := compileOperand(format, pattern)
+	if re == nil || format == "(?:%)" && (text == "" || pattern == "") {
+		return text
+	}
+	// groups can look at the rest of the text again for each match
+	if isAll && strings.Contains(pattern, "(") && !s.spend(len(text)*len(text)/64) {
+		return text
+	}
+	matches := re.FindAllStringIndex(text, count)
+	if !s.spend(len(matches) * len(with)) {
+		return text
+	}
+	var out strings.Builder
+	end := 0
+	for _, at := range matches {
+		out.WriteString(text[end:at[0]] + with)
+		end = at[1]
+	}
+	return out.String() + text[end:]
 }
 
 // sliceList returns the arguments or elements that ${@:2} and ${a[@]:1:2} give.
