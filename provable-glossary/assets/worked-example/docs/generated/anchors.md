@@ -39,7 +39,7 @@
 | 用語 | ID | ファイル | そこにあるべき文字列 |
 |---|---|---|---|
 | リリース | `release` | `trunk-based-development/assets/tbd/core/lock.go` | `type Release struct {` |
-| 外から取る物 | `external` | `trunk-based-development/assets/tbd/templates/shim/ensure-gh` | `sha256 mismatch` |
+| 外から取る物 | `external` | `trunk-based-development/assets/tbd/core/external.go` | `type External struct {` |
 | lock | `lock` | `trunk-based-development/assets/tbd/core/lock.go` | `type Lock struct {` |
 | 入口の script | `shim` | `trunk-based-development/assets/tbd/templates/shim/tbd` | `missing $lock` |
 | 雛形 | `template` | `trunk-based-development/assets/tbd/templates.go` | `var managedTemplates` |

@@ -201,6 +201,10 @@ cmd_drift.go	reportDrift	if strings.HasPrefix(mt.dst, ".github/workflows/")	nest
 cmd_drift.go	reportDrift	info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: inspects executable mode bits to populate ManagedFileState.Executable
 cmd_drift.go	reportDrift	res.Problems == 0	branch	report: prints OK summary and returns ExitOK when core.EvalDrift reports zero problems
 cmd_drift.go	reportDrift	strings.HasPrefix(mt.dst, ".github/workflows/")	branch	template adapter: substitutes runs-on only for workflow templates under .github/workflows/
+cmd_ensure_gh.go	fileInTarGz	file.Name == name	branch	archive adapter: looks for one file in the archive
+cmd_ensure_gh.go	fileInTarGz	if file.Name == name	nesting	archive adapter: looks for one file in the archive
+cmd_ensure_gh.go	installGH	archive.Check(data)	pingpong	I/O order: the lock says what to download, and the download is checked before it is unpacked
+cmd_ensure_gh.go	runEnsureGH	len(args) != 0	branch	CLI usage: it takes no argument
 cmd_external_check.go	runExternalCheck	!needed.Needed	branch	orchestration: skips waiting on external check run when evalBuildNeeded reports no relevant changes
 cmd_external_check.go	runExternalCheck	*appID == 0	branch	CLI input: accepts positional <app-id> <name> [minutes] when -app-id flag is omitted (documented in SKILL.md)
 cmd_external_check.go	runExternalCheck	*appID == 0 && len(pos) >= 2	branch	CLI input: parses positional <app-id> and <name> when -app-id was not provided

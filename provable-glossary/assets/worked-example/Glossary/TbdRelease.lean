@@ -27,7 +27,7 @@ def terms : List (Entry Term Ctx) := [
     anchors := [tbd "core/lock.go" "type Release struct {"] },
   { id := external, label := "外から取る物", context := .version,
     gloss := "リポジトリで tbd が動くのに要るが、リリースには入っていない物。gh と actions/checkout。",
-    defDeps := [release], anchors := [tbd "templates/shim/ensure-gh" "sha256 mismatch"] },
+    defDeps := [release], anchors := [tbd "core/external.go" "type External struct {"] },
   { id := lock, label := "lock", context := .version,
     gloss := "リポジトリが使うリリースとその tbd の sha256、外から取る物の版とハッシュを書いたファイル (.tbd/tbd.lock)。リリースが作り、人は直さない。",
     defDeps := [release, external], anchors := [tbd "core/lock.go" "type Lock struct {"] },

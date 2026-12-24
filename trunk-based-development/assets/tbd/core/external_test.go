@@ -1,0 +1,29 @@
+package core
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestGHArchive(t *testing.T) {
+	pins := ReleaseExternal()
+	pins.GHVersion, pins.GHSHA256LinuxARM64 = "1.2.3", SHA256Hex([]byte("the archive"))
+	arm, err := pins.GHArchive("linux", "arm64")
+	if err != nil || arm.URL != "https://github.com/cli/cli/releases/download/v1.2.3/gh_1.2.3_linux_arm64.tar.gz" || arm.Program != "gh_1.2.3_linux_arm64/bin/gh" {
+		t.Fatalf("GHArchive = %+v, %v", arm, err)
+	}
+	if err := arm.Check([]byte("the archive")); err != nil {
+		t.Error(err)
+	}
+	if err := arm.Check([]byte("another")); err == nil || !strings.Contains(err.Error(), "sha256") {
+		t.Errorf("an archive that the lock does not pin: %v", err)
+	}
+	if amd, err := pins.GHArchive("linux", "amd64"); err != nil || amd.SHA256 != pins.GHSHA256LinuxAMD64 || !strings.HasSuffix(amd.URL, "_linux_amd64.tar.gz") {
+		t.Errorf("GHArchive = %+v, %v", amd, err)
+	}
+	for _, goos := range []string{"darwin", "windows"} {
+		if _, err := pins.GHArchive(goos, "arm64"); err == nil || !strings.Contains(err.Error(), goos) {
+			t.Errorf("the lock has no gh for %s: %v", goos, err)
+		}
+	}
+}

@@ -96,6 +96,8 @@ func runCICommand(cmd string, args []string, stdout, stderr io.Writer) (int, boo
 		return runReportFlaky(args, stdout, stderr), true
 	case "guard":
 		return runGuard(args, stdout, stderr), true
+	case "ensure-gh":
+		return runEnsureGH(args, stdout, stderr), true
 	case "audit":
 		return runAudit(args, stdout, stderr), true
 	default:
@@ -109,7 +111,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  version, guard-tool, commit-msg, pre-push, check-commits, red-gate, build, land, release")
 	fmt.Fprintln(w, "CI commands:")
 	fmt.Fprintln(w, "  build-needed, called-checks, external-check, queue-verify, queue-land, queue-reject,")
-	fmt.Fprintln(w, "  ask-approval, approve-requeue, trunk-policy, on-red, on-green, report-flaky, guard, audit")
+	fmt.Fprintln(w, "  ask-approval, approve-requeue, trunk-policy, on-red, on-green, report-flaky, guard, audit, ensure-gh")
 	fmt.Fprintln(w, "setup / maintenance commands:")
 	fmt.Fprintln(w, "  detect, init, setup, drift, upgrade, apply-github, badge, lock")
 }

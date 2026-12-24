@@ -1,5 +1,7 @@
 package core
 
+import "fmt"
+
 // External says which gh and which actions/checkout a repository uses. A release of tbd does not contain them.
 type External struct {
 	GHVersion          string
@@ -34,4 +36,31 @@ func (e *External) fields() []lockField {
 		{"actions_checkout_version", &e.CheckoutVersion, patCheckoutVersion},
 		{"actions_checkout_sha", &e.CheckoutSHA, patCommitSHA},
 	}
+}
+
+// GHArchive is the download of gh for one system.
+type GHArchive struct {
+	URL, SHA256 string
+	// Program is where gh is in the archive.
+	Program string
+}
+
+func (e External) GHArchive(goos, goarch string) (GHArchive, error) {
+	digest, ok := map[string]string{"linux/amd64": e.GHSHA256LinuxAMD64, "linux/arm64": e.GHSHA256LinuxARM64}[goos+"/"+goarch]
+	if !ok {
+		return GHArchive{}, fmt.Errorf("gh がない。%s/%s の gh は tbd.lock にないので、先に入れておく", goos, goarch)
+	}
+	name := "gh_" + e.GHVersion + "_" + goos + "_" + goarch
+	return GHArchive{
+		URL:    "https://github.com/cli/cli/releases/download/v" + e.GHVersion + "/" + name + ".tar.gz",
+		SHA256: digest, Program: name + "/bin/gh",
+	}, nil
+}
+
+// Check refuses a download that is not the one that the lock pins.
+func (a GHArchive) Check(download []byte) error {
+	if SHA256Hex(download) != a.SHA256 {
+		return fmt.Errorf("sha256 が tbd.lock と違う: %s", a.URL)
+	}
+	return nil
 }

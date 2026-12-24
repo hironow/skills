@@ -261,7 +261,7 @@ Repository variables:
 ## Files
 
 - `assets/tbd/` — Go module for the `tbd` CLI (FCIS: pure stdlib `core/`, imperative shell in root package, embedded templates in `assets/tbd/templates/`).
-  - `templates/shim/{tbd,ensure-gh}` — thin bash 3.2 binary fetcher (`.tbd/tbd.lock` `sha256` verification) and pinned `gh` installer.
+  - `templates/shim/{tbd,ensure-gh}` — thin bash 3.2 binary fetcher (`.tbd/tbd.lock` `sha256` verification) and a call of `tbd ensure-gh`, which keeps the `gh` that is there and otherwise installs the one that the lock pins.
   - `templates/githooks/{commit-msg,pre-push}` — 2-line wrappers invoking `.tbd/bin/tbd`.
   - `templates/claude/settings.json` — `TBD_AGENT`, deny rules, and `PreToolUse` `guard-tool` hook.
   - `templates/tbd/{config.yaml,flags,quarantine,checkpoints.txt,adopt-checks.txt}` — declarative config and human checkpoint/adoption tables.

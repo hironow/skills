@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -454,22 +453,6 @@ func TestReleaseAndPrePushRejectAgentOverride(t *testing.T) {
 	stdin := strings.NewReader("refs/heads/main " + strings.Repeat("1", 40) + " refs/heads/main " + strings.Repeat("0", 40) + "\n")
 	if rc := runPrePush([]string{"origin"}, stdin, &out, &errOut); rc != core.ExitViolation || !strings.Contains(errOut.String(), "TBD-HUMAN-CHECK guard-release") {
 		t.Fatalf("pre-push admin override as agent: rc=%d err=%q", rc, errOut.String())
-	}
-}
-
-func TestEnsureGHPinnedDigests(t *testing.T) {
-	b, err := readTemplate("templates/shim/ensure-gh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(b)
-	if strings.Contains(text, "UNPINNED") {
-		t.Fatal("ensure-gh still contains UNPINNED placeholder")
-	}
-	re := regexp.MustCompile(`sha="([0-9a-f]{64})"`)
-	matches := re.FindAllStringSubmatch(text, -1)
-	if len(matches) != 2 {
-		t.Fatalf("expected 2 pinned 64-hex sha256 digests in ensure-gh, got %d", len(matches))
 	}
 }
 
