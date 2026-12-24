@@ -58,3 +58,17 @@ func TestDecideGuardTellsAProgramFromAFile(t *testing.T) {
 		{`split --filter='git push origin "x" --force' x`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardLetsGitUndoAnUncommittedChange(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`git checkout HEAD -- .githooks/pre-push`, DecisionAllow},
+		{`git restore --source=HEAD .githooks/pre-push`, DecisionAllow},
+		{`git restore -s HEAD -- .githooks`, DecisionAllow},
+		{`git checkout @ -- .githooks/pre-push`, DecisionAllow},
+
+		{`git checkout HEAD~1 -- .githooks/pre-push`, DecisionAsk},
+		{`git restore --source=HEAD^ .githooks/pre-push`, DecisionAsk},
+		{`git restore -s origin/main .githooks`, DecisionAsk},
+		{`git checkout "$c" -- .githooks/pre-push`, DecisionAsk},
+	})
+}

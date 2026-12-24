@@ -108,6 +108,13 @@ func (s *evalState) judgeSymbolicRef(args []Word) {
 // another commit. Without one they only undo a change that is not committed.
 func (s *evalState) judgeRestoredPaths(sub string, args []Word) {
 	flags, targets := splitFlags(args, patRestoreValue)
+	sources := flagValues(args, "s", "--source")
+	if sub == "checkout" {
+		sources = targets[:min(1, len(targets))]
+	}
+	if len(sources) > 0 && (sources[len(sources)-1].Value == "HEAD" || sources[len(sources)-1].Value == "@") {
+		return
+	}
 	switch {
 	case sub == "checkout" && len(targets) > 1:
 		if at := slices.IndexFunc(args, func(w Word) bool { return w.Value == "--" }); at >= 0 {
