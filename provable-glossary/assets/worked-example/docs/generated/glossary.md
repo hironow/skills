@@ -146,7 +146,7 @@
 | 検査の結果 | `checkResult` | queue | 1 つの SHA を、その時の trunk に対して検査した合否。遅れて届くことがある。 | 変更, trunk |  |
 | 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。rebase して別の SHA で出し直す。 | 検査の結果, trunk |  |
 | 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。 |  |  |
-| 承認 | `approval` | queue | 承認できる人が、trunk に入れてよい SHA を issue に書くこと。先頭の 7 桁以上だけでもよく、先頭が違う SHA には使えない。 | 変更, 承認できる人 |  |
+| 承認 | `approval` | queue | 承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。先頭だけの SHA と、書き直したコメントは使えない。 | 変更, 承認できる人 |  |
 | 列の押さえ | `hold` | queue | 承認を取り直す変更のために、後の変更の反映を止めて待つこと。期限切れで放すのは 2 回までである。 | 列, 承認, 追い越し |  |
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |

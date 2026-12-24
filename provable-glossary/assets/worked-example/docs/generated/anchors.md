@@ -23,7 +23,7 @@
 | 検査の結果 | `checkResult` | `trunk-based-development/assets/tbd/core/queue.go` | `func EvalExternalCheck(` |
 | 追い越し | `stale` | `trunk-based-development/assets/tbd/core/queue.go` | `LandPushOvertaken` |
 | 承認できる人 | `approver` | `trunk-based-development/assets/tbd/core/policy.go` | `func CanApprovePermission(` |
-| 承認 | `approval` | `trunk-based-development/assets/tbd/core/policy.go` | `func IsApprovalCandidate(` |
+| 承認 | `approval` | `trunk-based-development/assets/tbd/core/approval.go` | `func Approvals(` |
 | 列の押さえ | `hold` | `trunk-based-development/assets/tbd/core/line_hold.go` | `func (l Line) Ask(` |
 | 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func ReasonToWait(` |
 | 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
