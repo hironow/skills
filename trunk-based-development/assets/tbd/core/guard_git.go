@@ -171,6 +171,9 @@ func (s *evalState) judgeGitFiles(sub string, args []Word) {
 		}
 	case "diff", "log", "show":
 		s.writeFlagValues(args, "", "--output")
+		if sub == "diff" && holdsSpecs(args) {
+			s.listTrackedFiles(args[slices.IndexFunc(args, func(w Word) bool { return w.Value == "--" })+1:])
+		}
 	case "format-patch":
 		s.writeFlagValues(args, "o", "--output-directory")
 	case "archive":

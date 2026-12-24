@@ -8,6 +8,15 @@ import (
 )
 
 const (
+	maxKnownEvents = 100
+
+	patXargsReads  = `^-a|^--arg`
+	patReadsLine   = `^(-r|-d|-rd|)$`
+	patListsNames  = `^(-z|-c|--(cached|full-name|name-only|diff-filter=.*))$`
+	patGrepsLines  = `^-([vEFGPiwxz]+|-(invert-match|extended-regexp|fixed-strings|ignore-case))$`
+	patKeepsLines  = `^-([hnruz0-9]+|-(lines=.*|unique|reverse))$`
+	patFdPrints    = `^-([a-zA-Z]*[lxX0]|-(list-details|exec|exec-batch|format))$`
+	patFindPrints  = `^-(f?printf|f?ls|fprint0?|exec|execdir|ok|okdir|delete|files0-from)$`
 	patDateField   = `%[-_0^#+]*[0-9]*:*[a-zA-Z%]`
 	patPlainFormat = `^([^-%\\]|%s|\\n)([^%\\]|%s|\\n)*$`
 )
@@ -65,17 +74,28 @@ func wordsAre(words []Word, values ...string) bool {
 	return slices.EqualFunc(words, values, func(w Word, value string) bool { return w.Value == value })
 }
 
-// printsKnownText reports whether the guard knows all that a substitution
-// prints: each of its commands is one that printResult or echo follows, and gets
-// no argument that only the run decides.
+// printsKnownText reports whether the guard knows all that a part of the script
+// prints: each of its commands is one that printResult or echo follows, or that
+// lists files, and gets no argument that only the run decides. Behind a pipe a
+// command can also pass on the lines that it gets.
 func (s *evalState) printsKnownText(body []ScriptEvent) bool {
+	pipes := 0
 	for _, ev := range body {
 		switch ev.Kind {
 		case EventCommand:
-			if len(ev.Assignments) > 0 || !s.areKnown(ev.Words) || !s.hasKnownResult(ev.Words) || writesFile(ev.Redirects) {
+			isFunction := len(ev.Words) > 0 && len(s.functions[ev.Words[0].Value]) > 0
+			if len(ev.Assignments) > 0 || isFunction || !s.areKnown(ev.Words) || writesFile(ev.Redirects) {
 				return false
 			}
-		case EventSubstitution, EventNegation, EventBranchEnter, EventElse, EventBranchExit:
+			passesOn := pipes > 0 && !readsFile(ev.Redirects) && passesLines(ev.Words)
+			if !passesOn && !s.hasKnownResult(ev.Words) && !listsOnlyFiles(ev.Words) {
+				return false
+			}
+		case EventPipe:
+			pipes++
+		case EventInputEnd:
+			pipes--
+		case EventSubstitution, EventNegation, EventBranchEnter, EventElse, EventBranchExit, EventPipeline, EventSubshellEnter, EventSubshellExit:
 		default:
 			return false
 		}
@@ -84,7 +104,7 @@ func (s *evalState) printsKnownText(body []ScriptEvent) bool {
 }
 
 func (s *evalState) hasKnownResult(words []Word) bool {
-	if len(words) == 0 || len(s.functions[words[0].Value]) > 0 {
+	if len(words) == 0 {
 		return false
 	}
 	switch name, args := words[0].Value, words[1:]; name {
@@ -103,4 +123,90 @@ func (s *evalState) hasKnownResult(words []Word) bool {
 	default:
 		return false
 	}
+}
+
+func readsFile(redirects []Redirect) bool {
+	return slices.ContainsFunc(redirects, func(r Redirect) bool { return !r.IsWrite })
+}
+
+// readsKnownList reports whether the guard knows all that a command reads.
+func (s *evalState) readsKnownList() bool {
+	return s.knowsInput && !readsFile(s.ownInputs)
+}
+
+// replaceInput notes that exec without a command gives the shell another input.
+func (s *evalState) replaceInput(wrappers []Word, redirects []Redirect) {
+	if len(wrappers) > 0 && readsFile(redirects) {
+		s.knowsInput = false
+	}
+}
+
+// readsLine reports whether read gives one variable a line as it stands.
+func readsLine(args []Word) bool {
+	names := 0
+	for _, a := range args {
+		if !regexp.MustCompile(patReadsLine).MatchString(a.Value) {
+			names++
+		}
+	}
+	return names == 1
+}
+
+// passesLines reports whether a command prints some of the lines that it reads,
+// in some order.
+func passesLines(words []Word) bool {
+	if len(words) == 0 {
+		return false
+	}
+	var known string
+	most := 0
+	switch words[0].Value {
+	case "grep", "egrep", "fgrep":
+		known, most = patGrepsLines, 1
+	case "sort", "uniq", "head", "tail", "cat", "tac":
+		known = patKeepsLines
+	default:
+		return false
+	}
+	flags, operands := splitFlags(words[1:], `^-n$`)
+	return len(operands) <= most && allMatch(flags, known)
+}
+
+func allMatch(texts []string, pattern string) bool {
+	re := regexp.MustCompile(pattern)
+	return !slices.ContainsFunc(texts, func(text string) bool { return !re.MatchString(text) })
+}
+
+// listsOnlyFiles reports whether a command prints nothing but names of files,
+// and the guard lists each guard rail among them.
+func listsOnlyFiles(words []Word) bool {
+	if len(words) < 2 || slices.ContainsFunc(words, func(w Word) bool { return w.wasSplit && w.HasExpansion }) {
+		return false
+	}
+	name, args := words[0].Value, words[1:]
+	if name == "git" {
+		name, args = "git "+args[0].Value, args[1:]
+	}
+	switch flags, _ := splitFlags(args, noFlagTakesValue); name {
+	case "git ls-files", "git diff":
+		isDiff := name == "git diff"
+		return isDiff == slices.Contains(flags, "--name-only") && (!isDiff || holdsSpecs(args)) && allMatch(flags, patListsNames)
+	case "find":
+		return !anyLineMatches(flags, patFindPrints)
+	case "fd", "fdfind":
+		return !anyLineMatches(flags, patFdPrints)
+	default:
+		return searchToolOf(name).values != "" && newSearch(name, args).has("l", "files", "files-with-matches", "files-without-match", "name-only")
+	}
+}
+
+// holdsSpecs reports whether pathspecs stand behind the -- of a command of git.
+func holdsSpecs(args []Word) bool {
+	at := slices.IndexFunc(args, func(w Word) bool { return w.Value == "--" })
+	return at >= 0 && at+1 < len(args)
+}
+
+// listPlainFile prints a name that stands for the files that are no guard rails.
+func (s *evalState) listPlainFile(below string) {
+	s.print(strings.TrimPrefix(below+"/x", "./") + "\n")
 }

@@ -66,8 +66,12 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 	if s.codeDepth > 0 && !s.spend(16) {
 		return
 	}
+	splitsAnew := s.unknownNames[anyName]
 	for _, a := range ev.Assignments {
 		s.assign(a)
+	}
+	if len(ev.Words) > 0 && ev.Words[0].Value == "read" {
+		s.unknownNames[anyName] = splitsAnew
 	}
 	ev.Redirects = s.fillHeredocs(ev.Redirects)
 	words := slices.Clone(ev.Words)

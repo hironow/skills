@@ -15,19 +15,24 @@ type openPart struct {
 	inputs  int
 	printed int
 	outputs []Redirect
+
+	knewInput bool
+	at        int
 }
 
 func (s *evalState) walkEvents(events []ScriptEvent) {
 	var open []openPart
+	at := 0
 	enter := func() {
-		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed), nil})
+		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed), nil, s.knowsInput, at})
 	}
 	leave := func() openPart {
 		last := open[len(open)-1]
 		open = open[:len(open)-1]
 		return last
 	}
-	for _, ev := range events {
+	for i, ev := range events {
+		at = i
 		change := s.lastChange
 		s.lastChange = nil
 		switch ev.Kind {
@@ -58,7 +63,9 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.pipelines++
 			enter()
 		case EventPipe:
-			s.inputs = append(slices.Clip(s.inputs), s.printed[open[len(open)-1].printed:]...)
+			pipeline := open[len(open)-1]
+			s.inputs = append(slices.Clip(s.inputs), s.printed[pipeline.printed:]...)
+			s.knowsInput = i-pipeline.at < maxKnownEvents && s.printsKnownText(events[pipeline.at:i])
 		case EventSubshellEnter:
 			enter()
 		case EventSubshellExit:
@@ -66,10 +73,11 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		case EventInput:
 			enter()
 			s.judgeCommand(ev)
+			s.knowsInput = s.knowsInput && !readsFile(ev.Redirects)
 			open[len(open)-1].outputs = s.outputsOf(ev.Redirects)
 		case EventInputEnd:
 			part := leave()
-			s.inputs = s.inputs[:part.inputs]
+			s.inputs, s.knowsInput = s.inputs[:part.inputs], part.knewInput
 			s.keepWritten(part.outputs, part.printed, false)
 		case EventBranchEnter:
 			if change == nil || !ev.isAfterSuccess {

@@ -110,6 +110,7 @@ func (s *evalState) judgeFind(args []Word) {
 	}
 	patterns := map[string]filePattern{}
 	for _, start := range starts {
+		s.listPlainFile(start.Value)
 		isUnknown := start.HasExpansion || s.cwdUnresolved && !isAbsOrTilde(s.goos, start.Value)
 		s.runsUnseenCode = s.runsUnseenCode || runsCode && isUnknown
 		s.targetUnresolved = s.targetUnresolved || changes && isUnknown

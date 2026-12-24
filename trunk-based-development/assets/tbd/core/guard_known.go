@@ -115,7 +115,11 @@ func changesByItself(name string) bool {
 // noteSetNames records the variables that read and its kin set at run time.
 func (s *evalState) noteSetNames(command string, args []Word) {
 	switch command {
-	case "read", "mapfile", "readarray", "getopts", "let", "unset":
+	case "read":
+		if s.readsKnownList() && readsLine(args) {
+			return
+		}
+	case "mapfile", "readarray", "getopts", "let", "unset":
 	case "printf":
 		if len(args) < 2 || !strings.HasPrefix(args[0].Value, "-v") {
 			return

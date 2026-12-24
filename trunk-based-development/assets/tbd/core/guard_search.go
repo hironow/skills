@@ -135,6 +135,7 @@ func (s *evalState) listSearched(name string, args []Word) {
 		return
 	}
 	if !found.isRecursive {
+		s.listPlainFile(".")
 		for _, start := range found.starts {
 			if s.canBeGuardPath(resolvePath(s.goos, s.cwd, slashPath(s.goos, start.Value))) {
 				s.list(start.Value)
@@ -148,6 +149,7 @@ func (s *evalState) listSearched(name string, args []Word) {
 	}
 	filter := found.filter()
 	for _, start := range found.starts {
+		s.listPlainFile(start.Value)
 		above := strings.TrimSuffix(slashPath(s.goos, start.Value), "/") + "/"
 		for _, file := range s.railsBelow(start) {
 			if !s.spend(judgeCost) {

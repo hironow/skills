@@ -340,6 +340,7 @@ type evalState struct {
 	returnDirs       []workDirs
 	inputs           []string
 	ownInputs        []Redirect
+	knowsInput       bool
 	runsOnOtherHost  bool
 	aliases          map[string]string
 	unknownNames     map[string]bool
@@ -436,6 +437,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.inputs = appendTexts(s.inputs, ev.Redirects)
 	}
 	if idx >= len(ev.Words) {
+		s.replaceInput(wrappers, ev.Redirects)
 		return
 	}
 	cmd := ev.Words[idx]
@@ -1155,13 +1157,14 @@ func (s *evalState) judgeXargs(args []Word) {
 		return
 	}
 	s.runsUnseenCode = s.runsUnseenCode || !s.runsNoCode(seg)
-	s.targetUnresolved = s.targetUnresolved || !s.onlyReads(seg)
+	getsKnownFiles := s.readsKnownList() && !anyFlagMatches(args[:len(args)-len(seg)], patXargsReads) && s.takesOnlyFiles(seg)
+	s.targetUnresolved = s.targetUnresolved || !s.onlyReads(seg) && !getsKnownFiles
 	for i := range seg {
 		seg[i].Value = strings.ReplaceAll(seg[i].Value, placeholder, "{}")
 	}
 	s.xargsRuns = append(s.xargsRuns, xargsRun{seg, s.pipelines})
 	for _, text := range s.inputs {
-		if s.listed[text] {
+		if getsKnownFiles || s.listed[text] {
 			s.judgeRunCommand(fillXargs(seg, text))
 		}
 	}

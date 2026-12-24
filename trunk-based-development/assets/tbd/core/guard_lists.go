@@ -45,6 +45,9 @@ func (s *evalState) judgeFd(args []Word) {
 	for _, start := range starts {
 		s.runsUnseenCode = s.runsUnseenCode || start.HasExpansion && !s.runsNoCode(command)
 		s.targetUnresolved = s.targetUnresolved || start.HasExpansion && !s.onlyReads(command)
+		if command == nil {
+			s.listPlainFile(start.Value)
+		}
 		for _, file := range s.railsBelow(start) {
 			below := strings.TrimPrefix(file.path, start.Value)
 			switch {
@@ -107,6 +110,7 @@ func fdFinds(args []Word, flags []string, operands []Word, file foundFile) bool 
 
 // listTrackedFiles lists the guard rails that git prints for pathspecs.
 func (s *evalState) listTrackedFiles(specs []Word) {
+	s.listPlainFile(".")
 	for _, name := range s.trackedRails(specs) {
 		s.list(name)
 	}
