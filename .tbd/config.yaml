@@ -10,8 +10,10 @@ release_prefix: release/
 
 build:
   cmd: just check
-  local_cmd: just check
-  local_check: command -v uv && command -v just
+  # Empty on purpose: a push runs no heavy check on any OS. The queue runs build.cmd; run `just check` by hand.
+  # Do not delete the line: without it tbd uses build.cmd here.
+  local_cmd: ""
+  local_check: ""
   postland_cmd: ""
   retries: 0 # 0 | 1
   flag_modes:
