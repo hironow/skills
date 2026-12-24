@@ -15,7 +15,7 @@ const (
 // onlyReads reports whether a command that gets the names of files only reads them.
 func (s *evalState) onlyReads(command []Word) bool {
 	idx, _ := findCommand(s.goos, command)
-	return idx >= len(command) || isReadOnly(commandName(s.goos, command[idx].Value), command[idx+1:])
+	return idx >= len(command) || isReadOnly(nameAt(s.goos, command, idx), command[idx+1:])
 }
 
 // isReadOnly reports whether a command changes nothing but what its redirects
@@ -24,7 +24,7 @@ func isReadOnly(name string, args []Word) bool {
 	switch name {
 	case "tee", "mkdir":
 		return false
-	case "sort":
+	case "sort", "tree":
 		return !anyFlagMatches(args, `^-[a-zA-Z]*o|^--(o|co)`)
 	case "rg":
 		return !anyFlagMatches(args, `^--pre`)

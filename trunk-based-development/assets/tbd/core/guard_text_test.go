@@ -70,6 +70,8 @@ func TestDecideGuardFollowsTextIntoACommand(t *testing.T) {
 		{`read -r x <<< 'git push -f'; echo "$x" > run.sh`, DecisionBlock},
 		{`echo() { python3 -c "$1"; }; echo 'git push -f'`, DecisionBlock},
 		{`sed -i 's/x/git merge x/' run.sh`, DecisionBlock},
+		{`echo "git push" --force > /tmp/m.md; rtk read /tmp/m.md | bash`, DecisionBlock},
+		{`echo 'git merge x' > /tmp/m.md; rtk read /tmp/m.md | python3 -`, DecisionBlock},
 		{`sed -i 's/x/git merge x/' /tmp/x.txt; python3 run.py /tmp/x.txt`, DecisionBlock},
 		{`sed 's/x/y/;e git merge x' /tmp/x.txt`, DecisionBlock},
 		{`sed 's/x/git merge x/w run.sh' /tmp/x.txt`, DecisionBlock},
@@ -120,6 +122,8 @@ func TestDecideGuardLetsHarmlessTextPass(t *testing.T) {
 		{`sed -n 's/a/b/;s/git merge x/y/gp;3,5p' /tmp/x.txt; go test ./...`, DecisionAllow},
 		{`f() { echo "== $1"; }; f 'git merge x'; git status`, DecisionAllow},
 		{`f() { printf '%s\n' "$1" > /tmp/m.txt; }; f 'why git merge is refused'; git commit -F /tmp/m.txt`, DecisionAllow},
+		{`echo 'why git merge is refused' > /tmp/m.md; rtk read /tmp/m.md`, DecisionAllow},
+		{`echo 'why git merge is refused' > /tmp/m.md; rtk log /tmp/ci.log; tree docs`, DecisionAllow},
 	})
 }
 

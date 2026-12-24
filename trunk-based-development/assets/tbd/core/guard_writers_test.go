@@ -123,6 +123,7 @@ func TestDecideGuardKnowsTheFilesThatAnArchiveOrACopyWrites(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`7z x a.zip -o.githooks`, DecisionAsk},
 		{`cd .githooks && 7z e /tmp/a.zip`, DecisionAsk},
+		{`tree -o .githooks/pre-push docs`, DecisionAsk},
 		{`rsync -a --delete /tmp/x/ .`, DecisionAsk},
 		{`rsync -a --delete-after /tmp/x/ /repo/`, DecisionAsk},
 		{`rm -rf .git`, DecisionAsk},

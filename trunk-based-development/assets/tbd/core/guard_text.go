@@ -204,7 +204,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 		return c
 	}
 	c.args = ev.Words[idx+1:]
-	c.name = commandName(s.goos, ev.Words[idx].Value)
+	c.name = nameAt(s.goos, ev.Words, idx)
 	c.isWritten = c.isWritten || c.name == "tee" && len(operands(c.args)) > 0 || c.name == "sed" && anyFlagMatches(c.args, patSedInPlace)
 	switch {
 	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || setsDefault(c.args):

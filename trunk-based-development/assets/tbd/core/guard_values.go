@@ -134,7 +134,7 @@ func (s *evalState) fillHeredocs(redirects []Redirect) []Redirect {
 // noteFilledText hands to the line rules the words that only they judge.
 func (s *evalState) noteFilledText(words []Word) {
 	idx, _ := findCommand(s.goos, words)
-	if idx < len(words) && isUnknownCommand(commandName(s.goos, words[idx].Value)) {
+	if idx < len(words) && isUnknownCommand(nameAt(s.goos, words, idx)) {
 		s.commandLines = append(s.commandLines, joinWords(words[idx:], wordSource))
 	}
 	for _, w := range words {

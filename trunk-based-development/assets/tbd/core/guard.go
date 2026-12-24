@@ -432,7 +432,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	if !ev.isProgram && !slices.ContainsFunc(wrappers, func(w Word) bool { return w.Value != "time" }) {
 		s.callFunctions(cmd.Value, args, ev.Redirects)
 	}
-	name := s.nameCommand(ev.Words[idx:])
+	name := s.nameCommand(ev.Words, idx)
 	if !isReadOnly(name, args) && !handsOver(name) {
 		s.otherCommands++
 	}
@@ -561,14 +561,23 @@ func printsCommand(before []Word) bool {
 
 // nameCommand returns the name of the command that words run. When the command
 // is spelled another way, the line rules also see the line with that name.
-func (s *evalState) nameCommand(words []Word) string {
-	name := commandName(s.goos, words[0].Value)
-	if words[0].Source != name {
+func (s *evalState) nameCommand(words []Word, idx int) string {
+	name := nameAt(s.goos, words, idx)
+	if words[idx].Source != name {
 		line := []string{name}
-		for _, w := range words[1:] {
+		for _, w := range words[idx+1:] {
 			line = append(line, w.Source)
 		}
 		s.commandLines = append(s.commandLines, strings.Join(line, " "))
+	}
+	return name
+}
+
+// nameAt returns the name of the command at idx, where findCommand found it.
+func nameAt(goos string, words []Word, idx int) string {
+	name := commandName(goos, words[idx].Value)
+	if idx > 0 && commandName(goos, words[idx-1].Value) == "rtk" && isRtkReader(name) {
+		return "cat"
 	}
 	return name
 }
@@ -635,6 +644,16 @@ func isWrapper(w string) bool {
 func isRtkPassThrough(w string) bool {
 	switch w {
 	case "proxy", "bypass", "run", "err", "test", "summary":
+		return true
+	default:
+		return false
+	}
+}
+
+// isRtkReader reports whether a subcommand of rtk shows files, as cat does.
+func isRtkReader(w string) bool {
+	switch w {
+	case "read", "json", "log", "smart", "deps":
 		return true
 	default:
 		return false
@@ -1104,7 +1123,7 @@ found:
 		}
 	}
 	idx, _ := findCommand(s.goos, seg)
-	if idx < len(seg) && s.nameCommand(seg[idx:]) == "git" {
+	if idx < len(seg) && s.nameCommand(seg, idx) == "git" {
 		s.judgeGit(seg[idx+1:], true)
 		return
 	}

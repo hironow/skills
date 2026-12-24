@@ -31,7 +31,7 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 	case "wget":
 		s.writeFlagValues(args, "OoaP", "--output-document", "--output-file", "--append-output", "--directory-prefix")
 		s.writeDownloads(files)
-	case "sort":
+	case "sort", "tree":
 		s.writeFlagValues(args, "o", "--output")
 	case "tar", "bsdtar":
 		s.judgeTar(args)
@@ -272,7 +272,7 @@ func (s *evalState) judgePatches() {
 
 func isWriter(name string) bool {
 	switch name {
-	case "curl", "wget", "sort", "tar", "bsdtar", "unzip", "rsync", "scp", "patch", "ed", "ex", "vi", "vim", "nvim",
+	case "curl", "wget", "sort", "tree", "tar", "bsdtar", "unzip", "rsync", "scp", "patch", "ed", "ex", "vi", "vim", "nvim",
 		"nano", "emacs", "sponge", "split", "dos2unix", "unix2dos", "rename", "sd", "awk", "gawk", "yq", "gofmt",
 		"goimports", "gofumpt", "shfmt", "prettier", "install", "ln", "dd":
 		return true
