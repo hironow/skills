@@ -114,6 +114,29 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 	if git.opensPR || anyLineMatches(lines, patGhPrCreate) {
 		return blockDecision("PR は作らない。tbd land（.tbd/bin/tbd land）で queue に出す"), true
 	}
+	if d, matched := checkBranchPolicies(lines, git); matched {
+		return d, true
+	}
+	if git.branchesWorktree || anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach) {
+		return blockDecision("worktree はブランチを作らず git worktree add --detach <dir> origin/main で作る"), true
+	}
+	if git.merges || anyLineMatches(lines, patGitMerge) {
+		return blockDecision("git merge はしない。同期は rebase（tbd land / git pull --rebase）"), true
+	}
+	if anyLineMatches(lines, patReleaseSh) || anyLineMatches(lines, patFishRelease) {
+		return humanBlock("guard-release", "リリース操作と管理者による反映は人が行う"), true
+	}
+	if anyLineMatches(lines, patHumanComment) && anyLineMatches(lines, patHTTPCLI) {
+		return humanBlock("guard-approve", "/tbd approve・freeze・designate・unfreeze は人が GitHub に書く。エージェントは書かない（tbd land の案内を人に伝える）"), true
+	}
+	if (git.writesCommitText || anyLineMatches(lines, patTrailerCmd)) && anyLineMatches(lines, patHumanTrailer) {
+		return humanBlock("guard-trailer", "Reviewed-by: / TBD-Large-Change: は人が付ける。エージェントは付けない"), true
+	}
+	return GuardDecision{}, false
+}
+
+// checkBranchPolicies judges the ways to make a branch other than a worktree.
+func checkBranchPolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 	if anyLineMatches(lines, patCheckoutSwitch) {
 		return blockDecision("ブランチは作らない。作業の切り替えは git stash、並行作業は git worktree add --detach"), true
 	}
@@ -132,21 +155,6 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 			short = after
 		}
 		return blockDecision("リモートにだけある " + short + " を checkout / switch すると、同じ名前のブランチができる。見るだけなら git checkout --detach " + git.remoteBranch), true
-	}
-	if git.branchesWorktree || anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach) {
-		return blockDecision("worktree はブランチを作らず git worktree add --detach <dir> origin/main で作る"), true
-	}
-	if git.merges || anyLineMatches(lines, patGitMerge) {
-		return blockDecision("git merge はしない。同期は rebase（tbd land / git pull --rebase）"), true
-	}
-	if anyLineMatches(lines, patReleaseSh) || anyLineMatches(lines, patFishRelease) {
-		return humanBlock("guard-release", "リリース操作と管理者による反映は人が行う"), true
-	}
-	if anyLineMatches(lines, patHumanComment) && anyLineMatches(lines, patHTTPCLI) {
-		return humanBlock("guard-approve", "/tbd approve・freeze・designate・unfreeze は人が GitHub に書く。エージェントは書かない（tbd land の案内を人に伝える）"), true
-	}
-	if (git.writesCommitText || anyLineMatches(lines, patTrailerCmd)) && anyLineMatches(lines, patHumanTrailer) {
-		return humanBlock("guard-trailer", "Reviewed-by: / TBD-Large-Change: は人が付ける。エージェントは付けない"), true
 	}
 	return GuardDecision{}, false
 }
