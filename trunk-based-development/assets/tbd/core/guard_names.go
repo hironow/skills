@@ -84,6 +84,9 @@ func (s *evalState) valuesOfName(name string) [][]string {
 	if position, err := strconv.Atoi(name); err == nil && position > 0 {
 		return s.argumentsAt(position)
 	}
+	if s.isWorkDir(name) {
+		return s.shownDirs(name)
+	}
 	if name == "*" {
 		name = argumentList
 	}

@@ -347,7 +347,7 @@ type evalState struct {
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
-	return &evalState{
+	s := &evalState{
 		guardPaths:     newGuardPaths(in.GOOS, in.DotGitDirs),
 		variableNames:  newVariableNames(),
 		written:        newWrittenFiles(),
@@ -366,6 +366,10 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		runsUnseenCode: in.Script.HasUnseenCode,
 		hidesGit:       in.Script.IsUnparsed && mentionsGit(in.Command),
 	}
+	for name, values := range environment() {
+		s.values[name], s.current[name] = values, values
+	}
+	return s
 }
 
 func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {

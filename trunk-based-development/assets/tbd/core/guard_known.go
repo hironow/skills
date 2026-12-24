@@ -49,16 +49,55 @@ func isOnlyPattern(w Word) bool {
 // value here.
 func (s *evalState) knownValuesOf(e Expansion) [][]string {
 	switch {
-	case !e.IsPlain || s.ownProcess > 0:
+	case !e.IsPlain || s.ownProcess > 0 && environment()[e.Name] == nil:
 		return nil
 	case e.Name == "":
 		return e.Fallbacks
+	case s.isWorkDir(e.Name):
+		if dirs := s.shownDirs(e.Name); len(dirs) > 0 {
+			return s.valuesOf(e)
+		}
+		return nil
 	case s.unknownNames[e.Name] || s.unknownNames[anyName] || len(s.possibleValues(e.Name)) == 0 || changesByItself(e.Name):
 		return nil
 	case !e.EachField && slices.ContainsFunc(s.possibleValues(e.Name), func(v []string) bool { return len(v) > 1 }):
 		return nil
 	}
 	return s.valuesOf(e)
+}
+
+// environment returns the variables that are set outside the script and name a
+// place apart from the repository. Only the home directory is always set.
+func environment() map[string][][]string {
+	places := map[string][][]string{"HOME": {{"~"}}}
+	for _, name := range []string{"TMPDIR", "TEMP", "TMP", "RUNNER_TEMP"} {
+		places[name] = [][]string{{""}, {"/tmp"}}
+	}
+	for _, name := range []string{"GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STEP_SUMMARY"} {
+		places[name] = [][]string{{""}, {"/tmp/" + name + ".txt"}}
+	}
+	return places
+}
+
+// isWorkDir reports whether a variable holds the directory of the shell, or the
+// one before it, and the script does not set it itself.
+func (s *evalState) isWorkDir(name string) bool {
+	return (name == "PWD" || name == "OLDPWD") && len(s.values[name]) == 0 && !s.unknownNames[name] && !s.unknownNames[anyName]
+}
+
+// shownDirs returns the values of PWD or OLDPWD when the guard knows them all.
+func (s *evalState) shownDirs(name string) [][]string {
+	dirs := s.lastDirs
+	if name == "PWD" && s.cwd != "" && !s.cwdUnresolved {
+		dirs = s.all()
+	} else if name == "PWD" {
+		return nil
+	}
+	var values [][]string
+	for _, dir := range dirs {
+		values = append(values, []string{dir})
+	}
+	return values
 }
 
 // changesByItself reports whether the shell gives a variable its value.
