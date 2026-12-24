@@ -8,7 +8,7 @@ import (
 // canBeGuardPath reports whether a path belongs to the guard rails, or can do so
 // once the shell has filled in its patterns.
 func (g guardPaths) canBeGuardPath(p string) bool {
-	return holdsGuardName(g.inRepo(p), g.canName)
+	return holdsGuardName(g.inRepo(p), g.at(p).canName)
 }
 
 // namesGuardRail reports whether a path names a guard rail, a file below one or
@@ -93,12 +93,12 @@ func (g guardPaths) canName(part, name string) bool {
 	if !spellsDot && !strings.Contains(part, "(") {
 		return false
 	}
-	matches, isExact := matchesPattern(part, name, ignoresCase(g.goos))
+	matches, isExact := matchesPattern(part, name, g.anyCase)
 	return matches && (isExact || spellsDot)
 }
 
 func (g guardPaths) isName(part, name string) bool {
-	return part == name || ignoresCase(g.goos) && strings.EqualFold(part, name)
+	return part == name || g.anyCase && strings.EqualFold(part, name)
 }
 
 func hasPattern(text string) bool {

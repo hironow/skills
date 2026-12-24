@@ -35,7 +35,7 @@ func (s *evalState) canonicalPath(file string) string {
 	if len(file) > 2 && s.goos == "windows" && file[0] == '/' && file[2] == '/' {
 		file = file[1:2] + ":" + file[2:]
 	}
-	if ignoresCase(s.goos) {
+	if ignoresCase(s.goos) || onWSLDrive(s.goos, file) {
 		file = strings.ToLower(file)
 	}
 	return file

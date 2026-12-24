@@ -80,6 +80,7 @@ func (s *evalState) initCWD(cwd string) {
 }
 
 func (s *evalState) noteVisit(dir string) {
+	s.seesDrive = s.seesDrive || onWSLDrive(s.goos, dir)
 	if s.collectOnly {
 		addAncestorDirs(s.goos, s.seenDirs, dir+"/")
 	} else if s.canBeGuardPath(dir + "/") {

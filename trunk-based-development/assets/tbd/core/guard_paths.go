@@ -8,6 +8,7 @@ import (
 
 const (
 	patWorktree = `(^|/)\.claude/worktrees/[^/]+$`
+	patStream   = "^([^:$`{(\\[]+):([^:$`]*|\\$(?i:I30))(:\\$(?i:DATA|INDEX_ALLOCATION))?$"
 	patFallback = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
 )
 
@@ -16,12 +17,27 @@ type guardPaths struct {
 	goos       string
 	dotGitDirs map[string]bool
 	worktree   *regexp.Regexp
+	anyCase    bool
+	seesDrive  bool
 
 	matchesDots bool
 }
 
 func newGuardPaths(goos string, dotGitDirs map[string]bool) guardPaths {
-	return guardPaths{goos: goos, dotGitDirs: dotGitDirs, worktree: pathPattern(goos, patWorktree)}
+	return guardPaths{goos: goos, dotGitDirs: dotGitDirs, worktree: regexp.MustCompile(patWorktree), anyCase: ignoresCase(goos)}
+}
+
+func (g guardPaths) isWorktree(p string) bool {
+	if g.anyCase {
+		p = strings.ToLower(p)
+	}
+	return g.worktree.MatchString(p)
+}
+
+// at returns the guard rails as the file system that holds p names them.
+func (g guardPaths) at(p string) guardPaths {
+	g.anyCase = g.anyCase || onWSLDrive(g.goos, p)
+	return g
 }
 
 // ignoresCase reports whether the system's usual file system finds a file by
@@ -30,11 +46,12 @@ func ignoresCase(goos string) bool {
 	return goos == "windows" || goos == "darwin"
 }
 
-func pathPattern(goos, pattern string) *regexp.Regexp {
-	if ignoresCase(goos) {
-		pattern = "(?i)" + pattern
-	}
-	return regexp.MustCompile(pattern)
+// onWSLDrive reports whether p is, or can be, on a Windows drive that WSL mounts
+// at its default place. Case is ignored there, unlike on the rest of the system.
+func onWSLDrive(goos, p string) bool {
+	inner, isMount := strings.CutPrefix(p, "/mnt/")
+	drive, _, _ := strings.Cut(inner, "/")
+	return goos == "linux" && isMount && (len(drive) == 1 && isASCIILetter(drive[0]) || strings.ContainsAny(drive, "$`") || hasPattern(drive))
 }
 
 func isASCIILetter(b byte) bool {
@@ -106,6 +123,26 @@ func hasExpansionText(s string) bool {
 	return strings.ContainsAny(s, "$*?[{")
 }
 
+// fileName returns the name under which the system finds a part of a path.
+// Windows ignores dots and spaces at the end of a path, and a dot at the end of
+// a part; both are ignored everywhere here, except in a name of nothing else.
+// NTFS reads what follows a colon as a stream of the same file or directory. A
+// colon with an unknown part behind it stays, because that can hold a path.
+func fileName(goos, part string) string {
+	if goos != "windows" || isDriveRoot(part) {
+		return part
+	}
+	name := strings.TrimRight(part, ". ")
+	if strings.Contains(name, ":") {
+		name = regexp.MustCompile(patStream).ReplaceAllString(name, "$1")
+	}
+	name = strings.TrimRight(name, ". ")
+	if name == "" {
+		return part
+	}
+	return name
+}
+
 func resolvePath(goos, cwd, target string) string {
 	var raw string
 	if isAbsOrTilde(goos, target) || cwd == "" {
@@ -137,7 +174,7 @@ func resolvePath(goos, cwd, target string) string {
 				kept = kept[:len(kept)-1]
 			}
 		default:
-			kept = append(kept, part)
+			kept = append(kept, fileName(goos, part))
 		}
 	}
 	if len(kept) == 1 && kept[0] == "" {
@@ -150,13 +187,14 @@ func resolvePath(goos, cwd, target string) string {
 }
 
 func (g guardPaths) repoRoot(p string) string {
+	g = g.at(p)
 	dir := parentDir(p)
 	root := ""
 	for dir != "" {
 		if g.dotGitDirs[dir] {
 			if root != "" {
 				inside := strings.TrimPrefix(root, strings.TrimSuffix(dir, "/")+"/")
-				if g.worktree.MatchString(inside) || !g.namesGuardRail(inside) {
+				if g.isWorktree(inside) || !g.namesGuardRail(inside) {
 					return root
 				}
 			}
@@ -164,14 +202,14 @@ func (g guardPaths) repoRoot(p string) string {
 		}
 		dir = parentDir(dir)
 	}
-	if root != "" && !g.worktree.MatchString(root) && g.namesGuardRail(parentDir(root)) {
+	if root != "" && !g.isWorktree(root) && g.namesGuardRail(parentDir(root)) {
 		return ""
 	}
 	return root
 }
 
 func (g guardPaths) isGuardPath(p string) bool {
-	return g.namesGuardRail(g.inRepo(p))
+	return g.at(p).namesGuardRail(g.inRepo(p))
 }
 
 // inRepo returns a path as it stands in its repository.
@@ -202,6 +240,8 @@ func isNonDataPath(goos, resolved string) bool {
 	}
 }
 
+// mentionsGuardPath looks for a guard rail in the text of a command. A command
+// that names a drive where case is ignored, or runs on one, ignores it for all of it.
 func (g guardPaths) mentionsGuardPath(cmd string) bool {
 	cmd = regexp.MustCompile(patFallback).ReplaceAllString(cmd, " ")
 	fields := strings.FieldsFunc(slashPath(g.goos, cmd), func(r rune) bool {
@@ -212,8 +252,14 @@ func (g guardPaths) mentionsGuardPath(cmd string) bool {
 			return false
 		}
 	})
-	for _, f := range fields {
-		if g.namesGuardRail(f) || g.namesGuardRail(resolvePath(g.goos, "", f)) {
+	g.anyCase = g.anyCase || g.seesDrive
+	resolved := make([]string, len(fields))
+	for i, f := range fields {
+		resolved[i] = resolvePath(g.goos, "", f)
+		g = g.at(resolved[i])
+	}
+	for i, f := range fields {
+		if g.namesGuardRail(f) || g.namesGuardRail(resolved[i]) {
 			return true
 		}
 	}
