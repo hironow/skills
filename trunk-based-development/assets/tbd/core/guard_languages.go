@@ -32,7 +32,7 @@ const (
 	patOtherNames   = `\b(\w+) +as +([A-Za-z_]\w*)|\b([A-Za-z_]\w*) *(?:=|\bfrom\b) *(?:await +)?(?:(?:require|import) *\( *)?["'](?:node:)?(child_process)["']|\b([A-Za-z_]\w*) *= *((?:subprocess|os)\.\w+) *(?:[;\n]|$)`
 	patProgramNames = `^(subprocess|os|shutil|child_process|run|call|check_call|check_output|system|popen|Popen|exec\w*|spawn\w*|(subprocess|os)\.\w+)$`
 	patCalledName   = `[A-Za-z_]\w*[.(]`
-	patQuoted       = `(?:\{([^{}]*)\}|\(([^()]*)\)|\[([^\[\]]*)\]|<([^<>]*)>|/([^/\n]*)/|\|([^|\n]*)\||!([^!\n]*)!)`
+	patQuoted       = `(?:\{((?:[^{}]|\{[^{}]*\})*)\}|\(((?:[^()]|\([^()]*\))*)\)|\[((?:[^\[\]]|\[[^\[\]]*\])*)\]|<([^<>]*)>|/([^/\n]*)/|\|([^|\n]*)\||!([^!\n]*)!)`
 	patPerlQuotes   = `\b(q[qxw]?) ?` + patQuoted
 	patRubyQuotes   = `(%[qQwWiIx]?)` + patQuoted
 
@@ -318,7 +318,6 @@ read:
 }
 
 // commandOfCall returns the shell command for the arguments of a call: one text is
-
 // code, several are the words of a command. isWhole is false when a part of it is
 // only known to the run.
 func commandOfCall(items []string) (command string, isWhole bool) {
