@@ -42,10 +42,19 @@ cmd_approve_requeue.go	runApproveRequeue	len(args) == 0	branch	CLI dispatch: rea
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run"	branch	env/event: routes workflow_run events to approveRequeueCompleted and others to approveRequeueComment
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil	branch	env/event: dispatches to approveRequeueCompleted only when GITHUB_EVENT_NAME is workflow_run with a payload
 cmd_approve_requeue.go	runApproveRequeue	switch args[0]	switch	CLI dispatch: selects between comment and completed subcommands
+cmd_ask_approval.go	runAskApproval	commentID != 0	branch	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
+cmd_ask_approval.go	runAskApproval	core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)	pingpong	pingpong: os.Getenv("JUDGED") runs between core.FirstNonEmpty(GITHUB_SERVER_URL) and FormatApprovalNextHint
+cmd_ask_approval.go	runAskApproval	core.HasAwaitingMarker(comments, p.Marker)	pingpong	pingpong: fetches comments for each target issue and checks HasAwaitingMarker before deciding whether to check approval or post
+cmd_ask_approval.go	runAskApproval	err == nil && who != ""	branch	orchestration: skips posting and prints already-approved notice when pre-post approval lookup succeeds (line 45)
+cmd_ask_approval.go	runAskApproval	err == nil && who != ""	branch	orchestration: updates the posted comment when post-create race check finds an approval (line 57)
+cmd_ask_approval.go	runAskApproval	if commentID != 0	nesting	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
+cmd_ask_approval.go	runAskApproval	if err == nil && who != ""	nesting	orchestration: branches on pre-post approval lookup inside the per-issue loop (line 45)
+cmd_ask_approval.go	runAskApproval	if err == nil && who != ""	nesting	orchestration: branches on post-create race-check approval lookup after comment creation (line 57)
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
-cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+slug+"/commit/"+p.SHA, refName, runURL)	pingpong	orchestration: core.ApprovalPlan writes the request and finds it again in the comments that the shell fetched
+cmd_ask_approval.go	runAskApproval	who != ""	branch	orchestration: skips posting a prompt when gh.isApproved finds a pre-existing human approval (line 45)
+cmd_ask_approval.go	runAskApproval	who != ""	branch	orchestration: edits the newly posted prompt to approved when a concurrent human approval landed (line 57)
 cmd_audit.go	auditBranches	!strings.HasPrefix(b, cfg.QueuePrefix)	branch	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
 cmd_audit.go	auditBranches	core.ClassifyAuditBranch(cfg, in)	pingpong	pingpong: FilterAuditBranchNames selects remote branches to inspect with git before ClassifyAuditBranch classifies the collected inputs
 cmd_audit.go	auditBranches	if !strings.HasPrefix(b, cfg.QueuePrefix)	nesting	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
