@@ -34,6 +34,9 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 	case "wget":
 		s.writeFlagValues(args, "OoaP", "--output-document", "--output-file", "--append-output", "--directory-prefix")
 		s.writeDownloads(files)
+	case "mktemp":
+		s.writeFlagValues(args, "p", "--tmpdir")
+		s.writeAllOperands(args)
 	case "sort", "tree":
 		s.writeFlagValues(args, "o", "--output")
 	case "uniq", "xxd":

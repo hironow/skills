@@ -79,7 +79,7 @@ func anyFlagMatches(args []Word, pattern string) bool {
 func isReader(name string) bool {
 	switch name {
 	case "test", "[", "[[", ":", "false", "stat", "file", "du", "diff", "cmp", "comm", "cut", "tr", "nl", "tac", "od", "strings", "jq",
-		"md5sum", "sha1sum", "sha256sum", "cksum", "basename", "dirname", "realpath", "readlink", "date", "sleep", "seq", "uname":
+		"md5sum", "sha1sum", "sha256sum", "cksum", "basename", "dirname", "realpath", "readlink", "date", "sleep", "seq", "uname", "mktemp":
 		return true
 	default:
 		return false

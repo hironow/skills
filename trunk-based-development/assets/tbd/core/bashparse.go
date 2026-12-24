@@ -869,7 +869,7 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		buf.WriteString("$()")
 		name := b.recordStmts(p.Stmts)
 		if makesTempFile(p) {
-			output.Fallbacks, output.IsPlain = [][]string{{"/tmp/mktemp"}}, true
+			output.Fallbacks, output.IsPlain = [][]string{{"/tmp/mktemp.txt"}}, true
 		} else {
 			output.Name, output.isOutput = name, true
 		}
