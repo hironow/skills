@@ -180,11 +180,11 @@ func allMatch(texts []string, pattern string) bool {
 // listsOnlyFiles reports whether a command prints nothing but names of files,
 // and the guard lists each guard rail among them.
 func listsOnlyFiles(words []Word) bool {
-	if len(words) < 2 || slices.ContainsFunc(words, func(w Word) bool { return w.wasSplit && w.HasExpansion }) {
+	if len(words) == 0 || slices.ContainsFunc(words, func(w Word) bool { return w.wasSplit && w.HasExpansion && !isOnlyPattern(w) }) {
 		return false
 	}
 	name, args := words[0].Value, words[1:]
-	if name == "git" {
+	if name == "git" && len(args) > 0 {
 		name, args = "git "+args[0].Value, args[1:]
 	}
 	switch flags, _ := splitFlags(args, noFlagTakesValue); name {
@@ -193,6 +193,8 @@ func listsOnlyFiles(words []Word) bool {
 		return isDiff == slices.Contains(flags, "--name-only") && (!isDiff || holdsSpecs(args)) && allMatch(flags, patListsNames)
 	case "find":
 		return !anyLineMatches(flags, patFindPrints)
+	case "ls":
+		return allMatch(flags, `^-[1AatrSU]+$`)
 	case "fd", "fdfind":
 		return !anyLineMatches(flags, patFdPrints)
 	default:

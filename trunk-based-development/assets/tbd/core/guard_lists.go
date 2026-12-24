@@ -136,6 +136,10 @@ func (s *evalState) trackedRails(specs []Word) []string {
 // listDirectory lists the directories of the guard rails that ls prints.
 func (s *evalState) listDirectory(args []Word) {
 	flags, dirs := splitFlags(args, noFlagTakesValue)
+	s.listPlainFile(".")
+	for _, file := range dirs {
+		s.listNamed(file, slices.Contains(flags, "-d"))
+	}
 	if !anyLineMatches(flags, `^-[a-zA-Z0-9]*[aA]|^--(almost-)?all$`) {
 		return
 	}
@@ -148,6 +152,21 @@ func (s *evalState) listDirectory(args []Word) {
 				s.list(path.Base(file.path))
 			}
 		}
+	}
+}
+
+// listNamed lists an argument of ls. A directory stands there with a name behind
+// it: who passes on what is in a guard rail means its files.
+func (s *evalState) listNamed(file Word, showsItself bool) {
+	name := path.Base(file.Value)
+	showsItself = showsItself || hasPattern(name) || path.Ext(strings.TrimLeft(name, ".")) != ""
+	switch isRail := s.canBeGuardPath(resolvePath(s.goos, s.cwd, slashPath(s.goos, file.Value))); {
+	case isRail && showsItself:
+		s.list(file.Value)
+	case isRail:
+		s.list(file.Value + "/x")
+	case showsItself:
+		s.print(file.Value + "\n")
 	}
 }
 

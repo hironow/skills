@@ -42,7 +42,17 @@ func (s *evalState) runsNoCode(command []Word) bool {
 	}
 	idx, _ := findCommand(s.goos, command)
 	name := nameAt(s.goos, command, idx)
-	return name == "yq" || isQuiet(name, command[idx+1:])
+	return name == "yq" || name == "tar" && onlyPacks(command[idx+1:]) || isQuiet(name, command[idx+1:])
+}
+
+// onlyPacks reports whether tar puts files into an archive and starts no other
+// program that it can name.
+func onlyPacks(args []Word) bool {
+	flags, _ := splitFlags(args, patTarValue)
+	if len(args) > 0 && !strings.HasPrefix(args[0].Value, "-") {
+		flags = append(flags, "-"+args[0].Value)
+	}
+	return anyLineMatches(flags, `^-[a-zA-Z]*c|^--create$`) && !anyLineMatches(flags, `^-[a-zA-Z]*[IF]|^--(use|to-c|checkpoint-|rsh|rmt|info|new-)`)
 }
 
 // findsQuietly reports whether find writes no list into a file and runs no code

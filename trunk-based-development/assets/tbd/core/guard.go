@@ -1162,8 +1162,8 @@ func (s *evalState) judgeXargs(args []Word) {
 	if len(seg) == 0 {
 		return
 	}
-	s.runsUnseenCode = s.runsUnseenCode || !s.runsNoCode(seg)
-	getsKnownFiles := s.readsKnownList() && !anyFlagMatches(args[:len(args)-len(seg)], patXargsReads) && s.takesOnlyFiles(seg)
+	getsKnownFiles := s.readsKnownList() && !anyFlagMatches(args[:len(args)-len(seg)], patXargsReads) && (s.takesOnlyFiles(seg) || s.showsAll(seg))
+	s.runsUnseenCode = s.runsUnseenCode || !s.runsNoCode(seg) && !getsKnownFiles
 	s.targetUnresolved = s.targetUnresolved || !s.onlyReads(seg) && !getsKnownFiles
 	for i := range seg {
 		seg[i].Value = strings.ReplaceAll(seg[i].Value, placeholder, "{}")
