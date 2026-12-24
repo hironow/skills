@@ -1,0 +1,65 @@
+package core
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestDecideGuardKnowsThatADirectoryCanBeMissing(t *testing.T) {
+	for _, tc := range []guardCase{
+		{`cd .githooks; cd /none; rm pre-push`, DecisionAsk},
+		{"cd .githooks\ncd ../none\nrm pre-push", DecisionAsk},
+		{`cd .githooks; pushd /none; rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /none; cd sub; rm ../pre-push`, DecisionAsk},
+		{`cd .githooks; cd /none; cd /tmp; cd -; rm pre-push`, DecisionAsk},
+		{`cd .githooks/x; cd /none; cd ..; rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /none || rm pre-push`, DecisionAsk},
+		{`cd .githooks; ! cd /none && rm pre-push`, DecisionAsk},
+		{`cd .githooks; if ! cd /none; then rm pre-push; fi`, DecisionAsk},
+		{`cd .githooks; { ! cd /none; } && rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /none && ls; rm pre-push`, DecisionAsk},
+		{`cd .githooks; if cd /none; then ls; fi; rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /none & rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /none | rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd() { return 0; }; cd /none && rm pre-push`, DecisionAsk},
+		{`cd() { builtin cd .githooks; }; cd /tmp; rm pre-push`, DecisionAsk},
+		{`cd .githooks; for c in cd ls; do $c /none && rm pre-push; done`, DecisionAsk},
+		{`cd .githooks; for d in /none /tmp; do cd $d || rm pre-push; done`, DecisionAsk},
+		{`cd .githooks; cd /none; true && rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /none || true; rm pre-push`, DecisionAsk},
+
+		{`cd .githooks; cd /none; cd /tmp; rm pre-push`, DecisionAllow},
+		{`cd .githooks; cd ..; rm notes.txt`, DecisionAllow},
+		{`cd .githooks; cd /none && rm pre-push`, DecisionAllow},
+		{`cd .githooks; cd /none 2>/dev/null && ls && rm pre-push`, DecisionAllow},
+		{`cd .githooks; cd /none || exit; rm pre-push`, DecisionAllow},
+		{`cd .githooks; cd /none || { echo no; exit 1; }; rm pre-push`, DecisionAllow},
+		{`cd .githooks; if cd /none; then rm pre-push; fi`, DecisionAllow},
+		{`cd .githooks; if ! cd /none; then exit; fi; rm pre-push`, DecisionAllow},
+		{`cd .githooks; for d in /none /tmp; do cd $d && rm pre-push; done`, DecisionAllow},
+		{`cd /none; rm notes.txt`, DecisionAllow},
+		{`cd /none; cd -; rm notes.txt`, DecisionAllow},
+		{`cd /none; git push origin HEAD:refs/heads/queue/x; rm notes.txt`, DecisionAllow},
+	} {
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command)}
+		if dirs := ResolveGuardLookups(in).Dirs; !slices.Contains(dirs, "/repo") {
+			t.Fatalf("ResolveGuardLookups(%s) asks for %v, want /repo too", tc.command, dirs)
+		}
+		in.DotGitDirs = map[string]bool{"/repo": true}
+		in.Directories = map[string]bool{"/": true, "/tmp": true, "/repo": true, "/repo/.githooks": true, "/repo/.githooks/x": true}
+		if got := DecideGuard(in); got.Kind != tc.want {
+			t.Errorf("DecideGuard(%s) = %s (%s), want %s", tc.command, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+func TestResolveGuardLookupsAsksForBothDirectories(t *testing.T) {
+	command := `cd /none; rm sub/x`
+	in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)}
+	dirs := ResolveGuardLookups(in).Dirs
+	for _, want := range []string{"/none", "/none/sub", "/repo/sub"} {
+		if !slices.Contains(dirs, want) {
+			t.Errorf("ResolveGuardLookups(%s) asks for %v, want %s too", command, dirs, want)
+		}
+	}
+}

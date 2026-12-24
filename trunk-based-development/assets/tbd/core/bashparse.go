@@ -223,7 +223,7 @@ func (b *astBuilder) walkAndList(cmd *syntax.BinaryCmd) []ScriptEvent {
 	}
 	events := b.walkStmt(cmd.X)
 	for _, st := range slices.Backward(rest) {
-		events = append(events, ScriptEvent{Kind: EventBranchEnter})
+		events = append(events, ScriptEvent{Kind: EventBranchEnter, isAfterSuccess: true})
 		events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(st) })...)
 	}
 	for i := range rest {
@@ -304,6 +304,9 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 			events = slices.Insert(events, 0, ScriptEvent{Kind: EventInput, Redirects: redirs})
 			events = append(events, ScriptEvent{Kind: EventInputEnd})
 		}
+	}
+	if st.Negated {
+		events = append(events, ScriptEvent{Kind: EventNegation})
 	}
 	return append(b.takeSubstitutions(before), events...)
 }
@@ -542,7 +545,7 @@ func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) [
 func (b *astBuilder) walkIf(ic *syntax.IfClause) []ScriptEvent {
 	var out []ScriptEvent
 	out = append(out, b.walkStmts(ic.Cond)...)
-	out = append(out, ScriptEvent{Kind: EventBranchEnter})
+	out = append(out, ScriptEvent{Kind: EventBranchEnter, isAfterSuccess: true})
 	out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(ic.Then) })...)
 	out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: areFinal(ic.Then)})
 	if ic.Else != nil {

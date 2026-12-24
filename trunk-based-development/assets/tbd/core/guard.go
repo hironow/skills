@@ -68,6 +68,7 @@ const (
 	EventElse
 	EventPipeline
 	EventPipe
+	EventNegation
 )
 
 type ScriptEvent struct {
@@ -80,6 +81,8 @@ type ScriptEvent struct {
 	isCertain   bool
 	isProgram   bool
 	isFinal     bool
+
+	isAfterSuccess bool
 }
 
 type ScriptFacts struct {
@@ -109,6 +112,7 @@ type GuardInput struct {
 	FilePath       string
 	Script         ScriptFacts
 	DotGitDirs     map[string]bool
+	Directories    map[string]bool
 	RemoteBranches map[RemoteBranchKey]string
 }
 
@@ -185,6 +189,15 @@ func ResolveGuardLookups(in GuardInput) GuardLookups {
 		dirs = append(dirs, d)
 	}
 	return GuardLookups{Dirs: dirs, RemoteBranches: s.wantRemotes}
+}
+
+// ResolveRemoteBranches returns the branches to look up when the shell knows
+// which of the directories exist.
+func ResolveRemoteBranches(in GuardInput, first GuardLookups) []RemoteBranchKey {
+	if len(first.RemoteBranches) == 0 {
+		return nil
+	}
+	return ResolveGuardLookups(in).RemoteBranches
 }
 
 func DecideGuard(in GuardInput) GuardDecision {
@@ -283,6 +296,8 @@ type evalState struct {
 	humanText        *regexp.Regexp
 	remoteBranches   map[RemoteBranchKey]string
 	collectOnly      bool
+	directories      map[string]bool
+	lastChange       *directoryChange
 	seenDirs         map[string]bool
 	seenRemotes      map[RemoteBranchKey]bool
 	wantRemotes      []RemoteBranchKey
@@ -331,6 +346,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		written:        newWrittenFiles(),
 		listed:         make(map[string]bool),
 		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
+		directories:    in.Directories,
 		remoteBranches: in.RemoteBranches,
 		collectOnly:    collectOnly,
 		seenDirs:       make(map[string]bool),
@@ -439,13 +455,9 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.judgeFd(args)
 	case "xargs":
 		s.judgeXargs(args)
-	case "cd", "pushd":
+	case "cd", "pushd", "popd":
 		if movesShell(cmd, wrappers) {
-			s.changeDirectory(args)
-		}
-	case "popd":
-		if movesShell(cmd, wrappers) {
-			s.cwdUnresolved = true
+			s.moveShell(cmd.Value, args)
 		}
 	default:
 		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args, ev.isCertain) {

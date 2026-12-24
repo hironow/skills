@@ -174,6 +174,10 @@ func TestGuardWorkingDirectories(t *testing.T) {
 		{".githooks", "ask", "pushd /tmp; popd; rm pre-push"},
 		{".githooks", "ask", "(cd /tmp; ls); rm pre-push"},
 		{".githooks", "allow", "cd && rm pre-push"},
+		{".githooks", "ask", "cd ../nosuch; rm pre-push"},
+		{".githooks", "ask", "cd ../.githooks/pre-push; rm pre-push"},
+		{".githooks", "allow", "cd ../.tbd; rm notes.txt"},
+		{".tbd", "allow", "cd nosuch; rm notes.txt"},
 		{".tbd", "ask", "rm -rf ."},
 	}
 	for _, tc := range cases {

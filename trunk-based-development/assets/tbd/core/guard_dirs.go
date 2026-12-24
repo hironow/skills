@@ -85,13 +85,26 @@ func (s *evalState) enterDirectory(w Word) {
 	s.cwd, s.otherDirs = dirs[0], dirs[1:]
 }
 
+// moveShell judges cd, pushd and popd. A function with that name can run instead.
+func (s *evalState) moveShell(name string, args []Word) {
+	if name == "popd" {
+		s.cwdUnresolved = true
+		return
+	}
+	called := s.workDirs
+	s.changeDirectory(args)
+	if len(s.functions[name]) > 0 {
+		s.workDirs = s.or(called)
+	}
+}
+
 func (s *evalState) changeDirectory(args []Word) {
 	ops := operands(args)
 	target := Word{Value: "~"}
 	if len(ops) > 0 {
 		target = ops[0]
 	}
-	before := s.all()
+	from, before := s.workDirs, s.all()
 	if s.cwdUnresolved {
 		before = nil
 	}
@@ -104,6 +117,53 @@ func (s *evalState) changeDirectory(args []Word) {
 		s.cwd, s.otherDirs = s.lastDirs[0], s.lastDirs[1:]
 	}
 	s.lastDirs = before
+	change := directoryChange{s.workDirs, from, slices.ContainsFunc(s.all(), s.canBeMissing)}
+	if change.canFail {
+		s.workDirs = s.or(from)
+		if before != nil {
+			s.lastDirs = slices.Concat(before, from.lastDirs)
+		}
+	}
+	if last := s.lastChange; last != nil {
+		change = directoryChange{last.done.or(change.done), last.failed.or(from), last.canFail || change.canFail}
+	}
+	s.lastChange = &change
+}
+
+// canBeMissing reports whether cd to a directory can fail. While the directories
+// to look up are collected, any of them can be missing.
+func (s *evalState) canBeMissing(dir string) bool {
+	if s.directories == nil {
+		return s.collectOnly
+	}
+	return !s.directories[dir]
+}
+
+// directoryChange holds the directories that the shell can be in when the last
+// command, a cd, succeeded and when it failed.
+type directoryChange struct {
+	done    workDirs
+	failed  workDirs
+	canFail bool
+}
+
+// of returns the change when it tells the status of the command: when the
+// command is cd itself and it can fail.
+func (c *directoryChange) of(ev ScriptEvent, functions map[string][]shellFunction) *directoryChange {
+	if c == nil || !c.canFail || len(ev.Words) == 0 {
+		return nil
+	}
+	if name := ev.Words[0].Value; name != "cd" && name != "pushd" || len(functions[name]) > 0 {
+		return nil
+	}
+	return c
+}
+
+func (c *directoryChange) negated() *directoryChange {
+	if c == nil {
+		return nil
+	}
+	return &directoryChange{c.failed, c.done, c.canFail}
 }
 
 func (s *evalState) writeTarget(w Word) {

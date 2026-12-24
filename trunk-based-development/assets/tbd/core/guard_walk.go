@@ -28,9 +28,14 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		return last
 	}
 	for _, ev := range events {
+		change := s.lastChange
+		s.lastChange = nil
 		switch ev.Kind {
 		case EventCommand:
 			s.judgeCommand(ev)
+			s.lastChange = s.lastChange.of(ev, s.functions)
+		case EventNegation:
+			s.lastChange = change.negated()
 		case EventAssign:
 			for _, a := range ev.Assignments {
 				s.assign(a)
@@ -65,16 +70,25 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.inputs = s.inputs[:part.inputs]
 			s.keepWritten(part.outputs, part.printed, false)
 		case EventBranchEnter:
+			if change == nil || !ev.isAfterSuccess {
+				enter()
+				break
+			}
+			s.workDirs = change.failed
 			enter()
+			s.workDirs = change.done
 		case EventElse:
 			last := &open[len(open)-1]
-			after := s.workDirs
-			last.after, last.changes = &after, len(s.journal)
-			s.workDirs = after.or(last.dirs)
+			if change == nil {
+				change = &directoryChange{done: s.workDirs, failed: s.or(last.dirs)}
+			}
+			last.after, last.changes = &change.done, len(s.journal)
+			s.workDirs = change.failed
 		case EventBranchExit:
 			s.endBranch(leave(), ev.isFinal)
 		}
 	}
+	s.lastChange = nil
 }
 
 // knownOutputs returns the redirects of a group of commands that write files,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/goccy/go-json"
@@ -64,8 +65,9 @@ func runGuardTool(stdin io.Reader, stdout, stderr io.Writer) int {
 		in.Script = core.ParseBashScript(fields.Command)
 	}
 	lookups := core.ResolveGuardLookups(in)
-	in.DotGitDirs = probeDotGitDirs(lookups.Dirs)
-	in.RemoteBranches = probeRemoteBranches(lookups.RemoteBranches)
+	in.DotGitDirs = probeDirs(lookups.Dirs, "/.git")
+	in.Directories = probeDirs(lookups.Dirs, "/")
+	in.RemoteBranches = probeRemoteBranches(core.ResolveRemoteBranches(in, lookups))
 	return writeGuardDecision(core.DecideGuard(in), stdout, stderr)
 }
 
@@ -101,10 +103,12 @@ func writeGuardDecision(d core.GuardDecision, stdout, stderr io.Writer) int {
 	}
 }
 
-func probeDotGitDirs(dirs []string) map[string]bool {
+// probeDirs returns the directories where a path with the suffix exists. The
+// suffix "/" finds the directories themselves, and no files.
+func probeDirs(dirs []string, suffix string) map[string]bool {
 	out := make(map[string]bool, len(dirs))
 	for _, dir := range dirs {
-		if _, err := os.Stat(filepath.Join(filepath.FromSlash(dir), ".git")); err == nil {
+		if _, err := os.Stat(filepath.FromSlash(strings.TrimSuffix(dir, "/") + suffix)); err == nil {
 			out[dir] = true
 		}
 	}

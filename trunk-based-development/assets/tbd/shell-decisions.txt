@@ -258,6 +258,7 @@ cmd_guard_tool.go	probeRemoteBranches	if ref != ""	nesting	git adapter: stores l
 cmd_guard_tool.go	probeRemoteBranches	len(keys) == 0	branch	I/O guard: skips spawning git commands when core.ResolveGuardLookups requested no remote-branch probes
 cmd_guard_tool.go	probeRemoteBranches	ref != ""	branch	git adapter: stores lookup result in the map only when a matching remote-only branch was found
 cmd_guard_tool.go	runGuardTool	core.DecideGuard(in)	pingpong	pingpong: ResolveGuardLookups tells the shell which .git dirs and remote branches to probe before DecideGuard renders the verdict
+cmd_guard_tool.go	runGuardTool	core.ResolveRemoteBranches(in, lookups)	pingpong	pingpong: which remote branches to probe depends on the directories that ResolveGuardLookups had the shell probe first
 cmd_guard_tool.go	runGuardTool	len(payload.ToolInput) > 0	branch	JSON adapter: unmarshals tool_input only when the hook JSON payload includes a non-empty field
 cmd_guard_tool.go	runGuardTool	payload.ToolName == "Bash"	branch	I/O/parse dispatch: parses fields.Command as a bash AST only for Bash tool invocations
 cmd_guard_tool.go	writeGuardDecision	d.Checkpoint != ""	branch	report: appends checkpoint metadata to the formatted message only when set on the decision
