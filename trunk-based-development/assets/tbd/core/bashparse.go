@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"regexp"
 	"slices"
 	"sort"
@@ -15,6 +16,7 @@ const (
 	maxGuardLineBytes  = 16384
 	maxGuardTotalBytes = 65536
 	maxNesting         = 32
+	maxReadAgain       = 4
 	patFdDup           = `^([0-9]+-?|-)$`
 )
 
@@ -38,6 +40,13 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	file, err := parser.Parse(strings.NewReader(src), "")
 	if err != nil || file == nil {
 		facts.HasUnseenCode, facts.IsUnparsed = true, true
+		for _, part := range readableParts(src, file, err) {
+			readable := parseBash(part, true)
+			facts.Events = append(facts.Events, readable.Events...)
+			facts.UnknownNames = append(facts.UnknownNames, readable.UnknownNames...)
+			facts.sharesFunctions = facts.sharesFunctions || readable.sharesFunctions
+			facts.TooLarge = facts.TooLarge || readable.TooLarge
+		}
 		return facts
 	}
 	starts, code := commandStarts(file), blankComments(src)
@@ -55,6 +64,62 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	facts.sharesFunctions = b.sharesFunctions
 	facts.TooLarge = b.exceedsBraces || b.nestsTooDeep
 	return facts
+}
+
+// readableParts returns what stands in front of an error in a script, and behind
+// it. A shell runs the commands in front of an error, and another shell than bash
+// can know what looks like an error here.
+func readableParts(src string, file *syntax.File, err error) []string {
+	at := min(errorOffset(err), len(src))
+	ends := []int{at}
+	if file != nil {
+		for _, stmt := range slices.Backward(file.Stmts[max(0, len(file.Stmts)-maxReadAgain):]) {
+			ends = append(ends, min(int(stmt.End().Offset()), at), min(int(stmt.Pos().Offset()), at))
+		}
+	}
+	var parts []string
+	for _, end := range ends {
+		if isBetweenCommands(src, end) && isReadable(src[:end]) {
+			parts = append(parts, src[:end])
+			break
+		}
+	}
+	rest := src[at:]
+	for range maxReadAgain {
+		var isMore bool
+		if _, rest, isMore = strings.Cut(rest, "\n"); !isMore {
+			break
+		}
+		if isReadable(rest) {
+			return append(parts, rest)
+		}
+	}
+	return parts
+}
+
+// isBetweenCommands reports whether a command ends in front of a place in a
+// script, or starts there.
+func isBetweenCommands(src string, at int) bool {
+	before, after := strings.TrimRight(src[:at], " \t"), strings.TrimLeft(src[at:], " \t")
+	return before == "" || strings.ContainsAny(before[len(before)-1:], "\n;&") || after != "" && strings.ContainsAny(after[:1], "\n;&")
+}
+
+func isReadable(src string) bool {
+	_, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
+	return err == nil
+}
+
+func errorOffset(err error) int {
+	var wrong syntax.ParseError
+	var unsupported syntax.LangError
+	switch {
+	case errors.As(err, &wrong):
+		return int(wrong.Pos.Offset())
+	case errors.As(err, &unsupported):
+		return int(unsupported.Pos.Offset())
+	default:
+		return 0
+	}
 }
 
 // hasSubscriptCode reports whether a quoted text has a command inside the

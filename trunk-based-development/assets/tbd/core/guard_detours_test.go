@@ -242,14 +242,19 @@ func TestDecideGuardAsksWhenTooManyValuesMeet(t *testing.T) {
 
 func TestDecideGuardAsksWhenItCannotParseGit(t *testing.T) {
 	checkGuardCases(t, []guardCase{
-		{"git push origin \"x\" --force\n(", DecisionAsk},
-		{"g\"i\"t push origin \"x\" --force\nfi", DecisionAsk},
-		{"gh pr \"create\"\necho 'x", DecisionAsk},
+		{"git push origin \"x\" --force\n(", DecisionBlock},
+		{"g\"i\"t push origin \"x\" --force\nfi", DecisionBlock},
+		{"gh pr \"create\"\necho 'x", DecisionBlock},
 		{`bash -c 'git push origin "x" --force
-('`, DecisionAsk},
+('`, DecisionBlock},
 		{`x=gi; y=t; eval "$x$y push origin x --fo''rce
-("`, DecisionAsk},
+("`, DecisionBlock},
 
+		{"( git push origin \"x\" --force", DecisionAsk},
+		{"if git push origin \"x\" --force; then", DecisionAsk},
+		{"bash -c '{ git push origin \"x\" --force'", DecisionAsk},
+		{"git push origin \"x\" --force 'a", DecisionAsk},
+		{"git push origin \"x\" --force (", DecisionAsk},
 		{"echo 'x", DecisionAllow},
 		{"ls\n(", DecisionAllow},
 		{`bash -c 'ls

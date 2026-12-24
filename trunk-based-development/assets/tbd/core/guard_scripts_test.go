@@ -2,6 +2,24 @@ package core
 
 import "testing"
 
+func TestDecideGuardJudgesTheReadablePartsOfAScript(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"rm -r .g*\nfi", DecisionAsk},
+		{"rm $(find . -type f)\necho \"a", DecisionAsk},
+		{"rm -r .g*; echo $((cd docs; ls))", DecisionAsk},
+		{"if a; then\n  b\nfi\nrm -r .g*\nif c; then\n  d\n", DecisionAsk},
+		{"cd .github\nrm -r w*\n)", DecisionAsk},
+		{"print ${(f)x}\nrm -r .g*", DecisionAsk},
+		{"x=(*(N))\nfor f in ${(k)x}; do\n  print $f\ndone\nrm -r .g*", DecisionAsk},
+		{"bash -c 'rm -r .g*\nfi'", DecisionAsk},
+
+		{"rm -r docs\nfi", DecisionAllow},
+		{"fi", DecisionAllow},
+		{"print ${(f)x}\nrm -r docs", DecisionAllow},
+		{"if rm -r .g*; then", DecisionAllow},
+	})
+}
+
 func TestDecideGuardReadsAScriptThatTheCommandWrites(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`printf '%s\n' 'git push origin "x" --force' > /tmp/a.sh; bash /tmp/a.sh`, DecisionBlock},
