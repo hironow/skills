@@ -208,3 +208,20 @@ func (s *evalState) noteHooksSwitch(setting string) {
 		s.changesHooksPath = true
 	}
 }
+
+// judgeRelease judges the commands of tbd and release.sh that only a person runs.
+func (s *evalState) judgeRelease(name string, args []Word) {
+	switch name {
+	case "release.sh":
+	case "tbd":
+		if len(args) == 0 || args[0].Value != "release" {
+			return
+		}
+		args = args[1:]
+	default:
+		return
+	}
+	if len(args) > 0 && (args[0].HasExpansion || slices.Contains([]string{"tag", "cut", "pick", "retire"}, args[0].Value)) {
+		s.releases = true
+	}
+}

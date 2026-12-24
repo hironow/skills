@@ -31,3 +31,42 @@ func TestDecideGuardAsksBeforeFindChangesAnyFileOfAGuardRail(t *testing.T) {
 		{`fd ci .github/workflows -x cat`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsTheHumanSwitchesHoweverTheyAreSet(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`export "TBD_ADMIN_LAND=$v"; git push origin HEAD:main`, DecisionBlock},
+		{`declare -x "TBD_ADMIN_LAND=$v"; git push origin HEAD:main`, DecisionBlock},
+		{`V="TBD_ADMIN_LAND=1"; export $V; git push origin HEAD:main`, DecisionBlock},
+		{`for v in "TBD_ADMIN_LAND=1"; do export "$v"; git push origin HEAD:main; done`, DecisionBlock},
+		{`e() { export "$1"; }; e 'TBD_ADMIN_LAND=1'; git push origin HEAD:main`, DecisionBlock},
+		{`echo 'TBD_ADMIN_LAND=1' > /tmp/e.txt; export $(cat /tmp/e.txt); git push origin HEAD:main`, DecisionBlock},
+		{`export "TBD_ADMIN_LAND"=1; git push origin HEAD:main`, DecisionBlock},
+		{`env "TBD_ADMIN_LAND"=1 git push origin HEAD:main`, DecisionBlock},
+		{`printf -v TBD_ADMIN_LAND 1; export TBD_ADMIN_LAND; git push origin HEAD:main`, DecisionBlock},
+		{`export "TBD_RELEASE_MANAGER=1"; git push origin v1`, DecisionBlock},
+		{`read -r TBD_RELEASE_MANAGER <<< 1; export TBD_RELEASE_MANAGER; git push origin v1`, DecisionBlock},
+
+		{`echo 'TBD_ADMIN_LAND=1 is for people' > /tmp/m.md; git commit -F /tmp/m.md`, DecisionAllow},
+		{`grep -rn TBD_ADMIN_LAND docs`, DecisionAllow},
+		{`git commit -m "why TBD_ADMIN_LAND=1 is refused (Refs #1)"`, DecisionAllow},
+		{`unset TBD_ADMIN_LAND; git push origin HEAD:refs/heads/queue/x`, DecisionAllow},
+		{`[ -z "${TBD_ADMIN_LAND:-}" ] && echo "$TBD_ADMIN_LAND"`, DecisionAllow},
+		{`export "TBD_AGENT=1"; git push origin HEAD:refs/heads/queue/x`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardKnowsAReleaseHoweverItIsSpelled(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`bash "$CLAUDE_PROJECT_DIR/.tbd/bin/release.sh" cut 1.0`, DecisionBlock},
+		{`bash ".tbd/bin/release.sh" cut 1.0`, DecisionBlock},
+		{`R=.tbd/bin/release.sh; bash $R cut 1.0`, DecisionBlock},
+		{`.tbd/bin/tbd release "cut" 1.0`, DecisionBlock},
+		{`bash .tbd/bin/tbd "release" cut 1.0`, DecisionBlock},
+		{`T=.tbd/bin/tbd; bash "$T" release tag v1`, DecisionBlock},
+
+		{`bash .tbd/bin/tbd land`, DecisionAllow},
+		{`bash "$CLAUDE_PROJECT_DIR/.tbd/bin/tbd" build local`, DecisionAllow},
+		{`cat .tbd/bin/release.sh`, DecisionAllow},
+		{`.tbd/bin/tbd release --help`, DecisionAllow},
+	})
+}

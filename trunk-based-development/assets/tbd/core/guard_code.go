@@ -84,6 +84,7 @@ func (s *evalState) judgeRunCommand(words []Word) {
 // judgeOperandCommand judges the command among the operands of a command that
 // the guard does not know, such as flock or uv run. It may run on another machine.
 func (s *evalState) judgeOperandCommand(name string, args []Word) {
+	s.judgeRelease(name, args)
 	start := slices.IndexFunc(args, func(w Word) bool {
 		return w.Value == "--" || w.Source == w.Value && (isJudgedOperand(w.Value) || isWriter(w.Value))
 	})
@@ -189,6 +190,7 @@ func (s *evalState) judgeShell(args []Word) {
 		default:
 			s.readsCode = s.readsCode || isProcessSubstitution(a)
 			s.otherCommands++
+			s.judgeRelease(commandName(s.goos, v), args[i+1:])
 			s.runFile(a, args[i+1:], false)
 			return
 		}

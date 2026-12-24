@@ -21,7 +21,7 @@ const (
 	patWorktreeDetach = `worktree[[:space:]]+add[^"]*(--detach|[[:space:]]-d[[:space:]])`
 	patGitMerge       = `git[^"]*[[:space:]]merge` + wordEnd
 	patReleaseSh      = `TBD_RELEASE_MANAGER=|TBD_ADMIN_LAND=|release\.sh[[:space:]]+(tag|cut|pick|retire)|\btbd[[:space:]]+release[[:space:]]+(tag|cut|pick|retire)`
-	patFishRelease    = `set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(TBD_RELEASE_MANAGER|TBD_ADMIN_LAND)([[:space:]]|$)`
+	patFishRelease    = `(^|[^a-zA-Z_])set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(TBD_RELEASE_MANAGER|TBD_ADMIN_LAND)([[:space:]]|$)`
 	patHumanComment   = `/tbd[[:space:]]+(approve|freeze|designate|unfreeze)`
 	patHTTPCLI        = `(^|[^a-zA-Z0-9_-])(gh|curl|wget)[[:space:]]`
 	patTrailerCmd     = `git[^"]*[[:space:]](commit|interpret-trailers)|--trailer`
@@ -134,7 +134,7 @@ func checkLinePolicies(lines, searched []string, git gitFacts) (GuardDecision, b
 	if git.merges || matches(patGitMerge) {
 		return blockDecision("git merge はしない。同期は rebase（tbd land / git pull --rebase）"), true
 	}
-	if matches(patReleaseSh) || matches(patFishRelease) {
+	if git.releases || matches(patReleaseSh) || matches(patFishRelease) {
 		return humanBlock("guard-release", "リリース操作と管理者による反映は人が行う"), true
 	}
 	if anyLineMatches(lines, patHumanComment) && anyLineMatches(lines, patHTTPCLI) {

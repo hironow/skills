@@ -286,6 +286,7 @@ type gitFacts struct {
 	fetchesBranch    bool
 	merges           bool
 	writesCommitText bool
+	releases         bool
 }
 
 type evalState struct {
