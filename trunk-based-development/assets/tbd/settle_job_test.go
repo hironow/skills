@@ -190,6 +190,31 @@ func TestLandUnnumbered(t *testing.T) {
 	}
 }
 
+func TestNothingLeavesTheQueueWithoutATrunk(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for name, do := range map[string]func(*testing.T, *trainRepo) error{
+		"a terminal or a job clears the line": func(_ *testing.T, r *trainRepo) error { return r.settle() },
+		"the first one failed":                func(_ *testing.T, r *trainRepo) error { return r.reject(r.queueBranch(1), r.shas[0]) },
+		"the first one passed":                func(_ *testing.T, r *trainRepo) error { return r.land(r.queueBranch(1), r.shas[0]) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, "", "")
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/main")
+			if err := do(t, r); err == nil || !strings.Contains(err.Error(), "main") {
+				t.Errorf("err = %v, want one about main\n%s", err, r.out)
+			}
+			if left := r.submitted(t); !slices.Equal(left, []int{1, 2}) {
+				t.Errorf("left in the queue: %v, want both\n%s", left, r.out)
+			}
+			if got := r.callsTo(t, "/comments\n") + r.callsTo(t, "/cancel\n"); got != 0 {
+				t.Errorf("%d comments and cancelled runs, want none", got)
+			}
+		})
+	}
+}
+
 func TestAnotherJobLandsTheUnnumberedCommitFirst(t *testing.T) {
 	t.Parallel()
 	r := newTrainRepo(t, newSubmissionGH(t), "")

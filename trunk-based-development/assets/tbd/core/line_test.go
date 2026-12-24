@@ -2,6 +2,7 @@ package core
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,12 @@ func TestParseLineRefs(t *testing.T) {
 	want := LineRefs{Commit: "bbb", Heads: map[string]string{"main": "aaa", "queue/" + queued: "ccc"}, Queued: []string{queued}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if err := got.CheckTrunk("main"); err != nil {
+		t.Error(err)
+	}
+	if err := got.CheckTrunk("master"); err == nil || !strings.Contains(err.Error(), "master") {
+		t.Errorf("err = %v, want one that names the missing trunk", err)
 	}
 }
 

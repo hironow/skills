@@ -128,6 +128,9 @@ func TestFollow(t *testing.T) {
 			tt.reports(t, sub, passed)
 			writeFile(t, tt.run, "", 0o600)
 		}), code: core.ExitConfigError, says: "run が分からない", not: "gh run rerun", left: 1},
+		{name: "somebody renamed the trunk", arrange: noPatience(func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			runGitOut(t, tt.bare, "branch", "--move", "main", "trunk")
+		}), code: core.ExitConfigError, says: "trunk の main が無い", left: 1},
 		{name: "the external check takes too long", file: configRelPath, arrange: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			tt.ends(t, "failure", landJobs(failedBuild, rejectWaits))
 		}, code: core.ExitNoResult, says: "ci の結果が 60 分たっても出ない", left: 1},

@@ -106,6 +106,14 @@ func ParseLineRefs(lsRemote, queuePrefix string) LineRefs {
 	return refs
 }
 
+// CheckTrunk returns an error when the trunk is not on the remote. Every submission would look as if its trunk had moved then.
+func (r LineRefs) CheckTrunk(trunk string) error {
+	if r.Heads[trunk] == "" {
+		return fmt.Errorf("リモートに trunk の %s が無い。queue には触らない。.tbd/config.yaml の trunk と、リモートの branch を確かめる", trunk)
+	}
+	return nil
+}
+
 // SubmissionName is the name of a numbered queue branch without the queue prefix.
 func SubmissionName(number int, sha string) string {
 	return strconv.Itoa(number) + "-" + sha[:min(12, len(sha))]

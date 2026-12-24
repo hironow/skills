@@ -217,7 +217,7 @@ func (t terminal) build(base string) error {
 // readLine tries again for a while: a terminal can wait for hours, and the network can fail in between.
 func (t terminal) readLine(tries int) (lineState, error) {
 	for {
-		state, err := readLine(t.root, t.cfg.QueuePrefix)
+		state, err := t.settler().readState()
 		if tries--; err == nil || tries == 0 {
 			return state, err
 		}
