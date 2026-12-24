@@ -113,13 +113,19 @@ func isReadOnly(name string, args []Word) bool {
 }
 
 // checksSyntax reports whether a shell only reads its script: -n stands in front
-// of the script.
+// of the script. +n takes that back, and an interactive shell ignores it.
 func checksSyntax(args []Word) bool {
-	end := slices.IndexFunc(args, func(w Word) bool { return !strings.HasPrefix(w.Value, "-") })
-	if end < 0 {
-		end = len(args)
+	checks := false
+	for _, a := range args {
+		switch {
+		case strings.HasPrefix(a.Value, "+") || regexp.MustCompile(`^-[a-zA-Z]*i`).MatchString(a.Value):
+			return false
+		case !strings.HasPrefix(a.Value, "-"):
+			return checks
+		}
+		checks = checks || regexp.MustCompile(patChecksSyntax).MatchString(a.Value)
 	}
-	return anyFlagMatches(args[:end], patChecksSyntax)
+	return checks
 }
 
 // onlyEditsText reports whether the scripts of sed neither run a command nor
