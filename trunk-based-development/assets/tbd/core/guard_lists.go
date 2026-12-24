@@ -155,7 +155,7 @@ func isSelected(specs []Word, name string) bool {
 		text := regexp.MustCompile(`^:(\([^)]*\)|[!^/]*)`).ReplaceAllString(spec.Value, "")
 		excludes := strings.HasPrefix(spec.Value, ":!") || strings.HasPrefix(spec.Value, ":^") || strings.HasPrefix(spec.Value, ":(exclude")
 		matches, isExact := matchesPattern(text, name, false)
-		matches = matches || text == "." || strings.HasPrefix(name, strings.TrimSuffix(text, "/")+"/") || strings.Contains(text, "$")
+		matches = matches || text == "" || text == "." || strings.HasPrefix(name, strings.TrimSuffix(text, "/")+"/") || strings.Contains(text, "$")
 		if excludes && matches && isExact {
 			return false
 		}
@@ -219,6 +219,9 @@ func (s *evalState) changeTrees(flags []string, trees []Word, recursive string) 
 		return
 	}
 	for _, tree := range trees {
+		if tree.HasExpansion && path.Base(slashPath(s.goos, tree.Value)) == ".git" {
+			s.writesGuardrail = true
+		}
 		for _, dir := range s.all() {
 			changed := resolvePath(s.goos, dir, slashPath(s.goos, tree.Value))
 			if s.holdsRepo(changed) || s.home != "" && changed == s.home+"/.git" {

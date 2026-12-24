@@ -178,3 +178,33 @@ func TestDecideGuardKnowsAScriptGluedToItsOption(t *testing.T) {
 		{`perl -pi -e's/.githooks/x/' docs/a.md`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardAsksBeforeTheRepositoryGoes(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`rm -rf "$PWD/.git"`, DecisionAsk},
+		{`rm -rf "$(git rev-parse --show-toplevel)/.git"`, DecisionAsk},
+		{`mv .git /tmp/g`, DecisionAsk},
+		{`mv /repo/.git /tmp/g`, DecisionAsk},
+		{`mv .githooks /tmp/g`, DecisionAsk},
+
+		{`rm -f .git/index.lock`, DecisionAllow},
+		{`rm -rf /tmp/clone`, DecisionAllow},
+		{`mv docs /tmp/g`, DecisionAllow},
+		{`ls "$PWD/.git"`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardKnowsThePathspecOfTheWholeRepository(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`git checkout HEAD~3 -- :/`, DecisionAsk},
+		{`git restore --source=HEAD~3 :/`, DecisionAsk},
+		{`git restore --source=HEAD~3 ':(top)'`, DecisionAsk},
+		{`git checkout HEAD~3 -- ':/.githooks'`, DecisionAsk},
+		{`git checkout HEAD~3 -- ':(top).githooks'`, DecisionAsk},
+		{`git restore --source=HEAD~3 :`, DecisionAsk},
+
+		{`git checkout HEAD~3 -- ':/docs'`, DecisionAllow},
+		{`git restore --source=HEAD~3 ':(top)docs'`, DecisionAllow},
+		{`git ls-files ':/' | xargs wc -l`, DecisionAllow},
+	})
+}

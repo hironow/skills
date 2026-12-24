@@ -474,6 +474,10 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
 		s.writeAllOperands(args)
 		flags, trees := splitFlags(args, noFlagTakesValue)
+		if name == "mv" {
+			trees = trees[:max(0, len(trees)-1)]
+			s.changeTrees([]string{name}, trees, name)
+		}
 		s.changeTrees(flags, trees, patChangesTree)
 	case "cp", "install", "ln":
 		flags, _ := splitFlags(args, noFlagTakesValue)
