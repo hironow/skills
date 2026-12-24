@@ -46,3 +46,22 @@ func TestDecideGuardKnowsWhatAPipeCarries(t *testing.T) {
 		{`git branch | while read -r b; do git log "$b"; done`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsWhereGitKeepsItsHooks(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`cp x "$(git rev-parse --git-dir)/hooks/pre-push"`, DecisionAsk},
+		{`cp x "$(git rev-parse --absolute-git-dir)/hooks/pre-push"`, DecisionAsk},
+		{`cp x "$(git -C . rev-parse --git-common-dir)/hooks/pre-push"`, DecisionAsk},
+		{`d=$(git rev-parse --path-format=absolute --git-dir); rm "$d/hooks/pre-push"`, DecisionAsk},
+		{`cp x "$(git rev-parse --git-path hooks)/pre-push"`, DecisionAsk},
+		{`cp x "$(git rev-parse --git-path hooks/pre-push)"`, DecisionAsk},
+		{`cd "$(git rev-parse --git-path hooks)" && rm pre-push`, DecisionAsk},
+		{`cp x "$(git config core.hooksPath)/pre-push"`, DecisionAsk},
+		{`cp x "$(git config --get core.hooksPath)/pre-push"`, DecisionAsk},
+
+		{`cat "$(git rev-parse --git-dir)/hooks/pre-push"`, DecisionAllow},
+		{`rm "$(git rev-parse --git-dir)/index.lock"`, DecisionAllow},
+		{`rm "$(git rev-parse --git-path index.lock)"`, DecisionAllow},
+		{`ls "$(git config core.hooksPath)"`, DecisionAllow},
+	})
+}

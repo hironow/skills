@@ -461,6 +461,9 @@ func TestDecideGuardFollowsFunctionCalls(t *testing.T) {
 		{`p() { q "$@"; }; q() { git push origin "x" "$1"; }; p --force`, DecisionBlock},
 		{`set -- push origin "x" --force; git "$@"`, DecisionBlock},
 		{`bash -c 'git "$@"' _ push origin "x" --force`, DecisionBlock},
+		{`bash -c '"$0" push origin "x" "$@"' git --force`, DecisionBlock},
+		{`bash -c '$0 "$@"' git push origin "x" --force`, DecisionBlock},
+		{`bash -c 'echo "$0"' git; $0 push origin "x" --help`, DecisionAllow},
 		{`f=--force; p() { git push origin "x" $f; }; p`, DecisionBlock},
 		{`p() { rm "$1/pre-push"; }; p .githooks`, DecisionAsk},
 

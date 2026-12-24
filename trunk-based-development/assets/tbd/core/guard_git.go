@@ -123,6 +123,20 @@ func (s *evalState) judgeRestoredPaths(sub string, args []Word) {
 	}
 }
 
+// printGitPaths prints the paths by which rev-parse tells where the hooks are.
+func (s *evalState) printGitPaths(args []Word) {
+	for i, a := range args {
+		switch a.Value {
+		case "--git-dir", "--absolute-git-dir", "--git-common-dir":
+			s.print(".git\n")
+		case "--git-path":
+			if i+1 < len(args) {
+				s.print(".git/" + args[i+1].Value + "\n")
+			}
+		}
+	}
+}
+
 // defineAlias records a git alias and judges its command as it stands.
 func (s *evalState) defineAlias(key, value string) {
 	name, ok := strings.CutPrefix(strings.ToLower(key), "alias.")

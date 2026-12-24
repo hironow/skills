@@ -798,6 +798,8 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.writesCommitText = true
 	case "apply", "am":
 		s.readsPatch = s.readsPatch || !anyLineMatches(flags, patReadsPatchOnly)
+	case "rev-parse":
+		s.printGitPaths(args)
 	case "worktree":
 		s.judgeWorktree(args)
 	case "merge":
@@ -836,6 +838,9 @@ func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
 	}
 	reads := len(operands) == 1 && !operands[0].HasExpansion && !xargsAppends && !anyLineMatches(flags, patConfigWrites)
 	s.changesHooksPath = s.changesHooksPath || !reads
+	if reads {
+		s.print(".githooks\n")
+	}
 }
 
 func (s *evalState) judgeGh(args []Word) {

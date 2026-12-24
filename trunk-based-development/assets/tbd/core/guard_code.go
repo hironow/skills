@@ -157,7 +157,12 @@ func (s *evalState) noteUnread(code []Word) {
 func (s *evalState) judgeShell(args []Word) {
 	code, operands := shellCode(args)
 	if code != nil {
+		changes := len(s.journal)
+		if len(operands) > 0 {
+			s.setCurrent("0", [][]string{{operands[0].Value}}, false)
+		}
 		s.judgeShellCode(code, operands[min(1, len(operands)):]...)
+		s.undoChanges(changes)
 	}
 	valueNext := false
 	for i, a := range args {
