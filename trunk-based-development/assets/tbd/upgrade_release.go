@@ -23,9 +23,9 @@ func ownTemplates(dir string, s core.InitSettings) (map[string]core.TreeFile, er
 	return readFolder(dir)
 }
 
-func downloadRelease(lock core.Lock, dir string, assets []string) error {
-	tag := lock.TagPrefix + lock.Version
-	args := []string{"release", "download", tag, "--repo", lock.ReleaseRepo, "--dir", dir}
+func downloadRelease(release core.Release, dir string, assets []string) error {
+	tag := release.TagPrefix + release.Version
+	args := []string{"release", "download", tag, "--repo", release.ReleaseRepo, "--dir", dir}
 	for _, name := range assets {
 		args = append(args, "--pattern", name)
 	}

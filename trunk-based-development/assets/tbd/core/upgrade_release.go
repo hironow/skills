@@ -37,11 +37,11 @@ func UpgradeArgs(lockPath string, args []string) bool {
 	return len(args) == 1 && IsReleaseVersion(args[0])
 }
 
-// LockInUse reads the lock of a repository's files.
-func LockInUse(files map[string]TreeFile) (Lock, error) {
+// LockInUse reads which release a repository runs, from the lock among its files.
+func LockInUse(files map[string]TreeFile) (Release, error) {
 	lock, ok := files[LockPath]
 	if !ok {
-		return Lock{}, errors.New(LockPath + " がない。初めて入れるときと v1 から替えるときは、スキルの SKILL.md の手順による")
+		return Release{}, errors.New(LockPath + " がない。初めて入れるときと v1 から替えるときは、スキルの SKILL.md の手順による")
 	}
 	return ParseLockOfAnyRelease(string(lock.Data))
 }
@@ -58,7 +58,7 @@ func InitArgs(s InitSettings, help string) []string {
 
 // CheckNextLock refuses the lock of another version than the one wanted, and one that would move the repository to another
 // publisher or change what the version in use is.
-func CheckNextLock(current, next Lock, version string) error {
+func CheckNextLock(current, next Release, version string) error {
 	if next.Version != version {
 		return fmt.Errorf("lock の版が %s で、%s ではない", next.Version, version)
 	}
@@ -73,13 +73,13 @@ func CheckNextLock(current, next Lock, version string) error {
 }
 
 // CheckReleaseBinary compares the digest of the binary for a system with the one that the lock pins.
-func CheckReleaseBinary(lock Lock, goos, goarch, digest string) error {
-	want, ok := lock.DigestFor(goos, goarch)
+func CheckReleaseBinary(release Release, goos, goarch, digest string) error {
+	want, ok := release.DigestFor(goos, goarch)
 	if !ok {
 		return fmt.Errorf("%s/%s 用の tbd はない", goos, goarch)
 	}
 	if digest != want {
-		return fmt.Errorf("%s の sha256 が、版 %s の lock と違う", ReleaseBinaryName(goos, goarch), lock.Version)
+		return fmt.Errorf("%s の sha256 が、版 %s の lock と違う", ReleaseBinaryName(goos, goarch), release.Version)
 	}
 	return nil
 }

@@ -6,7 +6,8 @@ import (
 	"strings"
 )
 
-type Lock struct {
+// Release says where a release of tbd is, and what its binary for each system must be.
+type Release struct {
 	Version            string
 	ReleaseRepo        string
 	TagPrefix          string
@@ -16,20 +17,55 @@ type Lock struct {
 	SHA256WindowsAMD64 string
 }
 
+type Lock struct {
+	Release
+}
+
 const (
 	patSHA256      = `^[0-9a-f]{64}$`
 	patReleaseRepo = `^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`
-	patSafeLockVal = `^[A-Za-z0-9._/+-]+$`
+	// patSafeLockVal allows no two dots in a row.
+	patSafeLockVal = `^(\.?[A-Za-z0-9_/+-]+)+\.?$`
 )
 
-func ParseLock(data string) (Lock, error) { return parseLock(data, true) }
+// lockField is one line of the lock: its key, where its value belongs, and the pattern that the value has to match.
+type lockField struct {
+	key     string
+	value   *string
+	pattern string
+}
+
+func (r *Release) fields() []lockField {
+	return []lockField{
+		{"version", &r.Version, patSafeLockVal},
+		{"release_repo", &r.ReleaseRepo, patReleaseRepo},
+		{"tag_prefix", &r.TagPrefix, patSafeLockVal},
+		{"sha256_linux_amd64", &r.SHA256LinuxAMD64, patSHA256},
+		{"sha256_linux_arm64", &r.SHA256LinuxARM64, patSHA256},
+		{"sha256_darwin_arm64", &r.SHA256DarwinARM64, patSHA256},
+		{"sha256_windows_amd64", &r.SHA256WindowsAMD64, patSHA256},
+	}
+}
+
+func ParseLock(data string) (Lock, error) {
+	var lock Lock
+	if err := parseLock(data, lock.fields(), true); err != nil {
+		return Lock{}, err
+	}
+	return lock, nil
+}
 
 // ParseLockOfAnyRelease reads the lock of an older or a newer release, which may have keys that this tbd does not know. It
 // takes only what says which tbd to run.
-func ParseLockOfAnyRelease(data string) (Lock, error) { return parseLock(data, false) }
+func ParseLockOfAnyRelease(data string) (Release, error) {
+	var release Release
+	if err := parseLock(data, release.fields(), false); err != nil {
+		return Release{}, err
+	}
+	return release, nil
+}
 
-func parseLock(data string, strict bool) (Lock, error) {
-	var lock Lock
+func parseLock(data string, fields []lockField, strict bool) error {
 	seen := make(map[string]bool)
 	for i, raw := range strings.Split(data, "\n") {
 		lineNo := i + 1
@@ -42,93 +78,60 @@ func parseLock(data string, strict bool) (Lock, error) {
 			if !strict {
 				continue
 			}
-			return Lock{}, fmt.Errorf("tbd.lock:%d: expected key=value", lineNo)
+			return fmt.Errorf("tbd.lock:%d: expected key=value", lineNo)
 		}
 		if seen[key] {
-			return Lock{}, fmt.Errorf("tbd.lock:%d: duplicate key %q", lineNo, key)
+			return fmt.Errorf("tbd.lock:%d: duplicate key %q", lineNo, key)
 		}
 		seen[key] = true
-		switch key {
-		case "version":
-			lock.Version = val
-		case "release_repo":
-			lock.ReleaseRepo = val
-		case "tag_prefix":
-			lock.TagPrefix = val
-		case "sha256_linux_amd64":
-			lock.SHA256LinuxAMD64 = val
-		case "sha256_linux_arm64":
-			lock.SHA256LinuxARM64 = val
-		case "sha256_darwin_arm64":
-			lock.SHA256DarwinARM64 = val
-		case "sha256_windows_amd64":
-			lock.SHA256WindowsAMD64 = val
-		default:
-			if strict {
-				return Lock{}, fmt.Errorf("tbd.lock:%d: unknown key %q", lineNo, key)
-			}
+		if known := setLockField(fields, key, val); !known && strict {
+			return fmt.Errorf("tbd.lock:%d: unknown key %q", lineNo, key)
 		}
 	}
-	if err := lock.Validate(); err != nil {
-		return Lock{}, err
-	}
-	return lock, nil
+	return checkLockFields(fields)
 }
 
-func (l Lock) Validate() error {
-	reSafeLockVal := regexp.MustCompile(patSafeLockVal)
-	reReleaseRepo := regexp.MustCompile(patReleaseRepo)
-	reSHA256 := regexp.MustCompile(patSHA256)
-	if !reSafeLockVal.MatchString(l.Version) || strings.Contains(l.Version, "..") {
-		return fmt.Errorf("tbd.lock: invalid version %q", l.Version)
-	}
-	if !reReleaseRepo.MatchString(l.ReleaseRepo) {
-		return fmt.Errorf("tbd.lock: invalid release_repo %q", l.ReleaseRepo)
-	}
-	if !reSafeLockVal.MatchString(l.TagPrefix) || strings.Contains(l.TagPrefix, "..") {
-		return fmt.Errorf("tbd.lock: invalid tag_prefix %q", l.TagPrefix)
-	}
-	digests := []struct {
-		key string
-		val string
-	}{
-		{"sha256_linux_amd64", l.SHA256LinuxAMD64},
-		{"sha256_linux_arm64", l.SHA256LinuxARM64},
-		{"sha256_darwin_arm64", l.SHA256DarwinARM64},
-		{"sha256_windows_amd64", l.SHA256WindowsAMD64},
-	}
-	for _, d := range digests {
-		if !reSHA256.MatchString(d.val) {
-			return fmt.Errorf("tbd.lock: %s must be 64 lowercase hex chars", d.key)
+func (l Lock) Validate() error { return checkLockFields(l.fields()) }
+
+func checkLockFields(fields []lockField) error {
+	for _, f := range fields {
+		if !regexp.MustCompile(f.pattern).MatchString(*f.value) {
+			return fmt.Errorf("tbd.lock: invalid %s %q", f.key, *f.value)
 		}
 	}
 	return nil
 }
 
-func (l Lock) DigestFor(goos, goarch string) (string, bool) {
+func setLockField(fields []lockField, key, val string) (known bool) {
+	for _, f := range fields {
+		if f.key == key {
+			*f.value = val
+			return true
+		}
+	}
+	return false
+}
+
+func (r Release) DigestFor(goos, goarch string) (string, bool) {
 	switch goos + "/" + goarch {
 	case "linux/amd64":
-		return l.SHA256LinuxAMD64, true
+		return r.SHA256LinuxAMD64, true
 	case "linux/arm64":
-		return l.SHA256LinuxARM64, true
+		return r.SHA256LinuxARM64, true
 	case "darwin/arm64":
-		return l.SHA256DarwinARM64, true
+		return r.SHA256DarwinARM64, true
 	case "windows/amd64":
-		return l.SHA256WindowsAMD64, true
+		return r.SHA256WindowsAMD64, true
 	default:
 		return "", false
 	}
 }
 
-func FormatLock(l Lock) string {
+func FormatLock(lock Lock) string {
 	var b strings.Builder
 	b.WriteString("# Managed by tbd. Do not edit manually.\n")
-	b.WriteString("version=" + l.Version + "\n")
-	b.WriteString("release_repo=" + l.ReleaseRepo + "\n")
-	b.WriteString("tag_prefix=" + l.TagPrefix + "\n")
-	b.WriteString("sha256_linux_amd64=" + l.SHA256LinuxAMD64 + "\n")
-	b.WriteString("sha256_linux_arm64=" + l.SHA256LinuxARM64 + "\n")
-	b.WriteString("sha256_darwin_arm64=" + l.SHA256DarwinARM64 + "\n")
-	b.WriteString("sha256_windows_amd64=" + l.SHA256WindowsAMD64 + "\n")
+	for _, f := range lock.fields() {
+		b.WriteString(f.key + "=" + *f.value + "\n")
+	}
 	return b.String()
 }

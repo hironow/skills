@@ -24,7 +24,7 @@ def plan : String → String := tbd "core/upgrade_plan.go"
 def terms : List (Entry Term Ctx) := [
   { id := release, label := "リリース", context := .version,
     gloss := "tbd の 1 つの版。OS と CPU ごとの tbd と、それを固定する lock からなる。",
-    anchors := [tbd "core/lock.go" "ReleaseRepo "] },
+    anchors := [tbd "core/lock.go" "type Release struct {"] },
   { id := external, label := "外から取る物", context := .version,
     gloss := "リポジトリで tbd が動くのに要るが、リリースには入っていない物。gh と actions/checkout。",
     defDeps := [release], anchors := [tbd "templates/shim/ensure-gh" "sha256 mismatch"] },

@@ -43,8 +43,8 @@ type upgrader struct {
 	// program is the file of this tbd.
 	program        string
 	stdout, stderr io.Writer
-	// download puts the named assets of the release that a lock names into dir.
-	download func(lock core.Lock, dir string, assets []string) error
+	// download puts the named assets of a release into dir.
+	download func(release core.Release, dir string, assets []string) error
 	// templatesOf has the release binary bin write its parts into the empty folder dir.
 	templatesOf func(bin, dir string, s core.InitSettings) (map[string]core.TreeFile, error)
 	// run runs a release binary in dir.
@@ -130,7 +130,7 @@ func (u upgrader) toThisRelease(root, lockPath string) int {
 
 // upgradePlan is what an upgrade knows before it writes the first file.
 type upgradePlan struct {
-	current, next core.Lock
+	current, next core.Release
 	settings      core.InitSettings
 	ours          map[string]core.TreeFile
 	changes       []core.UpgradeChange
@@ -142,10 +142,11 @@ func (u upgrader) plan(root, lockPath string) (upgradePlan, error) {
 	if err != nil {
 		return none, err
 	}
-	next, err := core.ParseLock(string(lockText))
+	lock, err := core.ParseLock(string(lockText))
 	if err != nil {
 		return none, err
 	}
+	next := lock.Release
 	if err := u.checkBinary(next, u.program); err != nil {
 		return none, fmt.Errorf("動いている tbd が、渡された lock のものではない: %w", err)
 	}
@@ -211,7 +212,7 @@ func (u upgrader) apply(root string, p upgradePlan) (core.UpgradeOutcome, error)
 }
 
 // templatesInUse gets the release that the repository runs, and has it write the parts that the repository started from.
-func (u upgrader) templatesInUse(dir string, current core.Lock, s core.InitSettings) (map[string]core.TreeFile, error) {
+func (u upgrader) templatesInUse(dir string, current core.Release, s core.InitSettings) (map[string]core.TreeFile, error) {
 	assets, empty := filepath.Join(dir, "assets"), filepath.Join(dir, "parts")
 	if err := errors.Join(os.MkdirAll(assets, 0o750), os.MkdirAll(empty, 0o750)); err != nil {
 		return nil, err
@@ -227,12 +228,12 @@ func (u upgrader) templatesInUse(dir string, current core.Lock, s core.InitSetti
 	return u.templatesOf(bin, empty, s)
 }
 
-func (u upgrader) checkBinary(lock core.Lock, path string) error {
+func (u upgrader) checkBinary(release core.Release, path string) error {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: this program, or a release that tbd has downloaded
 	if err != nil {
 		return err
 	}
-	return core.CheckReleaseBinary(lock, u.goos, u.goarch, core.SHA256Hex(data))
+	return core.CheckReleaseBinary(release, u.goos, u.goarch, core.SHA256Hex(data))
 }
 
 // report names every change, and shows how a workflow or a conflicting file differs from the new template: `tbd drift`

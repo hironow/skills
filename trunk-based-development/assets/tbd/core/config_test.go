@@ -109,7 +109,7 @@ func TestUnionSensitivePatterns(t *testing.T) {
 
 func TestLockRoundTripAndErrors(t *testing.T) {
 	hex := strings.Repeat("a1", 32)
-	want := Lock{
+	want := Lock{Release: Release{
 		Version:            "0.1.0",
 		ReleaseRepo:        "owner/repo",
 		TagPrefix:          "tbd/v",
@@ -117,7 +117,7 @@ func TestLockRoundTripAndErrors(t *testing.T) {
 		SHA256LinuxARM64:   hex,
 		SHA256DarwinARM64:  hex,
 		SHA256WindowsAMD64: hex,
-	}
+	}}
 	got, err := ParseLock(FormatLock(want))
 	if err != nil {
 		t.Fatalf("ParseLock failed: %v", err)
@@ -232,7 +232,7 @@ func TestCompileConfigTakesTheListsOfTheRepository(t *testing.T) {
 
 func TestLockRefusesUnsafeValues(t *testing.T) {
 	hex := strings.Repeat("a1", 32)
-	valid := Lock{Version: "0.1.0", ReleaseRepo: "o/r", TagPrefix: "tbd/v", SHA256LinuxAMD64: hex, SHA256LinuxARM64: hex, SHA256DarwinARM64: hex, SHA256WindowsAMD64: hex}
+	valid := Lock{Release: Release{Version: "0.1.0", ReleaseRepo: "o/r", TagPrefix: "tbd/v", SHA256LinuxAMD64: hex, SHA256LinuxARM64: hex, SHA256DarwinARM64: hex, SHA256WindowsAMD64: hex}}
 	if err := valid.Validate(); err != nil {
 		t.Fatal(err)
 	}

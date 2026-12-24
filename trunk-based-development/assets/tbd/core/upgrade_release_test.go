@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func releaseLock(version string) Lock {
-	return Lock{
+func someRelease(version string) Release {
+	return Release{
 		Version: version, ReleaseRepo: "o/r", TagPrefix: "tbd/v",
 		SHA256LinuxAMD64: SHA256Hex([]byte("la " + version)), SHA256LinuxARM64: SHA256Hex([]byte("lr " + version)),
 		SHA256DarwinARM64: SHA256Hex([]byte("da " + version)), SHA256WindowsAMD64: SHA256Hex([]byte("wa " + version)),
@@ -15,18 +15,18 @@ func releaseLock(version string) Lock {
 }
 
 func TestParseLockOfAnyRelease(t *testing.T) {
-	lock := releaseLock("2.0.0")
-	newer := FormatLock(lock) + "gh_version=9.9.9\nno value\n"
-	if got, err := ParseLockOfAnyRelease(newer); err != nil || got != lock {
+	release := someRelease("2.0.0")
+	newer := FormatLock(Lock{Release: release}) + "gh_version=9.9.9\nno value\n"
+	if got, err := ParseLockOfAnyRelease(newer); err != nil || got != release {
 		t.Errorf("a lock with what this tbd does not know = %+v, %v", got, err)
 	}
-	if _, err := ParseLock(FormatLock(lock) + "gh_version=9.9.9\n"); err == nil {
+	if _, err := ParseLock(FormatLock(Lock{Release: release}) + "gh_version=9.9.9\n"); err == nil {
 		t.Error("ParseLock must refuse a key it does not know")
 	}
 	for name, text := range map[string]string{
-		"a missing digest": strings.Replace(FormatLock(lock), "sha256_linux_arm64=", "other=", 1),
-		"a version twice":  FormatLock(lock) + "version=3.0.0\n",
-		"a bad repository": strings.Replace(FormatLock(lock), "o/r", "o/r/x", 1),
+		"a missing digest": strings.Replace(FormatLock(Lock{Release: release}), "sha256_linux_arm64=", "other=", 1),
+		"a version twice":  FormatLock(Lock{Release: release}) + "version=3.0.0\n",
+		"a bad repository": strings.Replace(FormatLock(Lock{Release: release}), "o/r", "o/r/x", 1),
 	} {
 		if _, err := ParseLockOfAnyRelease(text); err == nil {
 			t.Errorf("accepted a lock with %s", name)
@@ -35,29 +35,29 @@ func TestParseLockOfAnyRelease(t *testing.T) {
 }
 
 func TestCheckNextLock(t *testing.T) {
-	current := releaseLock("1.0.0")
-	if err := CheckNextLock(current, releaseLock("2.0.0"), "2.0.0"); err != nil {
+	current := someRelease("1.0.0")
+	if err := CheckNextLock(current, someRelease("2.0.0"), "2.0.0"); err != nil {
 		t.Error(err)
 	}
 	if err := CheckNextLock(current, current, "1.0.0"); err != nil {
 		t.Errorf("the lock in use: %v", err)
 	}
-	otherRepo, otherPrefix, sameVersion := releaseLock("2.0.0"), releaseLock("2.0.0"), releaseLock("1.0.0")
+	otherRepo, otherPrefix, sameVersion := someRelease("2.0.0"), someRelease("2.0.0"), someRelease("1.0.0")
 	otherRepo.ReleaseRepo = "o/fork"
 	otherPrefix.TagPrefix = "v"
 	sameVersion.SHA256DarwinARM64 = SHA256Hex([]byte("other"))
-	for name, next := range map[string]Lock{"repository": otherRepo, "tag prefix": otherPrefix, "digest for the same version": sameVersion} {
+	for name, next := range map[string]Release{"repository": otherRepo, "tag prefix": otherPrefix, "digest for the same version": sameVersion} {
 		if err := CheckNextLock(current, next, next.Version); err == nil {
 			t.Errorf("a lock with another %s was accepted", name)
 		}
 	}
-	if err := CheckNextLock(current, releaseLock("3.0.0"), "2.0.0"); err == nil {
+	if err := CheckNextLock(current, someRelease("3.0.0"), "2.0.0"); err == nil {
 		t.Error("the lock of another version was accepted")
 	}
 }
 
 func TestCheckReleaseBinary(t *testing.T) {
-	lock := releaseLock("1.0.0")
+	release := someRelease("1.0.0")
 	for _, tt := range []struct{ goos, goarch, data, name string }{
 		{"linux", "amd64", "la 1.0.0", "tbd-linux-amd64"},
 		{"linux", "arm64", "lr 1.0.0", "tbd-linux-arm64"},
@@ -67,14 +67,14 @@ func TestCheckReleaseBinary(t *testing.T) {
 		if got := ReleaseBinaryName(tt.goos, tt.goarch); got != tt.name {
 			t.Errorf("ReleaseBinaryName(%s, %s) = %s", tt.goos, tt.goarch, got)
 		}
-		if err := CheckReleaseBinary(lock, tt.goos, tt.goarch, SHA256Hex([]byte(tt.data))); err != nil {
+		if err := CheckReleaseBinary(release, tt.goos, tt.goarch, SHA256Hex([]byte(tt.data))); err != nil {
 			t.Error(err)
 		}
-		if err := CheckReleaseBinary(lock, tt.goos, tt.goarch, SHA256Hex([]byte("other"))); err == nil {
+		if err := CheckReleaseBinary(release, tt.goos, tt.goarch, SHA256Hex([]byte("other"))); err == nil {
 			t.Errorf("a changed %s was accepted", tt.name)
 		}
 	}
-	if err := CheckReleaseBinary(lock, "plan9", "386", ""); err == nil {
+	if err := CheckReleaseBinary(release, "plan9", "386", ""); err == nil {
 		t.Error("a system tbd has no binary for was accepted")
 	}
 }
@@ -117,8 +117,8 @@ func TestUpgradeStepsLeft(t *testing.T) {
 }
 
 func TestLockInUse(t *testing.T) {
-	lock := releaseLock("1.0.0")
-	if got, err := LockInUse(map[string]TreeFile{LockPath: {Data: []byte(FormatLock(lock) + "later=1\n")}}); err != nil || got != lock {
+	release := someRelease("1.0.0")
+	if got, err := LockInUse(map[string]TreeFile{LockPath: {Data: []byte(FormatLock(Lock{Release: release}) + "later=1\n")}}); err != nil || got != release {
 		t.Errorf("LockInUse = %+v, %v", got, err)
 	}
 	if _, err := LockInUse(map[string]TreeFile{}); err == nil || !strings.Contains(err.Error(), "SKILL.md") {
