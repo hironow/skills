@@ -3,19 +3,19 @@
 // 変更は N 件。列に入った変更は、列の最後の変更の上に積んで、すぐ検査する。SHA は、下にある変更の並び (chain) で表す。
 // 検査は、chain の中に BAD の変更が 1 つでもあれば落ちる。
 // 列の状態と、反映や手放しは、1 回の push で一緒に書く。間に誰かが書けば push は断られるので、1 つの手順とみなす。
-// 検査が終わった run は、結果を列に書いてから、列の先頭を片付ける (settle)。片付けるものが無くなったら終わる。
-// 枝を消すと取り下げになる。枝を消したことで動く job も、先頭を片付ける。取り下げた人は、変更の run を止めることもある。
+// 検査が終わった run は、結果を列に書いてから、列を片付ける (settle)。片付けるものが無くなったら終わる。
+// 枝を消すと取り下げになる。枝を消したことで動く job も、列を片付ける。取り下げた人は、変更の run を止めることもある。
 // 凍結中は、指定したコミットだけを反映する。
 // 列から外れた変更は、待っている端末が、列の最後に積み直す。
 // 列を通らない反映 (特急、自動の revert) が 1 回だけ起き、trunk を進める。
 // runner も 1 回だけ落ちる。検査中なら、その検査は結果なしになる。片付けの途中なら、その job は、人がやり直すまで止まる。
 //
 // スイッチ:
-//   KEEP_SETTLING   run は、先頭を 1 つ片付けた後も、次の先頭を続けて片付ける
+//   KEEP_SETTLING   run は、1 つ片付けた後も、次を続けて片付ける
 //   FAIL_IN_TURN    検査に落ちた変更は、下にある変更がすべて trunk に入ってから不合格にする
-//   DROP_WITHDRAWN  先頭の枝が無ければ、上に積んだ変更ごと列から外す
-//   ON_THE_TRUNK    指定したコミットを反映するのは、trunk の真上にある時だけである
-//   ON_UNFREEZE     凍結を解いた job も、先頭を片付ける
+//   DROP_WITHDRAWN  枝が無くなった変更は、上に積んだ変更ごと列から外す
+//   ON_THE_TRUNK    指定したコミットも、反映するのは先頭にいて trunk の真上にある時だけである
+//   ON_UNFREEZE     凍結を解いた job も、列を片付ける
 //   LAND_TOGETHER   上の変更の検査が通れば、下の変更の結果を待たずに、まとめて反映する
 //   RUNNER_DIES     runner が落ちることがある。3 件で true も全状態 (約 207 万) を確かめたが、遅いので、2 件で確かめる
 module tbd_merge_train {
@@ -36,7 +36,7 @@ module tbd_merge_train {
     place: int -> Place, chain: int -> List[int], line: List[int], trunk: List[int], frozen: bool,
     // entry は、queue に枝がある変更。gone は、取り下げられた変更。checked は、最後に出したコミットが検査に通った変更。
     entry: Set[int], gone: Set[int], checked: Set[int],
-    // settling は、先頭を片付けている job。0 は、凍結、指定、取り下げで動く job。stopped は、その途中で runner が落ちた job。
+    // settling は、列を片付けている job。0 は、凍結、指定、取り下げで動く job。stopped は、その途中で runner が落ちた job。
     settling: Set[int], stopped: Set[int], lost: bool,
     outside: bool, submissions: int -> int, designated: Set[int],
   }
@@ -112,26 +112,33 @@ module tbd_merge_train {
   // trunk が、i の下にない変更で進んだ。
   def stale(i: int): bool = s.trunk.length() >= s.chain.get(i).length() or s.chain.get(i).slice(0, s.trunk.length()) != s.trunk
 
-  // 先頭で片付けられることを 1 つする。無ければ、この job は終わる。
+  def topMayLand: bool = {
+    val top = s.line[s.line.length() - 1]
+    at(top, Passed) and s.entry.contains(top) and not(stale(top))
+  }
+
+  // 片付けられることを 1 つする。無ければ、この job は終わる。取り下げられた変更は、列のどこにいても先に外す。
+  // 凍結中も、反映のほかは片付ける。
   action settle(job: int): bool = all {
     s.settling.contains(job),
     val ends = s.settling.exclude(Set(job))
     val goesOn = if (KEEP_SETTLING) s.settling else ends
-    val urgent = s.designated.filter(i => at(i, Passed) and s.entry.contains(i) and (ON_THE_TRUNK implies s.chain.get(i) == s.trunk.append(i)))
-    if (s.frozen and urgent != Set()) {
-      nondet i = urgent.oneOf()
+    val gone = s.line.select(i => not(s.entry.contains(i)))
+    val onTop = if (ON_THE_TRUNK or not(s.frozen)) Set() else s.designated.filter(i => at(i, Passed) and s.entry.contains(i))
+    if (onTop != Set()) {
+      nondet i = onTop.oneOf()
       s' = { ...landed([i]), settling: goesOn }
     }
-    else if (s.line.length() == 0 or s.frozen) s' = { ...s, settling: ends }
+    else if (LAND_TOGETHER and not(s.frozen) and s.line.length() > 0 and topMayLand) s' = { ...landed(s.line), settling: goesOn }
+    else if (DROP_WITHDRAWN and gone.length() > 0) s' = { ...without(gone[0], Withdrawn), settling: goesOn }
+    else if (s.line.length() == 0) s' = { ...s, settling: ends }
     else {
       val i = s.line[0]
-      val top = s.line[s.line.length() - 1]
-      if (LAND_TOGETHER and at(top, Passed) and s.entry.contains(top) and not(stale(i))) s' = { ...landed(s.line), settling: goesOn }
-      else if (not(s.entry.contains(i))) s' = if (DROP_WITHDRAWN) { ...without(i, Withdrawn), settling: goesOn } else { ...s, settling: ends }
-      else if (at(i, Passed) and s.chain.get(i) == s.trunk.append(i)) s' = { ...landed([i]), settling: goesOn }
+      if (not(s.entry.contains(i))) s' = { ...s, settling: ends }
       else if (stale(i)) s' = { ...without(i, Dropped), settling: goesOn }
       else if (at(i, Failed)) s' = { ...without(i, Rejected), settling: goesOn }
       else if (at(i, NoResult)) s' = { ...without(i, Left), settling: goesOn }
+      else if (at(i, Passed) and (s.frozen implies s.designated.contains(i))) s' = { ...landed([i]), settling: goesOn }
       else s' = { ...s, settling: ends }
     },
   }
@@ -168,7 +175,7 @@ module tbd_merge_train {
   val fewSubmissions = Changes.forall(i => s.submissions.get(i) <= 1 + (if (s.outside) 1 else 0)
     + Changes.filter(j => j != i and Set(Rejected, Withdrawn, Left).contains(s.place.get(j))).size())
 
-  // 動いている run も、先頭を片付けている job も、止まった job も無く、凍結もしておらず、端末が外せる先頭も無いなら、列は空である。
+  // 動いている run も、列を片付けている job も、止まった job も無く、凍結もしておらず、端末が外せる先頭も無いなら、列は空である。
   val nobodyIsLeft = (Changes.forall(i => not(at(i, Checking))) and s.settling == Set() and s.stopped == Set() and not(s.frozen)
     and not(headIsDead)) implies s.line.length() == 0
 
@@ -179,6 +186,9 @@ module merge_train {
   import tbd_merge_train(N = 3, BAD = Set(2), KEEP_SETTLING = true, FAIL_IN_TURN = true, DROP_WITHDRAWN = true, ON_UNFREEZE = true, ON_THE_TRUNK = true, LAND_TOGETHER = false, RUNNER_DIES = false).*
   run laterCheckEndsFirstTest = init.then(arrive(1)).then(arrive(2)).then(check(2)).then(settle(2)).then(check(1))
     .then(settle(1)).then(settle(1)).expect(s.trunk == [1] and at(2, Rejected))
+  run freezeKeepsOnlyTheTrunkTest = init.then(arrive(1)).then(arrive(2)).then(arrive(3)).then(check(1)).then(check(2)).then(freeze)
+    .then(withdraw(3)).then(settle(0)).expect(at(3, Withdrawn) and s.trunk == []).then(settle(1)).then(settle(2)).then(settle(0))
+    .then(designate(1)).then(settle(0)).expect(s.trunk == [1]).then(settle(0)).expect(at(2, Rejected))
 }
 
 // runner が落ちる。
@@ -204,7 +214,7 @@ module fail_at_once {
     .expect(not(onlyBadIsRejected))
 }
 
-// 取り下げられた先頭を、誰も外さない。
+// 取り下げられた変更を、誰も外さない。
 module withdrawn_stays {
   import tbd_merge_train(N = 2, BAD = Set(), KEEP_SETTLING = true, FAIL_IN_TURN = true, DROP_WITHDRAWN = false, ON_UNFREEZE = true, ON_THE_TRUNK = true, LAND_TOGETHER = false, RUNNER_DIES = false).*
   run changeAboveIsLeftTest = init.then(arrive(1)).then(arrive(2)).then(check(2)).then(settle(2)).then(withdraw(1))

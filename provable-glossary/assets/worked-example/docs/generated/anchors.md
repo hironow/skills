@@ -21,12 +21,13 @@
 | 変更番号 | `changeNumber` | `trunk-based-development/assets/tbd/core/line.go` | `func SubmissionName(` |
 | 列 | `line` | `trunk-based-development/assets/tbd/core/line.go` | `type Line struct` |
 | 検査の結果 | `checkResult` | `trunk-based-development/assets/tbd/core/queue.go` | `func EvalExternalCheck(` |
-| 追い越し | `stale` | `trunk-based-development/assets/tbd/core/queue.go` | `LandPushOvertaken` |
+| 追い越し | `stale` | `trunk-based-development/assets/tbd/core/train.go` | `case c.Base != trunk:` |
 | 承認できる人 | `approver` | `trunk-based-development/assets/tbd/core/policy.go` | `func CanApprovePermission(` |
 | 承認 | `approval` | `trunk-based-development/assets/tbd/core/approval.go` | `func Approvals(` |
 | 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func ReasonToWait(` |
 | 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
 | 取り下げ | `withdrawal` | `trunk-based-development/assets/tbd/cmd_approve_requeue.go` | `取り下げ済み` |
+| merge train | `mergeTrain` | `trunk-based-development/assets/tbd/core/train.go` | `func (l Line) Train(` |
 | sticky approval | `stickyApproval` | `trunk-based-development/assets/tbd/core/sticky_approval.go` | `func WhyApprovalDoesNotStick(` |
 | 赤 | `trunkRed` | `trunk-based-development/assets/tbd/cmd_red_gate.go` | `func runRedGateWithConfig(` |
 | 凍結 | `freeze` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `type Freeze struct {` |

@@ -142,7 +142,7 @@
 | trunk | `trunk` | queue | 変更を入れる先のブランチ (main)。同時に 1 つの変更しか進められない。 |  |  |
 | 変更 | `change` | queue | tbd land で出す、ひと続きのコミット。先頭の SHA で表す。 | trunk |  |
 | 変更番号 | `changeNumber` | queue | 変更が最初に列へ入った順の番号。出し直して SHA が変わっても、番号は変わらない。 | 変更 |  |
-| 列 | `line` | queue | 順番待ち、検査中、反映待ちの変更の並び。承認待ち、不合格、結果なしの変更は入らない。 | 変更 | 変更番号 |
+| 列 | `line` | queue | 順番待ち、検査中、反映待ちの変更の並び。承認待ちと結果なしの変更は、残っていても、ほかの変更を待たせない。 | 変更 | 変更番号 |
 | 検査の結果 | `checkResult` | queue | 1 つの SHA を、その時の trunk に対して検査した合否。遅れて届くことがある。 | 変更, trunk |  |
 | 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。rebase して別の SHA で出し直す。 | 検査の結果, trunk |  |
 | 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。 |  |  |
@@ -150,7 +150,7 @@
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
 | 取り下げ | `withdrawal` | queue | 反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。 | 変更, 反映 |  |
-| merge train | `mergeTrain` | queue | 先に入った変更の上に積んで、同時に検査する変更の並び。下の変更が抜けたら、上の変更は積み直して検査し直す。言葉は GitLab に合わせた。実装はまだ無い。 | 変更, 列, 検査の結果 | 追い越し |
+| merge train | `mergeTrain` | queue | 先に入った変更の上に積んで、同時に検査する変更の並び。下の変更が抜けたら、上の変更は積み直して検査し直す。言葉は GitLab に合わせた。 | 変更, 列, 検査の結果 | 追い越し |
 | sticky approval | `stickyApproval` | queue | rebase で SHA が変わっても、中身が同じコミットになら使える承認。言葉は Gerrit に合わせた。 | 承認, 追い越し |  |
 | 赤 | `trunkRed` | incident | trunk-red の issue が開いている間、直しのほかは検査に合格させないこと。直しは、revert か、その issue を参照するコミットだけの変更。 | trunk, 変更 | 検査の結果 |
 | 凍結 | `freeze` | incident | 障害の間、指定した SHA のほかは反映しないこと。承認できる人が宣言し、列に書いた時に始まり、終わる。 | 反映, 列, 承認できる人 | 指定 |
