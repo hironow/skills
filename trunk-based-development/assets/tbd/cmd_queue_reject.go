@@ -39,8 +39,8 @@ func runQueueReject(args []string, stderr io.Writer) int {
 	gh := newGHClient()
 	sub := newSubmission(root, cfg, refName, sha)
 	if args[0] == "drop" {
-		if _, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk); err == nil && !gitIsAncestor(root, "origin/"+cfg.Trunk, sha) {
-			sub.overtaken(trunkMoved, gh, slug, stderr)
+		if why, err := sub.whyStale(); err == nil && why != "" && sub.number != 0 {
+			sub.overtaken(why, gh, slug, stderr)
 			return core.ExitOK
 		}
 		sub.record(stderr, func(line core.Line, _ int64) core.Line { return line.Leave(sub.number, sha) })

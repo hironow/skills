@@ -9,8 +9,6 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-const trunkMoved = "検証中に trunk が先に進んだ"
-
 // submission is the commit in the queue that a CI job works on.
 type submission struct {
 	root, branch, sha string
@@ -81,7 +79,7 @@ func (s submission) whyStale() (string, error) {
 	}
 	trunk := "origin/" + s.cfg.Trunk
 	if !gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk) {
-		return trunkMoved, nil
+		return "検証中に trunk が先に進んだ", nil
 	}
 	return "", nil
 }

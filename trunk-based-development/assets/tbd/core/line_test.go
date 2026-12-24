@@ -235,3 +235,15 @@ func TestEnterSubmitsOnlyInTurn(t *testing.T) {
 		t.Errorf("the first one landed: got %+v", next)
 	}
 }
+
+func TestAbandonSparesACommitThatAnotherTerminalPushed(t *testing.T) {
+	const sha = "0123456789abcdef"
+	line := joined("a", "b").Submit(1, sha, start)
+	if got := line.Abandon(1, sha, start, nil).Ahead(2, start, nil); got != nil {
+		t.Errorf("the push failed: still ahead %v", got)
+	}
+	queued := queuedSubmissions(line)
+	if got := line.Abandon(1, sha, start, queued).Ahead(2, start, queued); got == nil {
+		t.Error("another terminal pushed the same commit, and its run goes on")
+	}
+}

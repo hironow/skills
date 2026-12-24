@@ -35,8 +35,9 @@ type LineChange struct {
 	// SHA is the commit submitted last. It is empty while the change waits for its turn.
 	SHA   string `json:"sha,omitempty"`
 	Until int64  `json:"until"`
-	// AskedAt is when SHA first asked for an approval.
+	// AskedAt is when SHA first asked for an approval. That request decides HoldFor, the seconds that it may hold the line.
 	AskedAt       int64 `json:"askedAt,omitempty"`
+	HoldFor       int64 `json:"holdFor,omitempty"`
 	HoldUntil     int64 `json:"holdUntil,omitempty"`
 	LostApprovals int   `json:"lostApprovals,omitempty"`
 	ExpiredHolds  int   `json:"expiredHolds,omitempty"`
@@ -115,7 +116,7 @@ func (l Line) Join(patch, head string, now int64, queued []string) (Line, int, J
 		switch {
 		case c.SHA == head:
 			return l, c.Number, JoinFoundRun
-		case c.AskedAt == 0 && now < c.Until:
+		case now < c.Until:
 			return l, c.Number, JoinTaken
 		}
 	}
@@ -123,7 +124,7 @@ func (l Line) Join(patch, head string, now int64, queued []string) (Line, int, J
 		if c.SHA != "" || c.Until-now < renewBelow {
 			c.Until = now + terminalLease
 		}
-		c.SHA, c.AskedAt, c.HoldUntil = "", 0, 0
+		c.SHA, c.AskedAt, c.HoldFor, c.HoldUntil = "", 0, 0, 0
 	}), c.Number, JoinWaiting
 }
 
@@ -194,17 +195,24 @@ func (l Line) Release(number int, sha string, now int64) Line {
 	return l.write(number, sha, now, func(c *LineChange) { c.Until, c.HoldUntil = now, 0 })
 }
 
-// Overtaken records that sha cannot land any more. Nobody waits in a terminal for a change that asked for an approval.
+// Abandon releases a commit that this terminal could not push, unless another terminal did.
+func (l Line) Abandon(number int, sha string, now int64, queued []string) Line {
+	if slices.Contains(queued, SubmissionName(number, sha)) {
+		return l
+	}
+	return l.Release(number, sha, now)
+}
+
+// Overtaken records that sha cannot land any more. A run that asked for an approval goes on only when it got one, and
+// nobody waits for it in a terminal.
 func (l Line) Overtaken(number int, sha string, approved bool, now int64) Line {
 	return l.write(number, sha, now, func(c *LineChange) {
 		c.Until = now + terminalLease
-		if approved {
-			c.LostApprovals++
-		}
 		if approved || c.AskedAt != 0 {
 			c.Until = now
+			c.LostApprovals++
 		}
-		c.SHA, c.AskedAt, c.HoldUntil = "", 0, 0
+		c.SHA, c.AskedAt, c.HoldFor, c.HoldUntil = "", 0, 0, 0
 	})
 }
 

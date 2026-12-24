@@ -25,6 +25,12 @@ func TestAChangeThatWaitsForItsFirstApprovalDoesNotHoldTheLine(t *testing.T) {
 	if got, _, outcome := asked.Join("a", "rebased", start, queued); outcome != JoinWaiting || got.Changes[0].AskedAt != 0 {
 		t.Errorf("rebased: got outcome %v, %+v", outcome, got.Changes[0])
 	}
+	if _, _, outcome := answered.Join("a", "rebased", start, queued); outcome != JoinTaken {
+		t.Errorf("another commit while the approved one is about to land: got outcome %v", outcome)
+	}
+	if got := asked.Overtaken(1, sha, false, start).Changes[0]; got.LostApprovals != 1 {
+		t.Errorf("it asked, and the run went on: an approval is lost even when GitHub cannot be asked: %+v", got)
+	}
 	if old := asked.Ask(1, "old", start+1).Answered(1, "old", start+1); !slices.Equal(old.Changes, asked.Changes) {
 		t.Errorf("an old run changed it: %+v", old.Changes)
 	}
@@ -65,6 +71,19 @@ func TestAPartialApprovalKeepsTheDeadlineOfTheHold(t *testing.T) {
 	queued := queuedSubmissions(again)
 	if again.Ahead(2, start+14*minute, queued) == nil || again.Ahead(2, start+15*minute, queued) != nil {
 		t.Fatalf("got %+v", again.Changes[0])
+	}
+}
+
+func TestAPartialApprovalDoesNotMakeAHoldEndless(t *testing.T) {
+	line := joined("a", "b").Submit(1, "s1", start).Overtaken(1, "s1", true, start)
+	line = line.Submit(1, "s2", start).Ask(1, "s2", start).Overtaken(1, "s2", true, start+20*minute)
+	again := line.Submit(1, "s3", start).Ask(1, "s3", start).Answered(1, "s3", start+16*minute).Ask(1, "s3", start+17*minute)
+	if got := again.Changes[0]; got.ExpiredHolds != 2 || again.Ahead(2, start+17*minute, queuedSubmissions(again)) != nil {
+		t.Errorf("the second hold expired before the answer: got %+v", got)
+	}
+	endless := again.Overtaken(1, "s3", true, start).Submit(1, "s4", start).Ask(1, "s4", start).Answered(1, "s4", start).Ask(1, "s4", start)
+	if endless.Ahead(2, start+100*24*60*minute, queuedSubmissions(endless)) == nil {
+		t.Errorf("the third hold still waits for the rest of the answer: got %+v", endless.Changes[0])
 	}
 }
 

@@ -132,6 +132,10 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 		{name: "waits for an approval", args: []string{"ask-approval"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true},
 		{name: "rejected, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true},
 		{
+			name: "the trunk moved, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t) },
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true,
+		},
+		{
 			name: "rejected, and the line cannot be written", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
 				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
 			},

@@ -340,13 +340,16 @@ cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks ac
 cmd_queue_reject.go	runQueueReject	args[0] != "drop" && args[0] != "no-result"	branch	CLI usage: rejects actions other than drop or no-result
 cmd_queue_reject.go	runQueueReject	args[0] != "no-result"	branch	CLI usage: checks action argument against "no-result"
 cmd_queue_reject.go	runQueueReject	args[0] == "drop"	branch	orchestration: deletes the remote queue branch for drop, or leaves it intact for no-result
-cmd_queue_reject.go	runQueueReject	err == nil && !gitIsAncestor(root, "origin/"+cfg.Trunk, sha)	branch	git adapter: a trunk that moved past the commit makes it overtaken, not rejected
-cmd_queue_reject.go	runQueueReject	if err == nil && !gitIsAncestor(root, "origin/"+cfg.Trunk, sha)	nesting	git adapter: a trunk that moved past the commit makes it overtaken, not rejected
 cmd_queue_reject.go	runQueueReject	len(args) != 1	branch	CLI usage: queue-reject requires exactly one action argument (drop or no-result)
 cmd_queue_reject.go	runQueueReject	len(args) != 1 || (args[0] != "drop" && args[0] != "no-result")	branch	CLI usage: validates queue-reject receives exactly drop or no-result
 cmd_queue_reject.go	runQueueReject	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is set
 cmd_queue_reject.go	runQueueReject	refName == "" || sha == ""	branch	env/event: exits with ExitConfigError when queue ref or SHA is missing
 cmd_queue_reject.go	runQueueReject	sha == ""	branch	env/event: verifies GITHUB_SHA/SHA is set
+cmd_queue_reject.go	runQueueReject	err == nil && why != ""	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
+cmd_queue_reject.go	runQueueReject	err == nil && why != "" && sub.number != 0	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
+cmd_queue_reject.go	runQueueReject	if err == nil && why != "" && sub.number != 0	nesting	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
+cmd_queue_reject.go	runQueueReject	sub.number != 0	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
+cmd_queue_reject.go	runQueueReject	why != ""	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
 cmd_queue_verify.go	runQueueVerify	!upToDate	branch	git adapter: fails fast as stale when origin/<trunk> is not an ancestor of the queue HEAD
 cmd_queue_verify.go	runQueueVerify	len(args) != 0	branch	CLI usage: queue-verify takes no positional arguments
 cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an empty commit range between origin/<trunk> and HEAD
