@@ -9,6 +9,7 @@ import (
 
 const (
 	patFindOption = `^-([HLP]|D|O\d*)$`
+	patHookName   = `^(applypatch-msg|commit-msg|fsmonitor-watchman|(pre|post|prepare)-[a-z-]+|push-to-checkout|reference-transaction|update)$`
 )
 
 // guardRails returns the files and directories of the guard rails that a search
@@ -22,7 +23,8 @@ func guardRails() []string {
 }
 
 // railsBelow returns the guard rails that a search from start reaches. extra
-// are the names of workflows that the search asks for.
+// are the files that the search asks for by name. A search inside a guard rail
+// also reaches files that no list can name.
 func (s *evalState) railsBelow(start Word, extra ...string) []foundFile {
 	var found []foundFile
 	name := strings.TrimSuffix(slashPath(s.goos, start.Value), "/")
@@ -50,9 +52,12 @@ func (s *evalState) railsBelow(start Word, extra ...string) []foundFile {
 			file := foundFile{path: strings.TrimSuffix(name+"/"+below, "/"), isDir: strings.HasSuffix(rail, "/")}
 			file.depth = strings.Count(strings.TrimSuffix("/"+below, "/"), "/")
 			found = append(found, file)
+			if inner != "" && s.guardPath.MatchString(rail+"x") && file.isDir {
+				found = append(found, foundFile{path: file.path + "/x", depth: file.depth + 1, isAny: true})
+			}
 		}
 		if len(found) == before && s.canBeGuardPath(from) {
-			found = append(found, foundFile{path: name, isDir: true}, foundFile{path: name + "/x", depth: 1})
+			found = append(found, foundFile{path: name, isDir: true}, foundFile{path: name + "/x", depth: 1, isAny: true})
 		}
 	}
 	return found
@@ -84,7 +89,7 @@ func (s *evalState) judgeFind(args []Word) {
 	if len(starts) == 0 {
 		starts = []Word{{Value: "."}}
 	}
-	var workflows []string
+	var named []string
 	changes := false
 	for i, a := range tests {
 		switch next := tests[min(i+1, len(tests)-1)]; {
@@ -97,13 +102,15 @@ func (s *evalState) judgeFind(args []Word) {
 		case a.Value == "-fprint" || a.Value == "-fprint0" || a.Value == "-fprintf" || a.Value == "-fls":
 			s.writeTarget(next)
 		case a.Value == "-name" && (path.Ext(next.Value) == ".yaml" || path.Ext(next.Value) == ".yml"):
-			workflows = append(workflows, ".github/workflows/"+next.Value)
+			named = append(named, ".github/workflows/"+next.Value)
+		case a.Value == "-name" && regexp.MustCompile(patHookName).MatchString(next.Value):
+			named = append(named, ".githooks/"+next.Value, ".git/hooks/"+next.Value)
 		}
 	}
 	patterns := map[string]filePattern{}
 	for _, start := range starts {
 		s.runsUnseenCode = s.runsUnseenCode || changes && (start.HasExpansion || s.cwdUnresolved && !isAbsOrTilde(s.goos, start.Value))
-		for _, file := range s.railsBelow(start, workflows...) {
+		for _, file := range s.railsBelow(start, named...) {
 			if !s.spend(judgeCost) {
 				return
 			}
@@ -119,7 +126,7 @@ func (s *evalState) judgeFound(tests []Word, file foundFile, patterns map[string
 		for range file.depth - i {
 			parent.path = parent.path[:strings.LastIndexByte(parent.path, '/')]
 		}
-		parent.depth, parent.isDir = i, true
+		parent.depth, parent.isDir, parent.isAny = i, true, false
 		e := findTests{words: tests, file: parent, patterns: patterns}
 		if e.list(certain); e.isPruned {
 			return

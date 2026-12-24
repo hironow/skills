@@ -59,6 +59,9 @@ func (s *evalState) judgeFd(args []Word) {
 
 // fdFinds reports whether the pattern and the filters of fd let a file through.
 func fdFinds(args []Word, flags []string, operands []Word, file foundFile) bool {
+	if file.isAny {
+		return true
+	}
 	name := path.Base(file.path)
 	for i, a := range args {
 		value := args[min(i+1, len(args)-1)].Value
@@ -108,6 +111,11 @@ func (s *evalState) listTrackedFiles(args []Word) {
 	for _, name := range s.trackedRails(specs) {
 		s.list(name)
 	}
+	for _, spec := range specs {
+		if s.canBeGuardPath(resolvePath(s.goos, s.cwd, slashPath(s.goos, spec.Value))) {
+			s.list(spec.Value)
+		}
+	}
 }
 
 // trackedRails returns the guard rails in the index that pathspecs let through.
@@ -115,7 +123,7 @@ func (s *evalState) trackedRails(specs []Word) []string {
 	var names []string
 	for _, file := range s.railsBelow(Word{Value: "."}) {
 		name := strings.TrimPrefix(file.path, "./")
-		if !file.isDir && !strings.HasPrefix(name, ".git/") && isSelected(specs, name) {
+		if !file.isDir && !strings.HasPrefix(name, ".git/") && (file.isAny || isSelected(specs, name)) {
 			names = append(names, name)
 		}
 	}

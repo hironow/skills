@@ -9,10 +9,12 @@ import (
 )
 
 // foundFile is a file or directory of the guard rails, as a search names it.
+// When it isAny, it stands for each file of its directory.
 type foundFile struct {
 	path  string
 	depth int
 	isDir bool
+	isAny bool
 }
 
 // foundCommand returns the words up to the ; or {} + that ends a command of
@@ -144,10 +146,13 @@ func (e *findTests) answer(name, argument string, isKnown bool, when answer) ans
 		return never
 	case "-maxdepth", "-mindepth":
 		if limit, err := strconv.Atoi(argument); err == nil {
-			e.isOutside = e.isOutside || name == "-maxdepth" && e.file.depth > limit || name == "-mindepth" && e.file.depth < limit
+			e.isOutside = e.isOutside || name == "-maxdepth" && e.file.depth > limit || name == "-mindepth" && e.file.depth < limit && !e.file.isAny
 		}
 		return certain
 	case "-type":
+		if e.file.isAny {
+			return perhaps
+		}
 		return answerOf(e.file.isDir && strings.Contains(argument, "d") || !e.file.isDir && strings.Contains(argument, "f"))
 	}
 	text := e.file.path
@@ -164,7 +169,7 @@ func (e *findTests) answer(name, argument string, isKnown bool, when answer) ans
 		e.patterns[name+argument] = pattern
 	}
 	switch {
-	case !isKnown || pattern.expr == nil:
+	case !isKnown || pattern.expr == nil || e.file.isAny:
 		return perhaps
 	case !pattern.isExact && pattern.expr.MatchString(text):
 		return perhaps
