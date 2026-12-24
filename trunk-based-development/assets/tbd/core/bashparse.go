@@ -538,7 +538,6 @@ func (b *astBuilder) walkIf(ic *syntax.IfClause) []ScriptEvent {
 }
 
 func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
-	reFdDup := regexp.MustCompile(patFdDup)
 	var out []Redirect
 	for _, r := range redirs {
 		target := b.convertWord(r.Word)
@@ -552,7 +551,7 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 			if !target.HasExpansion && !wordIsQuoted(r.Word) && target.Value == "!" {
 				b.hasUnseenCode = true
 			}
-			if target.HasExpansion || !reFdDup.MatchString(target.Value) {
+			if target.HasExpansion || !regexp.MustCompile(patFdDup).MatchString(target.Value) {
 				out = append(out, Redirect{Target: target, IsWrite: true})
 			}
 		case syntax.Hdoc, syntax.DashHdoc:

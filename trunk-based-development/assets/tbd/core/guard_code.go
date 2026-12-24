@@ -8,7 +8,7 @@ import (
 
 const (
 	maxCodeDepth = 8
-	maxCodeBytes = 4 * maxGuardTotalBytes
+	maxCodeBytes = 16 * maxGuardTotalBytes
 
 	patEnvSplits = `^-[a-zA-Z0]*S`
 )

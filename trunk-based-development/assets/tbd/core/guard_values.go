@@ -193,10 +193,9 @@ func (s *evalState) valuesOf(e Expansion) [][]string {
 
 // assignWords gives a variable its value for each word such as f=x behind env.
 func (s *evalState) assignWords(words []Word) {
-	reAssignment := regexp.MustCompile(patAssignment)
 	for _, w := range words {
 		s.noteHooksSwitch(w.Value)
-		if name, value, _ := strings.Cut(w.Value, "="); !w.HasExpansion && reAssignment.MatchString(w.Value) {
+		if name, value, ok := strings.Cut(w.Value, "="); ok && !w.HasExpansion && regexp.MustCompile(patAssignment).MatchString(w.Value) {
 			name = strings.TrimSuffix(name, "+")
 			s.addValue(name, []string{value})
 			s.unknownNames[name] = true
@@ -270,9 +269,8 @@ func appendTexts(texts []string, redirects []Redirect) []string {
 }
 
 func echoedText(args []Word) string {
-	reEchoFlag := regexp.MustCompile(patEchoFlag)
 	readsEscapes := false
-	for len(args) > 0 && reEchoFlag.MatchString(args[0].Value) {
+	for len(args) > 0 && strings.HasPrefix(args[0].Value, "-") && regexp.MustCompile(patEchoFlag).MatchString(args[0].Value) {
 		readsEscapes = readsEscapes || strings.Contains(args[0].Value, "e")
 		args = args[1:]
 	}

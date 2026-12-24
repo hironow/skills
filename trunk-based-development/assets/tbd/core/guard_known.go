@@ -63,7 +63,7 @@ func changesByItself(name string) bool {
 	case "PWD", "OLDPWD", "RANDOM", "SRANDOM", "SECONDS", "LINENO", "REPLY", "OPTARG", "OPTIND", "MAPFILE", "PIPESTATUS", "FUNCNAME", "DIRSTACK", "_", "@", "*":
 		return true
 	default:
-		return strings.HasPrefix(name, "BASH") || strings.HasPrefix(name, "EPOCH") || regexp.MustCompile(`^[0-9]+$`).MatchString(name)
+		return strings.HasPrefix(name, "BASH") || strings.HasPrefix(name, "EPOCH") || strings.Trim(name, "0123456789") == ""
 	}
 }
 

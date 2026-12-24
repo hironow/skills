@@ -7,15 +7,14 @@ import (
 )
 
 const (
-	patFetchValue    = `^(-[josX]|--(upload-pack|jobs|depth|shallow-since|shallow-exclude|deepen|refmap|server-option|negotiation-tip|filter|cleanup|strategy|strategy-option))$`
-	patNoBranchName  = `^(tags/|remotes/|\$)`
-	patUpdateRef     = `^-m$`
-	patRestoreValue  = `^(-s|--(source|conflict|pathspec-from-file))$`
-	patMergesOnPull  = `^(--no-(reb[a-z]*|ff)$|--reb[a-z]*=(false|no|off|0)$)`
-	patSwitchesHooks = `^(HUSKY=0|LEFTHOOK=(0|false))$`
-	patPullsPath     = `(^|/)repos/[^/]+/[^/]+/pulls/?$`
-	patAPISends      = `(^|\s)(-f|-F|--field|--raw-field|--input|(?i:-X\s*POST|--method[ =]POST))`
-	patAPIReads      = `(^|\s)(?i:-X\s*GET|--method[ =]GET)(\s|$)`
+	patFetchValue   = `^(-[josX]|--(upload-pack|jobs|depth|shallow-since|shallow-exclude|deepen|refmap|server-option|negotiation-tip|filter|cleanup|strategy|strategy-option))$`
+	patNoBranchName = `^(tags/|remotes/|\$)`
+	patUpdateRef    = `^-m$`
+	patRestoreValue = `^(-s|--(source|conflict|pathspec-from-file))$`
+	patMergesOnPull = `^(--no-(reb[a-z]*|ff)$|--reb[a-z]*=(false|no|off|0)$)`
+	patPullsPath    = `(^|/)repos/[^/]+/[^/]+/pulls/?$`
+	patAPISends     = `(^|\s)(-f|-F|--field|--raw-field|--input|(?i:-X\s*POST|--method[ =]POST))`
+	patAPIReads     = `(^|\s)(?i:-X\s*GET|--method[ =]GET)(\s|$)`
 )
 
 // hasFlag reports whether one of the flags is flag, or a beginning of it that
@@ -143,7 +142,8 @@ func (s *evalState) judgeGhAlias(flags []string, operands []Word) {
 
 // noteHooksSwitch records an environment setting that turns the hooks off.
 func (s *evalState) noteHooksSwitch(setting string) {
-	if regexp.MustCompile(patSwitchesHooks).MatchString(setting) {
+	switch setting {
+	case "HUSKY=0", "LEFTHOOK=0", "LEFTHOOK=false":
 		s.changesHooksPath = true
 	}
 }

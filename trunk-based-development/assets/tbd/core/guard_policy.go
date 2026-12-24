@@ -54,6 +54,9 @@ func stripLineContinuations(s string) string {
 }
 
 func anyLineMatches(lines []string, pattern string) bool {
+	if len(lines) == 0 {
+		return false
+	}
 	re := regexp.MustCompile(pattern)
 	for _, line := range lines {
 		if re.MatchString(line) {

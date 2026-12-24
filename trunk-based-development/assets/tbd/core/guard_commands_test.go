@@ -344,7 +344,14 @@ func TestDecideGuardReadsARepetitiveScriptToTheEnd(t *testing.T) {
 		"output in a value": repeat(`f=/tmp/outN.txt; n=$(wc -l < "$f"); echo "$f $n"`) + "git status",
 		"loops":             repeat(`for f in aN bN cN; do echo "$f"; git add "$f"; done`),
 		"subshells":         repeat(`(d=dirN; cd "$d" && git log -1 "$d")`),
-		"pipes":             repeat(`f=N; git show "$f" | while read -r l; do echo "$l $f"; done`),
+		"loop in a loop": `S=/tmp/a-long-directory-name/a-long-directory-name/a-long-directory-name/a-long-directory-name/a-long-directory-name/a-long-directory-name; T=/home/me/skills; [ -d "$S/new/skills" ] || git clone -q https://x.test/skills.git "$S/new/skills"
+for n in codebase-design domain-modeling git-guardrails grilling implement scaffold-exercises teach writing-beats writing-fragments writing-shape; do
+h=$(awk -v n=$n '$1==n{print $3}' "$S/before.txt"); p=$(git -C "$S/new/skills" ls-tree -r --name-only HEAD | grep "/$n/SKILL.md$" | head -1); d=$(dirname "$p"); u=$(git -C "$S/new/skills" rev-parse "HEAD:$d")
+for k in "d $h" "u $u"; do set -- $k; mkdir -p "$S/old/$1/$n"; git -C "$S/new/skills" archive "$2" 2>/dev/null | tar -x -C "$S/old/$1/$n" 2>/dev/null; done
+a=no; diff -r "$S/old/d/$n" "$T/$n" >/dev/null 2>&1 && a=yes; b=no; diff -r "$S/old/u/$n" "$T/$n" >/dev/null 2>&1 && b=yes
+git -C "$S/new/skills" cat-file -e "$h" 2>/dev/null || a="unknown-tree"
+printf '%-28s %-9s %-9s %-14s %s\\n' "$n" "${h:0:7}" "${u:0:7}" "$a" "$b"; done`,
+		"pipes": repeat(`f=N; git show "$f" | while read -r l; do echo "$l $f"; done`),
 	} {
 		start := time.Now()
 		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
@@ -542,7 +549,7 @@ func TestDecideGuardAsksWhenItCannotReadToTheEnd(t *testing.T) {
 	}{
 		{"text too long", strings.Repeat("echo hello\n", 8000) + `f=--force; git push origin "x" $f`, DecisionAsk},
 		{"line too long", ": " + strings.Repeat("a", maxGuardLineBytes) + `; f=--force; g"i"t push origin "x" $f`, DecisionAsk},
-		{"too many words", "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git add \"$@\"\n", 40) + `f=--force; git push origin "x" $f`, DecisionAsk},
+		{"too many words", "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git add \"$@\"\n", 400) + `f=--force; git push origin "x" $f`, DecisionAsk},
 		{"code too deep", deep, DecisionAsk},
 		{"long value", `f="--force` + strings.Repeat(" ", 5000) + `"; git push origin "x" $f`, DecisionBlock},
 		{"many values", loop + `; do git push origin "x" $f; done`, DecisionBlock},

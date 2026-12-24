@@ -110,6 +110,7 @@ type GuardLookups struct {
 }
 
 const (
+	noFlagTakesValue    = ""
 	patAssignment       = `^[A-Za-z_][A-Za-z0-9_]*\+?=`
 	patBranchKeeps      = `^(-[a-zA-Z]*[dDmMlaru]|--(delete|move|list|all|remotes|show-current|set-upstream-to|unset-upstream|edit-description|contains|no-contains|merged|no-merged|points-at)(=|$))`
 	patCheckoutCreates  = `^(-[a-zA-Z]*[bBt]|--(orphan|track)(=|$))`
@@ -400,7 +401,7 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
 		s.writeAllOperands(args)
 	case "cp", "install", "ln":
-		flags, _ := splitFlags(args, `^$`)
+		flags, _ := splitFlags(args, noFlagTakesValue)
 		if name == "ln" || name == "cp" && (anyLineMatches(flags, `^-[a-zA-Z]*[ls]`) || hasFlag(flags, "--link", "--l") || hasFlag(flags, "--symbolic-link", "--sy")) {
 			s.writeAllOperands(args)
 		}
@@ -839,8 +840,10 @@ func (s *evalState) judgeWorktree(args []Word) {
 
 // splitFlags separates the flags before -- from the operands. The word after a
 // flag that matches takesValue is neither.
+// splitFlags parts the flags of a command from its other words. A flag that
+// matches takesValue takes the next word.
 func splitFlags(args []Word, takesValue string) (flags []string, rest []Word) {
-	reTakesValue := regexp.MustCompile(takesValue)
+	var reTakesValue *regexp.Regexp
 	valueNext := false
 	for i, a := range args {
 		switch {
@@ -850,6 +853,12 @@ func splitFlags(args []Word, takesValue string) (flags []string, rest []Word) {
 			return flags, append(rest, args[i+1:]...)
 		case strings.HasPrefix(a.Value, "-"):
 			flags = append(flags, flagText(a))
+			if takesValue == noFlagTakesValue {
+				continue
+			}
+			if reTakesValue == nil {
+				reTakesValue = regexp.MustCompile(takesValue)
+			}
 			valueNext = reTakesValue.MatchString(a.Value)
 		default:
 			rest = append(rest, a)

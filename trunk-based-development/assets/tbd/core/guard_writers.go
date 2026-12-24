@@ -15,7 +15,7 @@ const (
 
 // judgeWriter judges the files that a program writes when its arguments name them.
 func (s *evalState) judgeWriter(name string, args []Word) {
-	flags, _ := splitFlags(args, `^$`)
+	flags, _ := splitFlags(args, noFlagTakesValue)
 	files := operands(args)
 	switch name {
 	case "curl":
@@ -112,7 +112,7 @@ func (s *evalState) judgeTar(args []Word) {
 	if len(args) > 0 && !strings.HasPrefix(args[0].Value, "-") {
 		args[0].Value = "-" + args[0].Value
 	}
-	flags, _ := splitFlags(args, `^$`)
+	flags, _ := splitFlags(args, noFlagTakesValue)
 	switch {
 	case anyLineMatches(flags, `^-[a-zA-Z]*x`) || hasFlag(flags, "--extract", "--ext") || hasFlag(flags, "--get", "--get"):
 		s.writeFlagValues(args, "C", "--directory")
