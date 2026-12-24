@@ -177,7 +177,7 @@ func TestTransitionsLeaveTheirInputAlone(t *testing.T) {
 
 func TestChangeNumber(t *testing.T) {
 	for name, want := range map[string]int{
-		"12-0123456789ab": 12, "0123456789ab": 0, "revert-0123456789ab": 0, "012345678901": 0,
+		"12-0123456789ab": 12, "1-0123456789ab": 1, "0123456789ab": 0, "revert-0123456789ab": 0, "012345678901": 0,
 		"0-0123456789ab": 0, "12-xyz": 0, "12-0123456789abcd": 0, "99999999999999999999-0123456789ab": 0,
 	} {
 		if got := ChangeNumber(name); got != want {
@@ -245,5 +245,48 @@ func TestAbandonSparesACommitThatAnotherTerminalPushed(t *testing.T) {
 	queued := queuedSubmissions(line)
 	if got := line.Abandon(1, sha, start, queued).Ahead(2, start, queued); got == nil {
 		t.Error("another terminal pushed the same commit, and its run goes on")
+	}
+}
+
+func TestParseLineRefs(t *testing.T) {
+	const queued = "1-0123456789ab"
+	commit, names := ParseLineRefs("aaa\trefs/heads/main\nbbb\t"+LineRef+"\nccc\trefs/heads/queue/"+queued+"\n", "queue/")
+	if commit != "bbb" || !slices.Equal(names, []string{queued}) {
+		t.Errorf("got %q and %q", commit, names)
+	}
+}
+
+func TestTheLimitsOfTimeInTheLine(t *testing.T) {
+	line := joined("a")
+	atRenewal := line.Changes[0].Until - renewBelow
+	if got, _ := join(line, "a", atRenewal); got.Changes[0].Until != line.Changes[0].Until {
+		t.Errorf("a terminal came back with %d seconds left: got %+v", renewBelow, got.Changes)
+	}
+	if got, _ := join(line, "a", atRenewal+1); got.Changes[0].Until != atRenewal+1+terminalLease {
+		t.Errorf("a terminal came back with less: got %+v", got.Changes)
+	}
+	running := line.Submit(1, "0123456789ab", start)
+	atRenewal = running.Changes[0].Until - renewBelow
+	if got := running.Renew(1, "0123456789ab", atRenewal); got.Changes[0].Until != running.Changes[0].Until {
+		t.Errorf("a run with %d seconds left: got %+v", renewBelow, got.Changes)
+	}
+	if got := running.Renew(1, "0123456789ab", atRenewal+1); got.Changes[0].Until != atRenewal+1+terminalLease {
+		t.Errorf("a run with less: got %+v", got.Changes)
+	}
+	forgetAt := line.Changes[0].Until + forgetAfter
+	for now, want := range map[int64]int{forgetAt - 1: 2, forgetAt: 1} {
+		if got, _ := join(line, "b", now); len(got.Changes) != want {
+			t.Errorf("%d seconds after the last sign of life: got %+v", now-line.Changes[0].Until, got.Changes)
+		}
+	}
+}
+
+func TestAHoldEndsAtItsTime(t *testing.T) {
+	line := joined("a").Submit(1, "0123456789ab", start)
+	line.Changes[0].HoldUntil = start + minute
+	for now, want := range map[int64]int{start + minute - 1: 0, start + minute: 1} {
+		if got := line.Renew(1, "0123456789ab", now).Changes[0].ExpiredHolds; got != want {
+			t.Errorf("%d seconds after the end: %d holds expired, want %d", now-start-minute, got, want)
+		}
 	}
 }

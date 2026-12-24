@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -135,6 +136,43 @@ func TestFreezeCommandOf(t *testing.T) {
 	} {
 		if got, ok := FreezeCommandOf(tc.comment, []string{"agent"}); got != tc.want || ok != (tc.want != FreezeCommand{}) {
 			t.Errorf("%s: %+v (%v), want %+v", tc.name, got, ok, tc.want)
+		}
+	}
+}
+
+func TestACommandCountsOnce(t *testing.T) {
+	line := NewLine()
+	line.LastCommand = 5
+	freeze := func(id int64) []FreezeCommand { return []FreezeCommand{{ID: id, Issue: 9, Verb: VerbFreeze}} }
+	if got := line.Obey(freeze(5), start, nil); got.Freeze != nil {
+		t.Errorf("the last command froze the trunk again: %+v", got.Freeze)
+	}
+	if got := line.Obey(freeze(6), start, nil); got.Freeze == nil {
+		t.Error("the next command does not count")
+	}
+}
+
+func TestWhatPeopleReadAboutAFreeze(t *testing.T) {
+	frozen, designated := NewLine(), NewLine()
+	frozen.Freeze, designated.Freeze = &Freeze{Issue: 9}, &Freeze{Issue: 9, Designated: []string{urgentSHA[:7], otherSHA[:7]}}
+	for _, tc := range []struct {
+		line Line
+		want string
+	}{
+		{NewLine(), "凍結していない"},
+		{frozen, "issue #9）。まだ何も指定していない"},
+		{designated, "aaaaaaa, bbbbbbb だけ"},
+	} {
+		if got := tc.line.FreezeStatus(); !strings.Contains(got, tc.want) {
+			t.Errorf("got %q, want %q in it", got, tc.want)
+		}
+	}
+	if got := RefusalNotice(urgentSHA, "fix: x", "queue/1-aaaaaaaaaaaa"); !strings.HasSuffix(got, "\n/tbd designate "+urgentSHA[:12]) {
+		t.Errorf("the notice does not end with the command to copy: %q", got)
+	}
+	for url, want := range map[string]int{"https://api.github.com/repos/o/r/issues/12": 12, "https://api.github.com/repos/o/r/issues/": 0, "": 0} {
+		if got := IssueOfURL(url); got != want {
+			t.Errorf("%q: got %d, want %d", url, got, want)
 		}
 	}
 }

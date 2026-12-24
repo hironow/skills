@@ -292,3 +292,159 @@ func TestIsValidReleaseTag(t *testing.T) {
 		}
 	}
 }
+
+func TestAnApprovalNamesTheCommitAndComesAfterIt(t *testing.T) {
+	const full, since = "abcdef1234567890abcdef1234567890abcdef12", "2026-12-18T10:00:00Z"
+	for _, tc := range []struct {
+		name, body, created string
+		want                bool
+	}{
+		{"in the same second", "/tbd approve abcdef1", since, true},
+		{"for another commit", "/tbd approve abcdef2", since, false},
+		{"only words", "looks good", since, false},
+	} {
+		c := IssueComment{UserLogin: "alice", UserType: "User", CreatedAt: tc.created, Body: tc.body}
+		if got := IsApprovalCandidate(c, full, since, nil); got != tc.want {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
+	}
+	for role, want := range map[string]bool{"admin": true, "maintain": true, "write": false, "triage": false, "": false} {
+		if got := CanApprovePermission(role); got != want {
+			t.Errorf("role %q: got %v", role, got)
+		}
+	}
+}
+
+func TestHasTrailerNeedsAValue(t *testing.T) {
+	for msg, want := range map[string]bool{"x\n\nReviewed-by: a\r\n": true, "x\n\nReviewed-by:  \n": false, "x\n\nReviewed-by:": false} {
+		if got := HasTrailer("Reviewed-by", msg); got != want {
+			t.Errorf("%q: got %v", msg, got)
+		}
+	}
+}
+
+func TestRevertTargets(t *testing.T) {
+	const body = "This reverts commit aaaaaaa.\nThis reverts commit bbbbbbb.\n"
+	for subject, want := range map[string][]string{
+		`Revert "x"`:    {"aaaaaaa", "bbbbbbb"},
+		`Reapply "x"`:   {"aaaaaaa", "bbbbbbb"},
+		"fix: Revert x": nil,
+	} {
+		if got := RevertTargets(subject, body); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", subject, got, want)
+		}
+	}
+	if got := RevertTargets(`Revert "x"`, "no commit named"); len(got) != 0 {
+		t.Errorf("without a commit: got %q", got)
+	}
+}
+
+func TestParseRepoSlug(t *testing.T) {
+	for url, want := range map[string]string{
+		"git@github.com:owner/repo.git\n": "owner/repo",
+		"https://github.com/owner/repo":   "owner/repo",
+		"https://github.com/owner/.git":   "",
+		"/srv/git/repo.git":               "",
+	} {
+		if got := ParseRepoSlug(url); got != want {
+			t.Errorf("%q: got %q, want %q", url, got, want)
+		}
+	}
+}
+
+func TestCheckCommitsOneRuleAtATime(t *testing.T) {
+	const issue = "feat: x #1\n"
+	cfg := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{MaxLines: intPtr(10), MaxFiles: intPtr(2)}, Policy: &RawPolicyConfig{SkipPatterns: []string{"MUTED"}}})
+	big := []NumstatEntry{{Path: "a.go", Added: 11}}
+	for _, tc := range []struct {
+		name       string
+		commit     CommitRecord
+		want       int
+		wantReason string
+	}{
+		{name: "a person's commit without an issue", commit: CommitRecord{Body: "feat: x"}, want: ExitViolation},
+		{name: "the bot's commit without an issue", commit: CommitRecord{Body: "chore: x", AuthorEmail: BotUserEmail}, want: ExitOK},
+		{name: "exactly the limits", commit: CommitRecord{Body: issue, Numstat: []NumstatEntry{{Path: "a.go", Added: 5}, {Path: "b.go", Added: 4, Deleted: 1}}}, want: ExitOK},
+		{name: "a line too many", commit: CommitRecord{Body: issue, Numstat: big}, want: ExitAwaiting, wantReason: "approval-size"},
+		{name: "a file too many", commit: CommitRecord{Body: issue, Numstat: []NumstatEntry{{Path: "a", Added: 1}, {Path: "b", Added: 1}, {Path: "c", Added: 1}}}, want: ExitAwaiting, wantReason: "approval-size"},
+		{name: "a binary file", commit: CommitRecord{Body: issue, Numstat: []NumstatEntry{{Path: "a.png", Added: 99, Binary: true}}}, want: ExitOK},
+		{name: "a lock file", commit: CommitRecord{Body: issue, Numstat: []NumstatEntry{{Path: "go.sum", Added: 99}}}, want: ExitOK},
+		{name: "a person allows the size", commit: CommitRecord{Body: issue + "\nTBD-Large-Change: a move\n", Numstat: big}, want: ExitOK},
+		{name: "an agent allows the size", commit: CommitRecord{Body: issue + "\nTBD-Large-Change: a move\nAssisted-by: agent\n", Numstat: big}, want: ExitAwaiting, wantReason: "approval-size"},
+		{name: "a person reviewed the agent's size", commit: CommitRecord{Body: issue + "\nTBD-Large-Change: a move\nAssisted-by: agent\nReviewed-by: Alice <alice@example.com>\n", Numstat: big}, want: ExitOK},
+		{name: "a skip outside the tests", commit: CommitRecord{Body: issue, ChangedFiles: []string{"a.go"}, AddedTestLines: []string{"MUTED"}}, want: ExitOK},
+		{name: "a skip in a test", commit: CommitRecord{Body: issue, ChangedFiles: []string{"a_test.go"}, AddedTestLines: []string{"MUTED"}}, want: ExitViolation},
+		{name: "a deleted test", commit: CommitRecord{Body: issue, ChangedFiles: []string{"a_test.go"}, DeletedFiles: []string{"a_test.go"}}, want: ExitViolation},
+		{name: "a deleted test with a reason", commit: CommitRecord{Body: issue + "\nTBD-Test-Change: replaced\n", ChangedFiles: []string{"a_test.go"}, DeletedFiles: []string{"a_test.go"}}, want: ExitOK},
+		{name: "a changed test and a deleted file that is none", commit: CommitRecord{Body: issue, ChangedFiles: []string{"a_test.go", "b.go"}, DeletedFiles: []string{"b.go"}}, want: ExitOK},
+		{name: "only the quarantine", commit: CommitRecord{Body: issue, ChangedFiles: []string{".tbd/quarantine"}}, want: ExitAwaiting, wantReason: "approval-quarantine"},
+		{name: "only a workflow", commit: CommitRecord{Body: issue, ChangedFiles: []string{".github/workflows/a.yaml"}}, want: ExitAwaiting, wantReason: "approval-sensitive-path"},
+	} {
+		tc.commit.SHA, tc.commit.Subject, tc.commit.Parents = "abcdef1234567", "feat: x", []string{"p"}
+		got := CheckCommits(CheckCommitsInput{CurrentCfg: cfg, Commits: []CommitRecord{tc.commit}})
+		if got.ExitCode != tc.want {
+			t.Errorf("%s: exit %d, want %d: %q", tc.name, got.ExitCode, tc.want, got.Lines)
+		}
+		var want []string
+		if tc.wantReason != "" {
+			want = []string{"TBD-APPROVAL-REASON abcdef1234567 " + tc.wantReason}
+		}
+		if !slices.Equal(got.Reasons, want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got.Reasons, want)
+		}
+	}
+}
+
+func TestARedTrunkTakesOnlyItsOwnIssue(t *testing.T) {
+	for body, want := range map[string]bool{"#10 fix": true, "fix #100, then #10": true, "fix #109": false, "fix #1": false} {
+		if got := EvalRedGate([]int{10}, []CommitRecord{{SHA: "abcdef1", Subject: "fix", Body: body}}); got.OK != want {
+			t.Errorf("%q: got %+v", body, got)
+		}
+	}
+}
+
+func TestParsePrePushStdin(t *testing.T) {
+	got, err := ParsePrePushStdin("\nrefs/heads/a 1 refs/heads/b 2\n\n")
+	if want := []PrePushRef{{LocalRef: "refs/heads/a", LocalSHA: "1", RemoteRef: "refs/heads/b", RemoteSHA: "2"}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if _, err := ParsePrePushStdin("refs/heads/a 1 refs/heads/b\n"); err == nil {
+		t.Error("three fields are accepted")
+	}
+}
+
+func TestWhoMayPushToTheTrunk(t *testing.T) {
+	for _, tc := range []struct {
+		mode, sha string
+		admin     bool
+		want      PrePushAction
+	}{
+		{"queue", "abc", false, PrePushReject},
+		{"queue", "abc", true, PrePushCheck},
+		{"direct", "abc", false, PrePushCheck},
+		{"direct", ZeroSHA, false, PrePushReject},
+		{"queue", ZeroSHA, true, PrePushReject},
+	} {
+		cfg := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Mode: strPtr(tc.mode)})
+		if got := ClassifyPrePushRef(cfg, PrePushRef{LocalSHA: tc.sha, RemoteRef: "refs/heads/main"}, tc.admin, false); got.Action != tc.want {
+			t.Errorf("%s mode, %s, admin %v: got %+v", tc.mode, tc.sha, tc.admin, got)
+		}
+	}
+}
+
+func TestShortTexts(t *testing.T) {
+	if got := ParseAddedDiffLines("+++ b/x\n+new\n-old\n same\n++i\n"); !slices.Equal(got, []string{"new", "+i"}) {
+		t.Errorf("added lines: %q", got)
+	}
+	for _, tc := range []struct {
+		limit int
+		want  string
+	}{{4, "日本語版"}, {3, "日本…"}, {1, "日"}} {
+		if got := TruncateRunes("日本語版", tc.limit); got != tc.want {
+			t.Errorf("%d characters: got %q, want %q", tc.limit, got, tc.want)
+		}
+	}
+	if got := shortSHA("abcdef12"); got != "abcdef1" {
+		t.Errorf("got %q", got)
+	}
+}
