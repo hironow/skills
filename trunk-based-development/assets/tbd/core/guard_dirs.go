@@ -12,12 +12,18 @@ const (
 
 // workDirs holds the directories that the shell can be in at a point: cwd and
 // some others. When cwdUnresolved is set, it can also be one that only the run
-// knows. lastDirs are those that cd - goes back to.
+// knows. lastDirs are those that cd - goes back to, and left those that pushd
+// left behind, the last one first.
 type workDirs struct {
 	cwd           string
 	otherDirs     []string
 	cwdUnresolved bool
 	lastDirs      []string
+	left          []workDirs
+}
+
+func (d workDirs) equals(e workDirs) bool {
+	return d.cwd == e.cwd && d.cwdUnresolved == e.cwdUnresolved && slices.Equal(d.otherDirs, e.otherDirs) && slices.EqualFunc(d.left, e.left, workDirs.equals)
 }
 
 func (d workDirs) all() []string {
@@ -46,6 +52,9 @@ func (d workDirs) or(e workDirs) workDirs {
 	}
 	if !slices.Equal(d.lastDirs, e.lastDirs) {
 		d.lastDirs = nil
+	}
+	if !slices.EqualFunc(d.left, e.left, workDirs.equals) {
+		d.left = nil
 	}
 	return d
 }
@@ -99,14 +108,34 @@ func (s *evalState) enterDirectory(w Word) {
 
 // moveShell judges cd, pushd and popd. A function with that name can run instead.
 func (s *evalState) moveShell(name string, args []Word) {
-	if name == "popd" {
-		s.cwdUnresolved = true
-		return
-	}
 	called := s.workDirs
-	s.changeDirectory(args)
+	switch {
+	case name == "cd" || name == "pushd" && len(operands(args)) == 1 && len(args) == 1 && !strings.HasPrefix(args[0].Value, "+"):
+		s.changeDirectory(args)
+		if name == "pushd" {
+			s.left = append([]workDirs{called}, called.left[:min(len(called.left), maxWorkDirs)]...)
+		}
+	case len(args) > 0 || len(s.left) == 0:
+		s.cwdUnresolved, s.left = true, nil
+	default:
+		s.returnFrom(name, called)
+	}
 	if len(s.functions[name]) > 0 {
 		s.workDirs = s.or(called)
+	}
+}
+
+// returnFrom takes the shell back to the directory that pushd left last. popd
+// forgets it, and pushd puts the one that the shell is in there.
+func (s *evalState) returnFrom(name string, called workDirs) {
+	left := called.left[1:]
+	if name == "pushd" {
+		left = append([]workDirs{called}, left...)
+	}
+	s.workDirs = called.left[0]
+	s.left, s.lastDirs = left, called.all()
+	if called.cwdUnresolved {
+		s.lastDirs = nil
 	}
 }
 

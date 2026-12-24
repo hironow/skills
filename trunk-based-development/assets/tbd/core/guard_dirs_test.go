@@ -109,3 +109,25 @@ func TestResolveGuardLookupsAsksForBothDirectories(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideGuardFollowsPushdAndPopd(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`pushd docs >/dev/null && rm old.md; popd; rm README.bak; ls .githooks`, DecisionAllow},
+		{`pushd .githooks; ls; popd; rm pre-push`, DecisionAllow},
+		{`pushd a; pushd b; popd; popd; rm x; ls .githooks`, DecisionAllow},
+		{`for d in a b; do pushd "$d"; rm x; popd; done; rm y; ls .githooks`, DecisionAllow},
+
+		{`cd .githooks; pushd /tmp; popd; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; pushd; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; pushd +1; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; pushd /; popd +0; popd; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; popd -n; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd -n /tmp; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; cd /; popd; rm pre-push`, DecisionAsk},
+		{`cd .githooks; [ -d x ] && pushd /tmp; popd; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; (popd; rm pre-push)`, DecisionAsk},
+		{`popd; rm x; ls .githooks`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; pushd /; dirs -c; popd; rm pre-push`, DecisionAsk},
+		{`cd .githooks; pushd /tmp; popd; cd -; cd -; rm pre-push`, DecisionAsk},
+	})
+}

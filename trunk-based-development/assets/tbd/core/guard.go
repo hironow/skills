@@ -478,6 +478,8 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		if movesShell(cmd, wrappers) {
 			s.moveShell(cmd.Value, args)
 		}
+	case "dirs":
+		s.left = nil
 	default:
 		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args, ev.isCertain) {
 			s.judgeWriter(name, args)
