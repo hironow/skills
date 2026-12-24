@@ -316,6 +316,10 @@ func testShimInvalidLocks(t *testing.T, repo, payloadSHA string, runShim shimRun
 	t.Run("rejects invalid tbd.lock", func(t *testing.T) {
 		badLocks := []string{
 			makeLockText("short"),
+			makeLockText(payloadSHA[1:]),
+			makeLockText(payloadSHA + "a"),
+			makeLockText(payloadSHA[1:] + "g"),
+			makeLockText(payloadSHA[1:] + "A"),
 			makeLockText(payloadSHA) + "unknown=1\n",
 			makeLockText(payloadSHA) + "version=0.1.0\n",
 		}

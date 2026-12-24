@@ -31,7 +31,7 @@ parsed=$(awk -v key="sha256_${os}_${arch}" '
   { val[k] = v }
   END {
     if (!val["version"] || !val["release_repo"] || !val["tag_prefix"] || !val[key]) exit 2
-    if (val[key] !~ /^[0-9a-f]{64}$/) exit 2
+    if (length(val[key]) != 64 || val[key] !~ /^[0-9a-f]+$/) exit 2
     printf "%s\n%s\n%s\n%s\n", val["version"], val["release_repo"], val["tag_prefix"], val[key]
   }' "$lock") || fail "invalid $lock"
 IFS=$'\n' read -r -d '' ver repo prefix sha < <(printf '%s\0' "$parsed") || true
