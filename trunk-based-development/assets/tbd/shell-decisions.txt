@@ -75,8 +75,8 @@ cmd_approve_requeue.go	settler.requeue	if code == core.ExitOK	nesting	orchestrat
 cmd_approve_requeue.go	settler.requeue	judged	branch	core tells whether a newer attempt judged the submission
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
-cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
 cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+s.slug+"/commit/"+p.SHA, branch, runURL)	pingpong	the core writes the text of the request that the shell posts
+cmd_ask_approval.go	runAskApproval	p.RequestedNowhere(failed)	pingpong	orchestration: core.ApprovalPlan.RequestedNowhere judges what the shell could not write
 cmd_audit.go	auditBranches	!strings.HasPrefix(b, cfg.QueuePrefix)	branch	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
 cmd_audit.go	auditBranches	core.ClassifyAuditBranch(cfg, in)	pingpong	pingpong: FilterAuditBranchNames selects remote branches to inspect with git before ClassifyAuditBranch classifies the collected inputs
 cmd_audit.go	auditBranches	if !strings.HasPrefix(b, cfg.QueuePrefix)	nesting	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches

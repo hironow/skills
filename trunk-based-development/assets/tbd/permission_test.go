@@ -56,6 +56,33 @@ func TestTheApprovalIsRequestedOnce(t *testing.T) {
 	}
 }
 
+func TestTheApprovalIsRequestedWhereItCanBe(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name, approve string
+		wantPost      bool
+		wantCode      int
+	}{
+		{"one number takes no comment", "%[1]s 404 2", true, core.ExitOK},
+		{"no number takes a comment", "%[1]s 404", false, core.ExitViolation},
+		{"no number of another commit takes a comment", strings.Repeat("0", 40) + " 404\n%[1]s 2", true, core.ExitViolation},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newSubmittedRepo(t, gh, "1-%s")
+			r.env["APPROVE"] = fmt.Sprintf(tc.approve, r.verified)
+			code, out, errOut := r.tbd(t, "ask-approval")
+			if got := r.called(t, "/issues/2/comments\n"); got != tc.wantPost || code != tc.wantCode {
+				t.Errorf("posted %v, exit %d, want %v and %d\nout=%s\nerr=%s", got, code, tc.wantPost, tc.wantCode, out, errOut)
+			}
+			if !strings.Contains(errOut, "#404") {
+				t.Errorf("does not say which number takes no comment: %s", errOut)
+			}
+		})
+	}
+}
+
 func TestAdminsAndMaintainersMayApprove(t *testing.T) {
 	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"

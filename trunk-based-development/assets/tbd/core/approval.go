@@ -59,6 +59,11 @@ func (p ApprovalPlan) Requested(comments []IssueComment, now time.Time) bool {
 	})
 }
 
+// RequestedNowhere reports whether nobody is asked, because the request could not be written on so many of the issues.
+func (p ApprovalPlan) RequestedNowhere(failed int) bool {
+	return failed > 0 && failed == len(p.Issues)
+}
+
 func (p ApprovalPlan) title() string {
 	return "⏳ 人の承認待ち（TBD-AWAITING-APPROVAL " + p.Short + "）"
 }
