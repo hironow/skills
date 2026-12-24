@@ -103,3 +103,18 @@ func TestDecideGuardJudgesSubstitutionsInEveryPlace(t *testing.T) {
 		{`case $x in $(cat .githooks/pre-push)) ;; esac`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardFollowsTheInputThatAFileStandsFor(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"cp /dev/stdin /tmp/a.sh <<'EOF'\ngit push -f\nEOF\nbash /tmp/a.sh", DecisionBlock},
+		{"cp /dev/stdin run.sh <<'EOF'\ngit push -f\nEOF", DecisionBlock},
+		{"cp /dev/stdin /tmp/a.sh <<< 'git push -f'; bash /tmp/a.sh", DecisionBlock},
+		{"cat /dev/stdin <<'EOF' | bash\ngit push origin \"x\" --force\nEOF", DecisionBlock},
+		{"install -m 755 /dev/stdin /tmp/a.sh <<'EOF'\ngit push origin \"x\" --force\nEOF\n/tmp/a.sh", DecisionBlock},
+		{"bash /dev/stdin <<'EOF'\ngit push origin \"x\" --force\nEOF", DecisionBlock},
+		{". /dev/stdin <<< 'git push origin \"x\" --force'", DecisionBlock},
+		{"cp /dev/fd/0 /tmp/a.sh <<'EOF'\ngit push origin \"x\" --force\nEOF\nbash /tmp/a.sh", DecisionBlock},
+
+		{"cp /dev/stdin /tmp/m.md <<'EOF'\nwhy git push -f is refused\nEOF\ngit commit -F /tmp/m.md", DecisionAllow},
+	})
+}

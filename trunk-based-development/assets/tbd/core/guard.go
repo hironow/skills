@@ -519,7 +519,7 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 	case "alias":
 		s.defineShellAliases(args)
 	case "source", ".":
-		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
+		s.readsCode = s.readsCode || len(args) > 0 && (isProcessSubstitution(args[0]) || isStandardInput(args[0].Value))
 		if len(args) > 0 {
 			s.runFile(args[0], args[1:], true)
 		}

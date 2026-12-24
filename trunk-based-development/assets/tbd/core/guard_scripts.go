@@ -117,16 +117,27 @@ func (s *evalState) runFile(file Word, args []Word, isSameShell bool) {
 	s.written.isRunning[name] = false
 }
 
+// isStandardInput reports whether a path is another name of the input.
+func isStandardInput(file string) bool {
+	return file == "/dev/stdin" || file == "/dev/fd/0" || file == "/proc/self/fd/0"
+}
+
 // passFilesOn follows the texts of written files through a command: one that
 // prints its files, copies them, or writes its input.
 func (s *evalState) passFilesOn(name string, args []Word, redirects []Redirect) {
 	if isSearchCommand(name) {
 		s.filterList(name, args)
 	}
+	textsIn := func(f Word) []string {
+		if isStandardInput(f.Value) {
+			return appendTexts(s.inputs, redirects)
+		}
+		return s.textsIn(f)
+	}
 	switch name {
 	case "cat", "head", "tail", "tac", "nl", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "sort", "uniq", "cut", "envsubst":
 		for _, f := range operands(args) {
-			for _, text := range s.textsIn(f) {
+			for _, text := range textsIn(f) {
 				s.print(text)
 			}
 		}
@@ -141,7 +152,7 @@ func (s *evalState) passFilesOn(name string, args []Word, redirects []Redirect) 
 		files := operands(args)
 		for _, f := range files[:max(0, len(files)-1)] {
 			target := files[len(files)-1]
-			texts := s.textsIn(f)
+			texts := textsIn(f)
 			s.writeTexts(target, texts, false)
 			target.Value += "/" + path.Base(slashPath(s.goos, f.Value))
 			s.writeTexts(target, texts, false)

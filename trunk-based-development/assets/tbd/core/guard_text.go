@@ -205,7 +205,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	}
 	c.args = ev.Words[idx+1:]
 	c.name = nameAt(s.goos, ev.Words, idx)
-	c.isWritten = c.isWritten || c.name == "tee" && len(operands(c.args)) > 0 || c.name == "sed" && anyFlagMatches(c.args, patSedInPlace)
+	c.isWritten = c.isWritten || c.name == "tee" && len(operands(c.args)) > 0 || c.name == "sed" && anyFlagMatches(c.args, patSedInPlace) || copiesInput(c.name, c.args)
 	switch {
 	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || setsDefault(c.args):
 		c.isLoud = true
@@ -249,6 +249,11 @@ func quotedRanges(words []Word) []byteRange {
 		ranges = append(ranges, w.quotes...)
 	}
 	return ranges
+}
+
+// copiesInput reports whether a command puts its input into a file.
+func copiesInput(name string, args []Word) bool {
+	return (name == "cp" || name == "install") && slices.ContainsFunc(args, func(w Word) bool { return isStandardInput(w.Value) })
 }
 
 // setsDefault reports whether an argument such as ${x:=word} sets a variable.

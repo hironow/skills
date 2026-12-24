@@ -188,7 +188,7 @@ func (s *evalState) judgeShell(args []Word) {
 			valueNext = true
 		case len(v) >= 1 && (v[0] == '-' || v[0] == '+'):
 		default:
-			s.readsCode = s.readsCode || isProcessSubstitution(a)
+			s.readsCode = s.readsCode || isProcessSubstitution(a) || isStandardInput(v)
 			s.otherCommands++
 			s.judgeRelease(commandName(s.goos, v), args[i+1:])
 			s.runFile(a, args[i+1:], false)
