@@ -121,7 +121,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APPROVE: ${{ needs.tbd-verify.outputs.approve }}
           REASONS: ${{ needs.tbd-verify.outputs.reasons }}
-          JUDGED: ${{ needs.tbd-verify.outputs.judged }}
         run: bash .tbd/bin/tbd ask-approval
       - name: Keep the queue entry until the external check ends
         if: needs.tbd-verify.outputs.waiting == 'true'

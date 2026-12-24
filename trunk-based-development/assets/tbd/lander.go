@@ -238,7 +238,7 @@ func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
 	case core.LandAwaiting:
 		printAwaitingSummary(failed.LogText(), sub.branch, l.stdout, l.stderr)
 		if core.ReasonToWait(failed.Jobs) != core.WaitsForApproval {
-			fmt.Fprintln(l.stdout, core.FormatApprovalNextHint("false", strconv.FormatInt(runID, 10)))
+			fmt.Fprintln(l.stdout, core.FormatApprovalNextHint(strconv.FormatInt(runID, 10)))
 		}
 		return core.ExitAwaiting, false
 	case core.LandFrozen:

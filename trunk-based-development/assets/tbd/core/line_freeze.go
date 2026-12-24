@@ -41,11 +41,10 @@ func ParseFreezeCommand(body string) (verb, sha string) {
 	return m[1] + m[2], m[3]
 }
 
-// FreezeCommandOf leaves only the author's permission to check. An edited comment does not count, because everybody who
-// can push can edit it.
+// FreezeCommandOf leaves only the author's permission to check.
 func FreezeCommandOf(c IssueComment, agentLogins []string) (FreezeCommand, bool) {
 	verb, sha := ParseFreezeCommand(c.Body)
-	if verb == "" || c.UpdatedAt != c.CreatedAt || !c.byPerson(agentLogins) {
+	if verb == "" || c.rewritten() || !c.byPerson(agentLogins) {
 		return FreezeCommand{}, false
 	}
 	return FreezeCommand{ID: c.ID, Issue: c.Issue, Verb: verb, SHA: sha}, true

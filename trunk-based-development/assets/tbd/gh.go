@@ -281,15 +281,6 @@ func (c *ghClient) createIssueComment(slug string, num int, body string) (int64,
 	return resp.ID, nil
 }
 
-func (c *ghClient) updateIssueComment(slug string, commentID int64, body string) error {
-	owner, repo, err := splitRepoSlug(slug)
-	if err != nil {
-		return err
-	}
-	_, err = c.api("PATCH", "repos/"+owner+"/"+repo+"/issues/comments/"+strconv.FormatInt(commentID, 10), map[string]string{"body": body}, false)
-	return err
-}
-
 func (c *ghClient) createCommitComment(slug, sha, body string) error {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
@@ -492,28 +483,6 @@ func (c *ghClient) collaboratorPermission(slug, login string) (string, error) {
 		return "", fmt.Errorf("GitHub did not say the role of %s", login)
 	}
 	return resp.RoleName, nil
-}
-
-func (c *ghClient) isApproved(slug, fullSHA string, issues []int, since string, agentLogins []string) (string, error) {
-	for _, n := range issues {
-		comments, err := c.issueComments(slug, n)
-		if err != nil {
-			return "", err
-		}
-		for _, cm := range comments {
-			if !core.IsApprovalCandidate(cm, fullSHA, since, agentLogins) {
-				continue
-			}
-			perm, err := c.collaboratorPermission(slug, cm.UserLogin)
-			if err != nil {
-				continue
-			}
-			if core.CanApprovePermission(perm) {
-				return cm.UserLogin, nil
-			}
-		}
-	}
-	return "", nil
 }
 
 type ghWorkflowRun struct {

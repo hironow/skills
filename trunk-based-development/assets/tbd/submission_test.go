@@ -169,7 +169,7 @@ func main() {
 
 func (r submittedRepo) approve(t *testing.T) {
 	t.Helper()
-	writeFile(t, r.approvals, `[{"user":{"login":"owner","type":"User"},"created_at":"2026-12-23T00:00:00Z","body":"/tbd `+"approve "+r.verified+`"}]`, 0o600)
+	writeFile(t, r.approvals, `[{"user":{"login":"owner","type":"User"},"created_at":"2026-12-23T00:00:00Z","updated_at":"2026-12-23T00:00:00Z","body":"/tbd `+"approve "+r.verified+`"}]`, 0o600)
 }
 
 // write posts the commands on issue 9, in this order.

@@ -73,7 +73,7 @@ func printAwaitingSummary(logText, ref string, stdout, stderr io.Writer) {
 	for _, m := range markers {
 		fmt.Fprintln(stdout, m)
 	}
-	fmt.Fprintf(stdout, "⏳ 人の承認待ち。%s は queue に残してある。admin / maintain の人が issue に /tbd approve <sha> とコメントすると再検証される\n", ref)
+	fmt.Fprintf(stdout, "⏳ 人の承認待ち。%s は queue に残してある。admin / maintain の人が issue に /tbd approve <40 桁の sha> とコメントすると再検証される\n", ref)
 }
 
 func printFailedSteps(logs []core.JobLog, w io.Writer) {

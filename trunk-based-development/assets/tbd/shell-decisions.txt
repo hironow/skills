@@ -1,6 +1,16 @@
 # The decisions the tbd shell makes, each with its reason. Verified by `just core-shell-gate`.
 # Format: <file><TAB><declaration><TAB><expression><TAB><kind><TAB><reason>
 # Duplicate keys are listed once per occurrence (multiset matching).
+approval.go	approverOf	a.SHA != sha	branch	orchestration: core.Approvals reads whole SHAs, and an approval of another commit is not one of this commit
+approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
+approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
+approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
+approval.go	approverOf	a.Why == "" && a.SHA != sha	branch	orchestration: core.Approvals reads whole SHAs, and an approval of another commit is not one of this commit
+approval.go	approverOf	core.Approvals(comments, since, agentLogins)	pingpong	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
+approval.go	approverOf	if a.Why == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
+approval.go	approverOf	if a.Why == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
+approval.go	approverOf	if a.Why == "" && a.SHA != sha	nesting	orchestration: core.Approvals reads whole SHAs, and an approval of another commit is not one of this commit
+approval.go	approverOf	range core.Approvals(comments, since, agentLogins)	nesting	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
 cmd_apply_github.go	runApplyGitHub	!info.HasIssues	branch	GitHub API adapter: patches has_issues=true only when GitHub reports Issues disabled
 cmd_apply_github.go	runApplyGitHub	cfg.Mode != "direct"	branch	report: appends manual-action warning when tbd-trunk ruleset fails and mode is not direct
 cmd_apply_github.go	runApplyGitHub	cfg.Mode == "queue"	branch	GitHub API payload: attaches required_status_checks (tbd-verify) to the tbd-trunk ruleset only in queue mode
@@ -32,7 +42,6 @@ cmd_approve_requeue.go	runApproveRequeue	if err == nil && ev.Comment != nil	nest
 cmd_approve_requeue.go	runApproveRequeue	if ev.Comment != nil	nesting	env/event: guards comment.body extraction inside the default no-arg event branch
 cmd_approve_requeue.go	runApproveRequeue	if len(args) != 3	nesting	CLI usage: completed subcommand requires exactly <run-id> and <attempt>
 cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil	nesting	env/event: dispatches to approveRequeueCompleted only when GITHUB_EVENT_NAME is workflow_run with a payload
-cmd_approve_requeue.go	runApproveRequeue	if verb != "" && ev.Issue != nil	nesting	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
 cmd_approve_requeue.go	runApproveRequeue	len(args) != 3	branch	CLI usage: completed subcommand requires exactly <run-id> and <attempt>
 cmd_approve_requeue.go	runApproveRequeue	len(args) == 0	branch	CLI dispatch: reads GITHUB_EVENT_NAME and the Actions event payload when no subcommand is given
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run"	branch	env/event: routes workflow_run events to approveRequeueCompleted and others to approveRequeueComment
@@ -41,8 +50,6 @@ cmd_approve_requeue.go	runApproveRequeue	switch args[0]	switch	CLI dispatch: sel
 cmd_approve_requeue.go	requeueAnnounced	i < 0	branch	I/O guard: the status is on a commit that is not in the queue
 cmd_approve_requeue.go	requeueAnnounced	r.Object.SHA == sha	branch	git adapter: finds the queue ref of the commit that the status is on
 cmd_approve_requeue.go	requeueIfReady	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit in origin/<trunk>..head; IssuesOf extracts issue numbers needed to query GitHub approvals for that SHA
-cmd_approve_requeue.go	requeueIfReady	err != nil || who == ""	branch	orchestration: skips commit when approval lookup fails or returns no approver
-cmd_approve_requeue.go	requeueIfReady	if err != nil || who == ""	nesting	orchestration: skips commit when approval lookup fails or returns no approver
 cmd_approve_requeue.go	requeueIfReady	who == ""	branch	orchestration: continues scanning commits when gh.isApproved returns no approving human login
 cmd_approve_requeue.go	rerunOnce	cur.Status != "completed"	branch	GitHub API race check: treats rerun-failed-jobs error as benign when the run is already in progress
 cmd_approve_requeue.go	rerunOnce	curErr == nil && cur.Status != "completed"	branch	idempotency: another event started the run first
@@ -52,21 +59,17 @@ cmd_approve_requeue.go	externalCheckAt	cfg == nil	branch	I/O guard: the commit i
 cmd_approve_requeue.go	requeueIfExternalCheckEnded	check.AppID == 0	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
 cmd_approve_requeue.go	requeueEntry	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
 cmd_approve_requeue.go	runApproveRequeue	verb != ""	branch	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
-cmd_approve_requeue.go	runApproveRequeue	verb != "" && ev.Issue != nil	branch	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
 cmd_approve_requeue.go	requeueIfReady	!strings.HasPrefix(string(head.stdout), sub.sha+"\\t")	branch	I/O guard: the queue branch is gone at origin or has another commit, so the change was withdrawn
-cmd_ask_approval.go	runAskApproval	commentID != 0	branch	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
+cmd_approve_requeue.go	approveRequeueComment	issue == 0	branch	env/event: started by hand there is no issue to answer on; the log carries the answer
+cmd_approve_requeue.go	runApproveRequeue	if ev.Issue != nil	nesting	env/event: only an event of an issue carries its number
+cmd_approve_requeue.go	runApproveRequeue	if verb != "" && issue != 0	nesting	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
+cmd_approve_requeue.go	runApproveRequeue	issue != 0	branch	env/event: only a comment on an issue can be answered
+cmd_approve_requeue.go	runApproveRequeue	verb != "" && issue != 0	branch	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
+cmd_approve_requeue.go	requeueIfReady	if who == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
-cmd_ask_approval.go	runAskApproval	core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)	pingpong	pingpong: os.Getenv("JUDGED") runs between core.FirstNonEmpty(GITHUB_SERVER_URL) and FormatApprovalNextHint
-cmd_ask_approval.go	runAskApproval	core.HasAwaitingMarker(comments, p.Marker)	pingpong	pingpong: fetches comments for each target issue and checks HasAwaitingMarker before deciding whether to check approval or post
-cmd_ask_approval.go	runAskApproval	err == nil && who != ""	branch	orchestration: skips posting and prints already-approved notice when pre-post approval lookup succeeds (line 45)
-cmd_ask_approval.go	runAskApproval	err == nil && who != ""	branch	orchestration: updates the posted comment when post-create race check finds an approval (line 57)
-cmd_ask_approval.go	runAskApproval	if commentID != 0	nesting	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
-cmd_ask_approval.go	runAskApproval	if err == nil && who != ""	nesting	orchestration: branches on pre-post approval lookup inside the per-issue loop (line 45)
-cmd_ask_approval.go	runAskApproval	if err == nil && who != ""	nesting	orchestration: branches on post-create race-check approval lookup after comment creation (line 57)
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
-cmd_ask_approval.go	runAskApproval	who != ""	branch	orchestration: skips posting a prompt when gh.isApproved finds a pre-existing human approval (line 45)
-cmd_ask_approval.go	runAskApproval	who != ""	branch	orchestration: edits the newly posted prompt to approved when a concurrent human approval landed (line 57)
+cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+slug+"/commit/"+p.SHA, refName, runURL)	pingpong	orchestration: core.ApprovalPlan writes the request and finds it again in the comments that the shell fetched
 cmd_audit.go	auditBranches	!strings.HasPrefix(b, cfg.QueuePrefix)	branch	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
 cmd_audit.go	auditBranches	core.ClassifyAuditBranch(cfg, in)	pingpong	pingpong: FilterAuditBranchNames selects remote branches to inspect with git before ClassifyAuditBranch classifies the collected inputs
 cmd_audit.go	auditBranches	if !strings.HasPrefix(b, cfg.QueuePrefix)	nesting	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
@@ -128,11 +131,8 @@ cmd_check_commits.go	evalCheckCommitsWithConfig	parent != ""	branch	git adapter:
 cmd_check_commits.go	evalCheckCommitsWithConfig	res.SoftFails > 0	branch	I/O guard: avoids calling GitHub API to resolve approvals when initial core.CheckCommits has zero soft fails
 cmd_check_commits.go	evalCheckCommitsWithConfig	slug != ""	branch	env/event: queries GitHub approvals only when GITHUB_REPOSITORY is set (local runs stay offline)
 cmd_check_commits.go	resolveApprovals	core.NeedsApprovalCheck(*c)	pingpong	pingpong: skips commits that do not need approval before calling IssuesOf and GitHub API inside the commit loop
-cmd_check_commits.go	resolveApprovals	err == nil && who != ""	branch	orchestration: records ApprovedBy only when GitHub approval lookup succeeded with a non-empty login
-cmd_check_commits.go	resolveApprovals	if err == nil && who != ""	nesting	orchestration: records ApprovedBy only when GitHub approval lookup succeeded with a non-empty login
 cmd_check_commits.go	resolveApprovals	if len(issues) == 0	nesting	I/O guard: skips GitHub approval lookup when a commit references no issue numbers
 cmd_check_commits.go	resolveApprovals	len(issues) == 0	branch	I/O guard: skips GitHub approval lookup when a commit references no issue numbers
-cmd_check_commits.go	resolveApprovals	who != ""	branch	orchestration: sets ApprovedBy only when gh.isApproved returns a non-empty human login
 cmd_check_commits.go	runCheckCommits	os.Getenv("TBD_APPROVAL") == "defer"	branch	env/event: translates TBD_APPROVAL=defer into the envDefer bool for core.ParseCheckCommitsArgs
 cmd_check_commits.go	writeCheckCommitsResult	range res.NeedsApproval	nesting	report: prints each TBD-NEEDS-APPROVAL marker line to stdout
 cmd_check_commits.go	writeCheckCommitsResult	range res.Reasons	nesting	report: prints each TBD-APPROVAL-REASON marker line to stdout
@@ -460,9 +460,6 @@ gh.go	ghClient.failedRun	core.StripTerminalControls(string(log))	pingpong	pingpo
 gh.go	ghClient.jobLog	apiErr.reason == core.GHUnknownFlag	branch	gh adapter: repeats the request without the flag when gh is older than 2.97 and does not know it
 gh.go	ghClient.jobLog	errors.As(err, &apiErr) && apiErr.reason == core.GHUnknownFlag	branch	gh adapter: repeats the request without the flag when gh is older than 2.97 and does not know it
 gh.go	ghClient.greenRunsCount	range runs	nesting	DTO mapping: collects run conclusions across tbd-queue.yaml and tbd-trunk.yaml for core.CountSuccessRuns
-gh.go	ghClient.isApproved	core.CanApprovePermission(perm)	pingpong	pingpong: fetches collaboratorPermission for a candidate login and checks CanApprovePermission to stop on the first valid approver
-gh.go	ghClient.isApproved	core.IsApprovalCandidate(cm, fullSHA, since, agentLogins)	pingpong	pingpong: fetches comments for each issue and filters with IsApprovalCandidate so collaboratorPermission is queried only for candidates
-gh.go	ghClient.isApproved	range comments	nesting	orchestration: scans each issue comment to find the first eligible human approval
 gh.go	ghClient.listIssues	label != ""	branch	gh adapter: omits the labels query parameter when caller requested all labels
 gh.go	ghClient.listWorkflowRuns	len(params) > 0	branch	gh adapter: appends encoded query string only when caller passed query parameters
 gh.go	resolveRepoSlug	env != ""	branch	env/event: prefers GITHUB_REPOSITORY over parsing the local origin remote URL
@@ -551,9 +548,6 @@ ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma bet
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the items of an array
 settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template
 submission.go	submission.approved	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit; IssuesOf extracts the issues whose comments are read next
-submission.go	submission.approved	err == nil && who != ""	branch	orchestration: stops at the first commit a person approved
-submission.go	submission.approved	if err == nil && who != ""	nesting	orchestration: stops at the first commit a person approved
-submission.go	submission.approved	who != ""	branch	orchestration: stops at the first commit a person approved
 submission.go	submission.land	gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	branch	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	nesting	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
@@ -583,5 +577,7 @@ submission.go	submission.overtaken	s.withdrawnIn(state)	branch	report: core.Line
 submission.go	submission.withdrawnIn	!s.queuedIn(state) && (s.number == 0 || state.line.Submitted(s.number, s.sha))	branch	report: core.Line.Submitted says that no run gave the commit up, so somebody deleted its branch
 submission.go	submission.withdrawnIn	s.number == 0	branch	report: the line knows only numbered submissions
 submission.go	submission.withdrawnIn	s.number == 0 || state.line.Submitted(s.number, s.sha)	branch	report: the line knows only numbered submissions; without a number the missing branch is all there is to go by
+submission.go	submission.approved	approverOf(gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	branch	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
+submission.go	submission.approved	if approverOf(gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
 cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
 cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name

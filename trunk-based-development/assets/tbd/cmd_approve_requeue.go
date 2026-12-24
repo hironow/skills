@@ -41,14 +41,17 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 		if os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil {
 			return approveRequeueCompleted(root, cfg, gh, slug, ev.WorkflowRun.ID, ev.WorkflowRun.RunAttempt, stdout, stderr)
 		}
-		body := ""
+		body, issue := "", 0
 		if ev.Comment != nil {
 			body = ev.Comment.Body
 		}
-		if verb, _ := core.ParseFreezeCommand(body); verb != "" && ev.Issue != nil {
-			return obeyFreezeCommand(root, cfg, gh, slug, ev.Issue.Number, ev.Comment.ID, stdout, stderr)
+		if ev.Issue != nil {
+			issue = ev.Issue.Number
 		}
-		return approveRequeueComment(root, cfg, gh, slug, body, stdout, stderr)
+		if verb, _ := core.ParseFreezeCommand(body); verb != "" && issue != 0 {
+			return obeyFreezeCommand(root, cfg, gh, slug, issue, ev.Comment.ID, stdout, stderr)
+		}
+		return approveRequeueComment(root, cfg, gh, slug, body, issue, stdout, stderr)
 	}
 	switch args[0] {
 	case "comment":
@@ -58,7 +61,7 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 				body = ev.Comment.Body
 			}
 		}
-		return approveRequeueComment(root, cfg, gh, slug, body, stdout, stderr)
+		return approveRequeueComment(root, cfg, gh, slug, body, 0, stdout, stderr)
 	case "completed":
 		if len(args) != 3 {
 			fmt.Fprintln(stderr, "usage: tbd approve-requeue completed <run-id> <attempt>")
@@ -77,10 +80,22 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, body string, stdout, stderr io.Writer) int {
+func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, body string, issue int, stdout, stderr io.Writer) int {
 	short := core.ApprovalSHA(body)
 	if short == "" {
-		fmt.Fprintln(stdout, "::notice::「/tbd approve <コミットの sha>」の形で書く")
+		fmt.Fprintln(stdout, "::notice::「/tbd approve <コミットの 40 桁の sha>」の形で書く")
+		return core.ExitOK
+	}
+	if !core.IsWholeSHA(short) {
+		const answer = "SHA の先頭だけでは承認できない。承認の依頼にある 40 桁の 1 行を、そのままコピーしてコメントする"
+		fmt.Fprintln(stdout, "::notice::"+answer)
+		if issue == 0 {
+			return core.ExitOK
+		}
+		if _, err := gh.createIssueComment(slug, issue, "✗ "+answer); err != nil {
+			fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
+			return core.ExitViolation
+		}
 		return core.ExitOK
 	}
 	refs, err := gh.matchingHeadRefs(slug, cfg.QueuePrefix)
@@ -219,8 +234,8 @@ func requeueIfReady(sub submission, gh *ghClient, slug string, runID int64, atte
 		if err != nil {
 			continue
 		}
-		who, err := gh.isApproved(slug, sha, core.IssuesOf(body), att.RunStartedAt, sub.cfg.Policy.AgentLogins)
-		if err != nil || who == "" {
+		who := approverOf(gh, slug, sha, core.IssuesOf(body), att.RunStartedAt, sub.cfg.Policy.AgentLogins, stdout)
+		if who == "" {
 			continue
 		}
 		fmt.Fprintf(stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, runID)

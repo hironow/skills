@@ -181,7 +181,7 @@ func (s submission) answered() error {
 // overtaken gives the submission up because it cannot land any more. The terminal submits the change again only when the line
 // says so, and only the push that deletes the queue branch writes that. A change whose branch was gone before is withdrawn.
 func (s submission) overtaken(why string, gh *ghClient, slug string, stderr io.Writer) (withdrawn bool, err error) {
-	approved := s.approved(gh, slug)
+	approved := s.approved(gh, slug, stderr)
 	var output string
 	for range lineWriteTries {
 		state, err := readLine(s.root, s.cfg.QueuePrefix)
@@ -213,7 +213,7 @@ func (s submission) reportWithdrawn(stderr io.Writer) {
 }
 
 // approved reports whether a person approved a commit of the submission.
-func (s submission) approved(gh *ghClient, slug string) bool {
+func (s submission) approved(gh *ghClient, slug string, stderr io.Writer) bool {
 	shas, err := gitRevListReverse(s.root, []string{"origin/" + s.cfg.Trunk + ".." + s.sha})
 	if err != nil {
 		return false
@@ -223,7 +223,7 @@ func (s submission) approved(gh *ghClient, slug string) bool {
 		if err != nil {
 			continue
 		}
-		if who, err := gh.isApproved(slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins); err == nil && who != "" {
+		if approverOf(gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != "" {
 			return true
 		}
 	}

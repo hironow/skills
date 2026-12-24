@@ -2,16 +2,64 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
+
+func TestAnApprovalWithoutTheWholeSHAIsAnswered(t *testing.T) {
+	t.Parallel()
+	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")
+	r.approve(t)
+	for _, tc := range []struct {
+		sha        string
+		wantAnswer bool
+	}{{r.verified[:39], true}, {r.verified, false}} {
+		writeFile(t, r.calls, "", 0o600)
+		r.setEvent(t, "issue_comment", fmt.Sprintf(`{"issue":{"number":9},"comment":{"id":1,"body":%q}}`, strings.Join([]string{"/tbd", "approve", tc.sha}, " ")))
+		if code, out, errOut := r.tbd(t, "approve-requeue"); code != 0 {
+			t.Fatalf("%s: exit = %d\nout=%s\nerr=%s", tc.sha, code, out, errOut)
+		}
+		if got := r.called(t, "/issues/9/comments"); got != tc.wantAnswer {
+			t.Errorf("%s: answered on the issue = %v, want %v", tc.sha, got, tc.wantAnswer)
+		}
+		if got := r.called(t, "/actions/workflows/tbd-queue.yaml/runs"); got == tc.wantAnswer {
+			t.Errorf("%s: looked for the run = %v", tc.sha, got)
+		}
+	}
+}
+
+func TestTheApprovalIsRequestedOnce(t *testing.T) {
+	t.Parallel()
+	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")
+	r.env["APPROVE"] = r.verified + " 2"
+	request := core.BuildApprovalPlans(r.env["APPROVE"], "")[0].Request("commit", r.branch, "run")
+	for _, tc := range []struct {
+		name, comments string
+		wantPost       bool
+		wantCode       int
+	}{
+		{"nobody asked", "[]", true, core.ExitOK},
+		{"asked before", fmt.Sprintf(`[{"user":{"login":"github-actions[bot]","type":"Bot"},"created_at":"x","updated_at":"x","body":%q}]`, request), false, core.ExitOK},
+		{"nobody can tell", "not json", false, core.ExitViolation},
+	} {
+		writeFile(t, r.calls, "", 0o600)
+		writeFile(t, r.approvals, tc.comments, 0o600)
+		code, out, errOut := r.tbd(t, "ask-approval")
+		if got := r.called(t, "/issues/2/comments\n"); got != tc.wantPost || code != tc.wantCode {
+			t.Errorf("%s: posted %v, exit %d, want %v and %d\nout=%s\nerr=%s", tc.name, got, code, tc.wantPost, tc.wantCode, out, errOut)
+		}
+	}
+}
 
 func TestAdminsAndMaintainersMayApprove(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	permission := filepath.Join(t.TempDir(), "permission")
-	comment := fmt.Sprintf(`[{"user":{"login":"someone","type":"User"},"body":%q}]`, strings.Join([]string{"/tbd", "approve", sha[:12]}, " "))
+	comment := fmt.Sprintf(`[{"user":{"login":"someone","type":"User"},"body":%q}]`, strings.Join([]string{"/tbd", "approve", sha}, " "))
 	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
@@ -21,6 +69,9 @@ import (
 )
 
 func main() {
+	if strings.Contains(os.Args[len(os.Args)-1], "/issues/7/") {
+		os.Exit(1)
+	}
 	if strings.HasSuffix(os.Args[len(os.Args)-1], "/permission") {
 		data, _ := os.ReadFile(%q)
 		fmt.Print(string(data))
@@ -39,9 +90,9 @@ func main() {
 		{"read", "triage", false},
 	} {
 		writeFile(t, permission, fmt.Sprintf(`{"permission":%q,"role_name":%q}`, tc.permission, tc.role), 0o600)
-		who, err := newGHClient().isApproved("owner/repo", sha, []int{1}, "", nil)
-		if err != nil || (who != "") != tc.want {
-			t.Errorf("%s: approved by %q (%v), want %v", tc.role, who, err, tc.want)
+		who := approverOf(newGHClient(), "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
+		if (who != "") != tc.want {
+			t.Errorf("%s: approved by %q, want %v", tc.role, who, tc.want)
 		}
 	}
 }

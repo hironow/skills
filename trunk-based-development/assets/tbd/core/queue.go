@@ -383,30 +383,17 @@ func MatchQueueRefByPrefix(refs []RefHead, short string) (RefHead, bool) {
 	return RefHead{}, false
 }
 
-func HasAwaitingMarker(comments []IssueComment, marker string) bool {
-	for _, cm := range comments {
-		if strings.Contains(cm.Body, marker) {
-			return true
-		}
-	}
-	return false
-}
-
 func IsFinalPolicyVerdict(exitCode int) bool {
 	return exitCode == ExitViolation || exitCode == ExitAwaiting
 }
 
-func FormatApprovalNextHint(judged, runID string) string {
-	if judged == "true" {
-		return "検証の終わりに tbd-approve がやり直す。もう一度承認しなくてよい"
-	}
+func FormatApprovalNextHint(runID string) string {
 	return fmt.Sprintf("ただし検証が結果を出さずに止まった。人が原因を確かめて `gh run rerun %s --failed` でやり直す", runID)
 }
 
 type ApprovalPlan struct {
 	SHA    string
 	Short  string
-	Marker string
 	Why    string
 	Issues []int
 }
@@ -424,7 +411,6 @@ func BuildApprovalPlans(approveText, reasonsText string) []ApprovalPlan {
 		out = append(out, ApprovalPlan{
 			SHA:    sha,
 			Short:  short,
-			Marker: "TBD-AWAITING-APPROVAL " + short,
 			Why:    ReasonsForSHA(reasonsText, sha),
 			Issues: approveMap[sha],
 		})

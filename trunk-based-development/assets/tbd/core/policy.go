@@ -120,17 +120,6 @@ type IssueComment struct {
 	Body      string
 }
 
-func IsApprovalCandidate(c IssueComment, fullSHA, since string, agentLogins []string) bool {
-	if !c.byPerson(agentLogins) {
-		return false
-	}
-	if since != "" && c.CreatedAt < since {
-		return false
-	}
-	got := ApprovalSHA(c.Body)
-	return got != "" && strings.HasPrefix(fullSHA, got)
-}
-
 func (c IssueComment) byPerson(agentLogins []string) bool {
 	return c.UserType == "User" && c.UserLogin != "" && !slices.ContainsFunc(agentLogins, func(l string) bool { return strings.EqualFold(l, c.UserLogin) })
 }
@@ -228,6 +217,21 @@ type CheckCommitsInput struct {
 	BaseConfigInvalid bool
 	Commits           []CommitRecord
 	DeferApproval     bool
+}
+
+// AgentLogins returns the accounts that may not approve: a commit that takes one off the list does not free it yet.
+func (in CheckCommitsInput) AgentLogins() []string {
+	configs := []*Config{in.CurrentCfg, in.BaseCfg}
+	for _, c := range in.Commits {
+		configs = append(configs, c.CommitCfg)
+	}
+	var logins []string
+	for _, cfg := range configs {
+		if cfg != nil {
+			logins = append(logins, cfg.Policy.AgentLogins...)
+		}
+	}
+	return logins
 }
 
 type CheckCommitsResult struct {

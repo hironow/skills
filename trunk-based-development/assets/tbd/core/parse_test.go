@@ -557,10 +557,7 @@ func TestQueueHelpers(t *testing.T) {
 	if m, ok := MatchQueueRefByPrefix([]RefHead{{Ref: "refs/heads/q", SHA: "abcdef123"}}, "abcdef1"); !ok || m.Ref != "refs/heads/q" {
 		t.Errorf("MatchQueueRefByPrefix = (%+v, %v)", m, ok)
 	}
-	if !HasAwaitingMarker([]IssueComment{{Body: "x M y"}}, "M") || HasAwaitingMarker(nil, "M") {
-		t.Error("HasAwaitingMarker mismatch")
-	}
-	if !strings.Contains(FormatApprovalNextHint("true", "9"), "やり直す") || !strings.Contains(FormatApprovalNextHint("false", "9"), "rerun 9") {
+	if !strings.Contains(FormatApprovalNextHint("9"), "rerun 9") {
 		t.Error("FormatApprovalNextHint mismatch")
 	}
 	plans := BuildApprovalPlans("bbbbbbb 2\naaaaaaa 1\n", "aaaaaaa reason1\n")

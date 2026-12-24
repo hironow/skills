@@ -29,25 +29,6 @@ func TestIssuesOfAndApprovalSHA(t *testing.T) {
 	}
 }
 
-func TestIsApprovalCandidate(t *testing.T) {
-	full := "abcdef1234567890abcdef1234567890abcdef12"
-	c := IssueComment{UserLogin: "alice", UserType: "User", CreatedAt: "2026-12-18T10:00:00Z", Body: "/tbd approve abcdef1"}
-	if !IsApprovalCandidate(c, full, "2026-12-18T09:00:00Z", []string{"bot-agent"}) {
-		t.Fatal("expected approval candidate")
-	}
-	if IsApprovalCandidate(c, full, "2026-12-18T11:00:00Z", nil) {
-		t.Fatal("expected comment before since to be ignored")
-	}
-	if IsApprovalCandidate(c, full, "", []string{"alice"}) {
-		t.Fatal("expected agent login to be rejected")
-	}
-	bot := c
-	bot.UserType = "Bot"
-	if IsApprovalCandidate(bot, full, "", nil) {
-		t.Fatal("expected Bot user to be rejected")
-	}
-}
-
 func TestCheckCommitMsg(t *testing.T) {
 	cfg := mustCompile(t, RawConfig{SchemaVersion: intPtr(1)})
 	if res := CheckCommitMsg("fix: ok #1\n# comment\n", false, cfg.IssuePatternRe); !res.OK {
@@ -293,25 +274,19 @@ func TestIsValidReleaseTag(t *testing.T) {
 	}
 }
 
-func TestAnApprovalNamesTheCommitAndComesAfterIt(t *testing.T) {
-	const full, since = "abcdef1234567890abcdef1234567890abcdef12", "2026-12-18T10:00:00Z"
-	for _, tc := range []struct {
-		name, body, created string
-		want                bool
-	}{
-		{"in the same second", "/tbd approve abcdef1", since, true},
-		{"for another commit", "/tbd approve abcdef2", since, false},
-		{"only words", "looks good", since, false},
-	} {
-		c := IssueComment{UserLogin: "alice", UserType: "User", CreatedAt: tc.created, Body: tc.body}
-		if got := IsApprovalCandidate(c, full, since, nil); got != tc.want {
-			t.Errorf("%s: got %v", tc.name, got)
-		}
-	}
+func TestWhoMayApprove(t *testing.T) {
 	for role, want := range map[string]bool{"admin": true, "maintain": true, "write": false, "triage": false, "": false} {
 		if got := CanApprovePermission(role); got != want {
 			t.Errorf("role %q: got %v", role, got)
 		}
+	}
+}
+
+func TestACommitDoesNotTakeItsAuthorOffTheListOfAgents(t *testing.T) {
+	listing := func(login string) *Config { return &Config{Policy: PolicyConfig{AgentLogins: []string{login}}} }
+	in := CheckCommitsInput{CurrentCfg: listing("now"), BaseCfg: listing("before"), Commits: []CommitRecord{{CommitCfg: listing("between")}, {}}}
+	if got := in.AgentLogins(); !slices.Equal(got, []string{"now", "before", "between"}) {
+		t.Errorf("got %v", got)
 	}
 }
 
