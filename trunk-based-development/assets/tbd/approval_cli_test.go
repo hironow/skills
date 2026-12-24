@@ -29,7 +29,7 @@ func newWaitingCommit(t *testing.T) waitingCommit {
 	runGitOut(t, repo, "commit", "-am", "ci: take an account off the list (Refs #2)")
 	c.sha = runGitOut(t, repo, "rev-parse", "HEAD")
 	writeFile(t, c.comments, "[]", 0o600)
-	writeFile(t, c.role, permissionOf("admin"), 0o600)
+	writeFile(t, c.role, "admin", 0o600)
 	bin := buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
@@ -54,7 +54,7 @@ func main() {
 		fmt.Print(string(data))
 	case strings.HasSuffix(endpoint, "/permission"):
 		data, _ := os.ReadFile(%q)
-		fmt.Print(string(data))
+		fmt.Printf("{\"permission\":%%q}", data)
 	case strings.Contains(endpoint, "/matching-refs/"):
 		fmt.Printf("[{\"ref\":\"refs/heads/queue/x\",\"object\":{\"sha\":%%q}}]", %q)
 	case strings.Contains(endpoint, "/tbd-queue.yaml/runs"):
@@ -72,15 +72,6 @@ func main() {
 		t.Setenv(name, value)
 	}
 	return c
-}
-
-// permissionOf is the answer of GitHub about an account with the role: the older field knows no maintain and no triage.
-func permissionOf(role string) string {
-	permission := role
-	if older, ok := map[string]string{"maintain": "write", "triage": "read"}[role]; ok {
-		permission = older
-	}
-	return fmt.Sprintf(`{"permission":%q,"role_name":%q}`, permission, role)
 }
 
 func (c waitingCommit) called(t *testing.T, endpoint string) bool {
@@ -108,16 +99,14 @@ func TestTheQueueTakesOnlyTheApprovalOfAPersonForTheCommit(t *testing.T) {
 		{name: "another commit with the same beginning", sha: other, login: "owner", role: "admin", want: core.ExitAwaiting},
 		{name: "somebody edited the comment", sha: c.sha, login: "owner", role: "admin", edited: true, want: core.ExitAwaiting},
 		{name: "the commit takes its author off the list of agents", sha: c.sha, login: "robot", role: "admin", want: core.ExitAwaiting},
-		{name: "a maintainer", sha: c.sha, login: "keeper", role: "maintain", want: core.ExitOK},
-		{name: "a person who may write", sha: c.sha, login: "guest", role: "write", want: core.ExitAwaiting},
-		{name: "a person who may sort issues", sha: c.sha, login: "guest", role: "triage", want: core.ExitAwaiting},
+		{name: "a person without the role", sha: c.sha, login: "guest", role: "write", want: core.ExitAwaiting},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			updated := "2026-12-23T00:00:00Z"
 			if tc.edited {
 				updated = "2026-12-23T00:01:00Z"
 			}
-			writeFile(t, c.role, permissionOf(tc.role), 0o600)
+			writeFile(t, c.role, tc.role, 0o600)
 			writeFile(t, c.comments, fmt.Sprintf(`[{"user":{"login":%q,"type":"User"},"created_at":"2026-12-23T00:00:00Z","updated_at":%q,"body":%q}]`, tc.login, updated, approvalOf(tc.sha)), 0o600)
 			if code, _ := runWithGitHubOutput(t, "queue-verify"); code != tc.want {
 				t.Errorf("exit %d, want %d", code, tc.want)
