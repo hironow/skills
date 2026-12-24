@@ -8,6 +8,9 @@ quint_version := trim(read("quint-version"))
 quint := env("QUINT", "bunx @informalsystems/quint@" + quint_version)
 seed := "0x5eed"
 
+# Who starts the Apalache server: Quint (quint), or these recipes (manage).
+apalache_server := if env("QUINT_APALACHE_SERVER", "") != "" { env("QUINT_APALACHE_SERVER") } else if os() == "windows" { "manage" } else { "quint" }
+
 # List the tasks
 default:
     @just --list
@@ -108,17 +111,22 @@ control-check:
 
 # `quint verify`, through the one entry every check uses. Quint starts the Apalache server it needs by
 # itself, except on Windows: there it spawns apalache-mc.bat without a shell, which Node and Bun refuse
-# (EINVAL). On Windows this recipe starts the server with java, waits until it accepts connections, runs
-# the verification against it, and stops only the server it started. QUINT_APALACHE_SERVER=manage forces
-# this path elsewhere (the skill's tests use it); =quint leaves the server to Quint.
+# (EINVAL). On Windows with-apalache starts it instead. QUINT_APALACHE_SERVER=manage forces this path
+# elsewhere (CI and the skill's tests use it); =quint leaves the server to Quint.
 # Quint uses any server on its port without asking its version, and another repository's Quint may want
 # another Apalache. So each run takes a free port. APALACHE_PORT names one instead, and a server already
 # listening there is used and left running. APALACHE_WAIT_SECONDS overrides the managed wait (60 s).
 [positional-arguments]
 quint-verify *args:
+    @{{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}} with-apalache bash -c {{quote(quint + ' verify --server-endpoint="localhost:$APALACHE_PORT" "$@"')}} quint-verify "$@"
+
+# Run a command with APALACHE_PORT set. Where the recipes start the server, it listens there until the command
+# ends: started with java and stopped again, unless one was there already.
+[private]
+[positional-arguments]
+with-apalache *command:
     #!/usr/bin/env bash
     set -euo pipefail
-    mode="${QUINT_APALACHE_SERVER:-{{ if os() == "windows" { "manage" } else { "quint" } }}}"
     accepts() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
     port="${APALACHE_PORT:-}"
     if [[ -z "$port" ]]; then
@@ -126,8 +134,9 @@ quint-verify *args:
       port=$((20000 + RANDOM % 12768))
       while accepts; do port=$((20000 + RANDOM % 12768)); done
     fi
-    if [[ "$mode" != manage ]]; then
-      exec {{quint}} verify --server-endpoint="localhost:$port" "$@"
+    export APALACHE_PORT="$port"
+    if [[ "{{apalache_server}}" != manage ]]; then
+      exec "$@"
     fi
     wait_s="${APALACHE_WAIT_SECONDS:-60}"
     started=""
@@ -146,31 +155,17 @@ quint-verify *args:
       for ((i = 0; i < wait_s; i++)); do accepts && break; sleep 1; done
       accepts || { echo "quint-verify: the Apalache server did not accept connections on port $port within ${wait_s}s" >&2; exit 1; }
     fi
-    {{quint}} verify --server-endpoint="localhost:$port" "$@"
+    "$@"
 
 # Quint: typecheck, run the scripted tests (each line of Spec/tests.txt), then check every claim in the glossaries.
 spec-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    # Run TLC through Quint. Another verification on this machine can still hold Apalache's port, and a run
-    # can end without a verdict; wait and retry. A real error (a type error) still fails after the retries.
-    # QUINT_VERIFY_ATTEMPTS (default 5) sets how many times; CI, where nothing else holds the port, sets 1.
-    attempts="${QUINT_VERIFY_ATTEMPTS-5}"
-    if [[ ! "$attempts" =~ ^[1-9][0-9]*$ ]]; then
-      echo "spec-check: QUINT_VERIFY_ATTEMPTS must be a positive integer (got '$attempts')" >&2
+    export QUINT_VERIFY_ATTEMPTS="${QUINT_VERIFY_ATTEMPTS-5}"
+    if [[ ! "$QUINT_VERIFY_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+      echo "spec-check: QUINT_VERIFY_ATTEMPTS must be a positive integer (got '$QUINT_VERIFY_ATTEMPTS')" >&2
       exit 1
     fi
-    verify() {
-      local out rc n
-      for ((n = 1; n <= attempts; n++)); do
-        out="$({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}} quint-verify --backend tlc "$@" 2>&1)" && rc=0 || rc=$?
-        # Finished with a verdict: done. No verdict (a busy port, a dropped connection): ask again.
-        if rg -q '^\[(ok|violation)\]' <<<"$out" && ! rg -q 'Address already in use' <<<"$out"; then break; fi
-        if ((n < attempts)); then sleep $((n * 3)); fi
-      done
-      printf '%s\n' "$out"
-      return "$rc"
-    }
     actual="$({{quint}} --version)"
     if [[ "$actual" != "{{quint_version}}" ]]; then
       echo "spec-check: quint {{quint_version}} is required (found $actual)" >&2
@@ -184,6 +179,33 @@ spec-check:
       # Several samples: a scripted run that passes through a random choice then fails every time, not once in a while.
       {{quint}} test --max-samples=20 --main="$main" "$file"
     done < Spec/tests.txt
+    just=({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}})
+    # One server for all claims: it takes longer to start than to check a small model.
+    if [[ "{{apalache_server}}" == manage ]]; then
+      "${just[@]}" with-apalache "${just[@]}" claims-check
+    else
+      "${just[@]}" claims-check
+    fi
+
+# Every claim in the glossaries has the verdict it states.
+[private]
+claims-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Run TLC through Quint. Another verification on this machine can still hold Apalache's port, and a run
+    # can end without a verdict; wait and retry. A real error (a type error) still fails after the retries.
+    # QUINT_VERIFY_ATTEMPTS (default 5) sets how many times; CI, where nothing else holds the port, sets 1.
+    verify() {
+      local out rc n
+      for ((n = 1; n <= QUINT_VERIFY_ATTEMPTS; n++)); do
+        out="$({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}} quint-verify --backend tlc "$@" 2>&1)" && rc=0 || rc=$?
+        # Finished with a verdict: done. No verdict (a busy port, a dropped connection): ask again.
+        if rg -q '^\[(ok|violation)\]' <<<"$out" && ! rg -q 'Address already in use' <<<"$out"; then break; fi
+        if ((n < QUINT_VERIFY_ATTEMPTS)); then sleep $((n * 3)); fi
+      done
+      printf '%s\n' "$out"
+      return "$rc"
+    }
     # Several claims may cite the same check as evidence; run each distinct check once.
     claims="$(lake exe claims gate | awk '!seen[$0]++')"
     [[ -n "$claims" ]] || { echo "spec-check: the list of claims is empty" >&2; exit 1; }
