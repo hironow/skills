@@ -1,8 +1,6 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -57,10 +55,6 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 func reportFailedPush(output string, err error, stderr io.Writer) {
 	for _, line := range core.TailNonEmptyLines(core.StripTerminalControls(output), 40) {
 		fmt.Fprintln(stderr, line)
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		fmt.Fprintf(stderr, "✗ TBD: 時間切れ。push（pre-push フックの手元のビルドを含む）が制限時間 %s で終わらず、queue に出せなかった。ビルドはまだ動いていることがある\n", queuePushTimeout)
-		return
 	}
 	fmt.Fprintf(stderr, "✗ TBD: push に失敗し、queue に出せなかった（上記。%v）\n", err)
 }
