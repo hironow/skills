@@ -51,7 +51,7 @@ func (s *evalState) knownValuesOf(e Expansion) [][]string {
 	switch {
 	case e.isOutput && s.knownOutputs[e.Name]:
 		return s.valuesOf(e)
-	case !e.IsPlain || s.ownProcess > 0 && environment()[e.Name] == nil:
+	case !e.IsPlain || s.ownProcess > 0 && environment()[e.Name] == nil && !s.isSetInProcess(e.Name):
 		return nil
 	case e.Name == "":
 		return e.Fallbacks
@@ -66,6 +66,15 @@ func (s *evalState) knownValuesOf(e Expansion) [][]string {
 		return nil
 	}
 	return s.valuesOf(e)
+}
+
+// isSetInProcess reports whether each value of a variable comes from the code
+// of a new shell. That shell does not see what the one around it only sets.
+func (s *evalState) isSetInProcess(name string) bool {
+	name = s.variable(name)
+	return slices.ContainsFunc(s.journal[s.processStart:], func(c variableChange) bool {
+		return c.name == name && (c.isLost || len(c.before) == 0)
+	})
 }
 
 // environment returns the variables that are set outside the script and name a

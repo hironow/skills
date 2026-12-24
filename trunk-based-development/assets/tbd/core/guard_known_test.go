@@ -142,3 +142,25 @@ func TestDecideGuardKnowsAListOfFiles(t *testing.T) {
 		{`git ls-files '*.md' | xargs git checkout HEAD~1 --; ls .githooks`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardKnowsTheVariablesOfAProcess(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`bash -c 'D=build; echo x > "$D/a"'; ls .githooks`, DecisionAllow},
+		{`bash -c 'for f in a b; do echo x > "$f"; done'; ls .githooks`, DecisionAllow},
+		{`bash -c '[ -d x ] && { D=build; echo x > "$D/a"; }'; ls .githooks`, DecisionAllow},
+		{"cat > x.sh <<'EOF'\nD=/tmp/x\necho a > \"$D/a\"\nrm \"$D/a\"\nEOF\nbash x.sh; ls .githooks", DecisionAllow},
+
+		{`bash -c 'D=.githooks; echo x > "$D/pre-push"'`, DecisionAsk},
+		{`D=build; bash -c 'echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+		{`D=$x; bash -c '[ -d x ] && D=build; rm "$D/a"'; ls .githooks`, DecisionAsk},
+		{`D=a; bash -c '[ -d x ] && D=build; echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+		{`bash -c 'D=build; read D < f; echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+		{`bash -c 'D=build; . ./env; echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+		{`bash -c 'D=build; bash -c "echo x > \"\$D/a\""'; ls .githooks`, DecisionAsk},
+		{`bash -c 'D=build'; bash -c 'echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+		{`bash -c 'D=build; echo x > "$1"' _ "$x"; ls .githooks`, DecisionAsk},
+		{`bash -c 'D=build; D=$x; echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+		{`bash -c 'D=build; unset D; echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+		{`D=a; bash -c 'f() { D=build; }; f; echo x > "$D/a"'; ls .githooks`, DecisionAsk},
+	})
+}

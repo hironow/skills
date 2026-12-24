@@ -216,15 +216,16 @@ func (s *evalState) judgeShellCode(words []Word, args ...Word) {
 		code = words[0].Value
 		s.noteUnread(words)
 	}
-	outer := s.workDirs
+	outer, outerStart := s.workDirs, s.processStart
 	traps, changes := len(s.traps), len(s.journal)
 	s.replaceArguments(argumentLists(args), true)
 	s.ownProcess++
+	s.processStart = len(s.journal)
 	s.judgeCode(code)
 	s.judgeTraps(traps)
 	s.ownProcess--
 	s.undoChanges(changes)
-	s.workDirs = outer
+	s.workDirs, s.processStart = outer, outerStart
 }
 
 // noteUnread records that code holds parts that only the run decides.

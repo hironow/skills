@@ -345,6 +345,7 @@ type evalState struct {
 	aliases          map[string]string
 	unknownNames     map[string]bool
 	ownProcess       int
+	processStart     int
 	traps            [][]Word
 }
 
