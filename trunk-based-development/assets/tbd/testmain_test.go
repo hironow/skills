@@ -73,6 +73,10 @@ func (p process) tbd(t *testing.T, args ...string) (code int, out, errOut string
 	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
 		t.Fatal(err)
 	}
+	// A panic ends a Go program with 2, and 2 is also the exit code for a config that cannot be read.
+	if strings.Contains(stderr.String(), "\ngoroutine ") {
+		t.Fatalf("%v panicked:\n%s", args, stderr.String())
+	}
 	return cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()
 }
 
