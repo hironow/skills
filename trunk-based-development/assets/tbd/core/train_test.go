@@ -332,3 +332,21 @@ func TestMoveUnnumbered(t *testing.T) {
 		}
 	}
 }
+
+func TestFreesUnnumbered(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		line   Line
+		number int
+		want   bool
+	}{
+		{"after the freeze", NewLine(), 0, true},
+		{"designated", frozen(NewLine(), "sha"), 0, true},
+		{"during the freeze", frozen(NewLine()), 0, false},
+		{"it has a number", NewLine(), 1, false},
+	} {
+		if got := tc.line.FreesUnnumbered(LineChange{Number: tc.number, SHA: "sha"}); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

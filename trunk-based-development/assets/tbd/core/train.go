@@ -211,6 +211,9 @@ func (l Line) MoveUnnumbered(sha string, queued, onTop, red bool) MoveKind {
 	}
 }
 
+// FreesUnnumbered reports whether c has no place in the line and no freeze stops it any more.
+func (l Line) FreesUnnumbered(c LineChange) bool { return c.Number == 0 && l.WhyFrozen(c.SHA) == "" }
+
 // move takes c off the train together with everything on top of it.
 func (l Line) move(kind MoveKind, c LineChange, queued []string, now int64) Move {
 	m := Move{Kind: kind, Change: c, Line: l}
