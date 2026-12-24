@@ -216,4 +216,6 @@
 |---|---|---|---|
 | 反例あり | 使っているリリースの雛形を取らなくても、リポジトリのファイルと新しい雛形を比べれば、リポジトリ自身の変更かどうかを見分けられる | 版上げ, リポジトリ自身の変更, 雛形 | Lean (否定を証明): `Glossary.TbdRelease.own_change_needs_the_old_template` |
 | 証明済み | 使っているリリースの雛形、リポジトリのファイル、新しい雛形の 3 つを比べるなら、直していないファイルは新しい雛形になり、直したファイルは、そのまま残るか、両方の変更を合わせるか、競合になる | 版上げ, リポジトリ自身の変更, 雛形, 競合 | Lean: `Glossary.TbdRelease.keeps_own_change` |
+| 反例あり | 知らない項目がある lock を断る tbd でも、項目が増えたリリースへ版上げできる | 版上げ, lock, リリース | Lean (否定を証明): `Glossary.TbdRelease.refusing_others_stops_the_upgrade` |
+| 証明済み | 別のリリースの lock から、tbd を取って確かめるのに要る項目だけを読むなら、項目が増えたリリースの lock も読め、要る項目が欠けた lock は断る | 版上げ, lock, リリース | Lean: `Glossary.TbdRelease.reads_every_release` |
 

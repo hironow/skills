@@ -99,6 +99,41 @@ theorem keeps_own_change : KeepsOwnChange := by
     · simp [after]
     · split <;> simp [after]
 
+/-- lock の項目。`added` は、後のリリースで増えたもの。 -/
+inductive Key where
+  | version | releaseRepo | tagPrefix | linuxAMD64 | linuxARM64 | darwinARM64 | windowsAMD64
+  | added (n : Nat)
+  deriving DecidableEq, Repr
+
+/-- `tbd` を取って確かめるのに要る項目。どのリリースの lock にもある。 -/
+def tbdKeys : List Key :=
+  [.version, .releaseRepo, .tagPrefix, .linuxAMD64, .linuxARM64, .darwinARM64, .windowsAMD64]
+
+def releaseLock (added : List Nat) : List Key := tbdKeys ++ added.map .added
+
+def readsTbdKeys (lock : List Key) : Bool := tbdKeys.all lock.contains
+
+def refusesOthers (lock : List Key) : Bool := readsTbdKeys lock && lock.all tbdKeys.contains
+
+theorem refusing_others_stops_the_upgrade :
+    ¬ ∀ added, refusesOthers (releaseLock added) = true :=
+  fun h => absurd (h [0]) (by decide)
+
+def ReadsEveryRelease : Prop :=
+  (∀ added, readsTbdKeys (releaseLock added) = true) ∧
+  (∀ lock key, key ∈ tbdKeys → key ∉ lock → readsTbdKeys lock = false)
+
+theorem reads_every_release : ReadsEveryRelease := by
+  constructor
+  · intro added
+    simp only [readsTbdKeys, releaseLock, List.all_eq_true, List.contains_iff_mem]
+    exact fun key h => List.mem_append_left _ h
+  · intro lock key needed missing
+    rw [Bool.eq_false_iff]
+    intro h
+    simp only [readsTbdKeys, List.all_eq_true, List.contains_iff_mem] at h
+    exact missing (h key needed)
+
 def claims : List (Claim Term) := [
   -- リポジトリ自身の変更
   { about := [upgrade, ownChange, template],
@@ -107,7 +142,15 @@ def claims : List (Claim Term) := [
       (∃ judge, TellsOwnChange judge) own_change_needs_the_old_template },
   { about := [upgrade, ownChange, template, conflict],
     statement := "使っているリリースの雛形、リポジトリのファイル、新しい雛形の 3 つを比べるなら、直していないファイルは新しい雛形になり、直したファイルは、そのまま残るか、両方の変更を合わせるか、競合になる",
-    verdict := .proved, evidence := .lean "Glossary.TbdRelease.keeps_own_change" KeepsOwnChange keeps_own_change }
+    verdict := .proved, evidence := .lean "Glossary.TbdRelease.keeps_own_change" KeepsOwnChange keeps_own_change },
+  -- 別のリリースの lock
+  { about := [upgrade, lock, release],
+    statement := "知らない項目がある lock を断る tbd でも、項目が増えたリリースへ版上げできる",
+    verdict := .counterexample, evidence := .leanRefutes "Glossary.TbdRelease.refusing_others_stops_the_upgrade"
+      (∀ added, refusesOthers (releaseLock added) = true) refusing_others_stops_the_upgrade },
+  { about := [upgrade, lock, release],
+    statement := "別のリリースの lock から、tbd を取って確かめるのに要る項目だけを読むなら、項目が増えたリリースの lock も読め、要る項目が欠けた lock は断る",
+    verdict := .proved, evidence := .lean "Glossary.TbdRelease.reads_every_release" ReadsEveryRelease reads_every_release }
 ]
 
 def book : Book Term Ctx :=
