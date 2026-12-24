@@ -17,6 +17,12 @@ const (
 )
 
 func ParseBashScript(src string) ScriptFacts {
+	return parseBash(src, false)
+}
+
+// parseBash reads a script. Words of code inside the script (isInner) do not
+// say where they stand: their offsets belong to another text.
+func parseBash(src string, isInner bool) ScriptFacts {
 	facts := ScriptFacts{Lines: strings.Split(stripLineContinuations(src), "\n")}
 	if exceedsGuardLimit(src) {
 		facts.TooLarge = true
@@ -38,7 +44,11 @@ func ParseBashScript(src string) ScriptFacts {
 	starts := commandStarts(file)
 	facts.Lines = strings.Split(stripLineContinuations(breakLines(src, starts)), "\n")
 	facts.CodeLines = buildCodeLines(src, file, starts)
-	b := &astBuilder{src: src, printer: syntax.NewPrinter()}
+	if !isInner {
+		facts.source = src
+		facts.parts = sourceParts(src, file)
+	}
+	b := &astBuilder{src: src, printer: syntax.NewPrinter(), isInner: isInner}
 	facts.Events = b.walkStmts(file.Stmts)
 	facts.SubstEvents = b.substEvents
 	facts.Substitutions = b.substText
@@ -170,8 +180,23 @@ type astBuilder struct {
 	insideLoop    bool
 	maybeDepth    int
 	unknownNames  []string
+	isInner       bool
+	pipeline      int
+	pipelines     int
 
 	fallbackAssigns []Assignment
+}
+
+// walkPipeline walks the commands of a pipeline. They share a number, also
+// with the commands of a pipeline inside it.
+func (b *astBuilder) walkPipeline(cmd *syntax.BinaryCmd) []ScriptEvent {
+	outer := b.pipeline
+	if outer == 0 {
+		b.pipelines++
+		b.pipeline = b.pipelines
+	}
+	defer func() { b.pipeline = outer }()
+	return b.maybe(func() []ScriptEvent { return append(b.walkStmt(cmd.X), b.walkStmt(cmd.Y)...) })
 }
 
 // maybe walks a part of the script that may not run, or runs in a process of its own.
@@ -214,7 +239,7 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		}
 		assignments = append(assignments, b.fallbackAssigns...)
 		b.fallbackAssigns = nil
-		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs, Assignments: assignments})
+		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs, Assignments: assignments, pipeline: b.pipeline})
 	case *syntax.Subshell:
 		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
 		out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(cmd.Stmts) })...)
@@ -224,10 +249,10 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 	case *syntax.BinaryCmd:
 		if cmd.Op == syntax.AndStmt || cmd.Op == syntax.OrStmt {
 			out = append(out, b.walkStmt(cmd.X)...)
+			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
 		} else {
-			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.X) })...)
+			out = append(out, b.walkPipeline(cmd)...)
 		}
-		out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
 	case *syntax.IfClause:
 		out = append(out, b.walkIf(cmd)...)
 	case *syntax.WhileClause:
@@ -438,10 +463,15 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 				b.scanNode(r.Hdoc)
 			}
 			if r.Hdoc != nil {
-				out = append(out, Redirect{Text: b.src[r.Hdoc.Pos().Offset():min(int(r.Hdoc.End().Offset()), len(b.src))]})
+				at := byteRange{r.Hdoc.Pos().Offset(), min(r.Hdoc.End().Offset(), uint(len(b.src)))}
+				text := Redirect{Text: b.src[at.start:at.end]}
+				if !b.isInner {
+					text.at = at
+				}
+				out = append(out, text)
 			}
 		case syntax.WordHdoc:
-			out = append(out, Redirect{Target: target, Text: target.Value, IsHereString: true})
+			out = append(out, Redirect{Target: target, Text: target.Value, IsHereString: true, at: target.at})
 		}
 	}
 	return out
@@ -532,13 +562,23 @@ func (b *astBuilder) convertWord(w *syntax.Word) Word {
 		b.appendWordPart(p, false, &buf, &res)
 	}
 	res.Value = buf.String()
-	if start, end := int(w.Pos().Offset()), int(w.End().Offset()); start < end && end <= len(b.src) {
+	if start, end := w.Pos().Offset(), w.End().Offset(); start < end && end <= uint(len(b.src)) {
 		res.Source = b.src[start:end]
+		if !b.isInner {
+			res.at = byteRange{start, end}
+			res.quotes = quotedParts(w)
+		}
 	}
 	return res
 }
 
 func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strings.Builder, res *Word) {
+	hadExpansion := res.HasExpansion
+	res.HasExpansion = false
+	defer func() {
+		res.wasSplit = res.wasSplit || res.HasExpansion && !inDbl
+		res.HasExpansion = res.HasExpansion || hadExpansion
+	}()
 	switch p := part.(type) {
 	case *syntax.Lit:
 		if !inDbl && strings.ContainsAny(p.Value, "$*?[{") {

@@ -31,6 +31,9 @@ type Word struct {
 	HasOtherExpansion bool
 	Expansions        []Expansion
 	wasFilled         bool
+	wasSplit          bool
+	at                byteRange
+	quotes            []byteRange
 }
 
 type Redirect struct {
@@ -38,6 +41,7 @@ type Redirect struct {
 	IsWrite      bool
 	Text         string
 	IsHereString bool
+	at           byteRange
 }
 
 type EventKind int
@@ -58,6 +62,7 @@ type ScriptEvent struct {
 	Redirects   []Redirect
 	Assignments []Assignment
 	Body        []ScriptEvent
+	pipeline    int
 }
 
 type ScriptFacts struct {
@@ -70,6 +75,8 @@ type ScriptFacts struct {
 	UnknownNames  []string
 	UnclosedQuote bool
 	TooLarge      bool
+	source        string
+	parts         []sourcePart
 }
 
 type RemoteBranchKey struct {
@@ -96,7 +103,6 @@ type GuardLookups struct {
 
 const (
 	patAssignment       = `^[A-Za-z_][A-Za-z0-9_]*\+?=`
-	patDataCommand      = `^(cat|tee|echo|printf|mkdir|ls|wc|head|tail|cd|pwd|true)$`
 	patBranchKeeps      = `^(-[a-zA-Z]*[dDmMlaru]|--(delete|move|list|all|remotes|show-current|set-upstream-to|unset-upstream|edit-description|contains|no-contains|merged|no-merged|points-at)(=|$))`
 	patCheckoutCreates  = `^(-[a-zA-Z]*[bBt]|--(orphan|track)(=|$))`
 	patSwitchCreates    = `^(-[a-zA-Z]*[cCt]|--(force-)?create(=|$)|--(orphan|track)(=|$))`
@@ -113,6 +119,24 @@ const (
 	patWorktreeNoBranch = `^(--detach|-[fq]*d[dfq]*)$`
 	patWorktreeValue    = `^(-[fq]*[bB]|--reason)$`
 )
+
+func isDataCommand(name string) bool {
+	switch name {
+	case "cat", "tee", "echo", "printf", "mkdir", "ls", "wc", "head", "tail", "cd", "pwd", "true":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSearchCommand(name string) bool {
+	switch name {
+	case "grep", "egrep", "fgrep", "rg":
+		return true
+	default:
+		return false
+	}
+}
 
 func hasNUL(values ...string) bool {
 	for _, v := range values {
@@ -304,9 +328,8 @@ func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
 	if len(s.commands) == 0 || s.runsUnseenCode || sc.TooLarge || sc.UnclosedQuote || s.cwdUnresolved || s.targetUnresolved || s.writesNonData {
 		return false
 	}
-	reDataCommand := regexp.MustCompile(patDataCommand)
 	for _, name := range s.commands {
-		if !reDataCommand.MatchString(name) {
+		if !isDataCommand(name) {
 			return false
 		}
 	}

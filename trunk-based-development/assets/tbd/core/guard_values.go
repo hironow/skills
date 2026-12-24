@@ -261,7 +261,7 @@ func appendTexts(texts []string, redirects []Redirect) []string {
 func (s *evalState) defineShellAliases(args []Word) {
 	for _, a := range args {
 		if name, code, ok := strings.Cut(a.Value, "="); ok && s.spend(judgeCost+len(code)) {
-			s.functions[name] = ParseBashScript(code + ` "$@"`).Events
+			s.functions[name] = parseBash(code+` "$@"`, true).Events
 		}
 	}
 }

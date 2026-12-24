@@ -106,7 +106,7 @@ func (s *evalState) judgeCode(code string) {
 		s.runsUnseenCode = true
 		return
 	}
-	facts := ParseBashScript(code)
+	facts := parseBash(code, true)
 	s.runsUnseenCode = s.runsUnseenCode || facts.HasUnseenCode || facts.TooLarge
 	for _, name := range facts.UnknownNames {
 		s.unknownNames[name] = true
