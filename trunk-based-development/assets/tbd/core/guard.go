@@ -67,6 +67,7 @@ type ScriptEvent struct {
 	Assignments []Assignment
 	Body        []ScriptEvent
 	pipeline    int
+	isCertain   bool
 }
 
 type ScriptFacts struct {

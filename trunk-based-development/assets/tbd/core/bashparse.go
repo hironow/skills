@@ -48,7 +48,7 @@ func parseBash(src string, isInner bool) ScriptFacts {
 		facts.source = src
 		facts.parts = sourceParts(src, file)
 	}
-	b := &astBuilder{src: src, printer: syntax.NewPrinter(), isInner: isInner}
+	b := &astBuilder{src: src, printer: syntax.NewPrinter(), isInner: isInner, isReadonly: map[string]bool{}}
 	facts.Events = b.walkStmts(file.Stmts)
 	facts.Substitutions = b.substText
 	facts.HasUnseenCode = b.hasUnseenCode
@@ -177,7 +177,9 @@ type astBuilder struct {
 	substText     []string
 	hasUnseenCode bool
 	maybeDepth    int
+	branchDepth   int
 	unknownNames  []string
+	isReadonly    map[string]bool
 	isInner       bool
 	pipeline      int
 	pipelines     int
@@ -211,8 +213,22 @@ func (b *astBuilder) walkApart(st *syntax.Stmt) []ScriptEvent {
 // maybe walks a part of the script that may not run, or runs in a process of its own.
 func (b *astBuilder) maybe(walk func() []ScriptEvent) []ScriptEvent {
 	b.maybeDepth++
-	defer func() { b.maybeDepth-- }()
+	b.branchDepth++
+	defer func() {
+		b.maybeDepth--
+		b.branchDepth--
+	}()
 	return walk()
+}
+
+// walkFunctionBody walks code that may not run, but that runs in order when it does.
+func (b *astBuilder) walkFunctionBody(body *syntax.Stmt) []ScriptEvent {
+	outer := b.branchDepth
+	defer func() { b.branchDepth = outer }()
+	return b.maybe(func() []ScriptEvent {
+		b.branchDepth = 0
+		return b.walkStmt(body)
+	})
 }
 
 func (b *astBuilder) walkStmts(stmts []*syntax.Stmt) []ScriptEvent {
@@ -261,6 +277,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		assignments := b.convertAssigns(cmd.Assigns)
 		for i := range assignments {
 			assignments[i].IsMaybe = assignments[i].IsMaybe || len(cmd.Args) > 0
+			assignments[i].Replaces = assignments[i].Replaces && len(cmd.Args) == 0
 		}
 		words := make([]Word, 0, len(cmd.Args))
 		for _, arg := range cmd.Args {
@@ -268,7 +285,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		}
 		assignments = append(assignments, b.fallbackAssigns...)
 		b.fallbackAssigns = nil
-		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs, Assignments: assignments, pipeline: b.pipeline})
+		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs, Assignments: assignments, pipeline: b.pipeline, isCertain: b.branchDepth == 0})
 	case *syntax.Subshell:
 		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
 		out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(cmd.Stmts) })...)
@@ -293,6 +310,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 			items := Assignment{Name: loop.Name.Value, EachWord: true}
 			for _, w := range loop.Items {
 				items.Words = append(items.Words, b.convertWord(w))
+				items.Replaces = items.Replaces || b.branchDepth == 0 && isLiteral(w)
 			}
 			if len(loop.Items) == 0 {
 				b.unknownNames = append(b.unknownNames, items.Name)
@@ -328,7 +346,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: name}}, Redirects: redirs, Assignments: assignments})
 	case *syntax.FuncDecl:
 		first, rest := splitFunctionBody(cmd.Body)
-		body := b.maybe(func() []ScriptEvent { return b.walkStmt(first) })
+		body := b.walkFunctionBody(first)
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
 		if cmd.Name != nil {
 			out = append(out, ScriptEvent{Kind: EventDefine, Words: []Word{{Value: cmd.Name.Value}}, Body: body})
@@ -391,7 +409,10 @@ func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {
 		if a.Append || a.Index != nil {
 			b.unknownNames = append(b.unknownNames, a.Name.Value)
 		}
-		out = append(out, Assignment{Name: a.Name.Value, Words: words, Appends: a.Append, IsMaybe: b.maybeDepth > 0})
+		out = append(out, Assignment{
+			Name: a.Name.Value, Words: words, Appends: a.Append, IsMaybe: b.maybeDepth > 0,
+			Replaces: b.branchDepth == 0 && a.Index == nil && !a.Naked && !b.isReadonly[a.Name.Value] && !slices.ContainsFunc(words, func(w Word) bool { return w.HasOtherExpansion }),
+		})
 	}
 	return out
 }
@@ -422,13 +443,14 @@ func (b *astBuilder) convertDeclaredWord(a *syntax.Assign) []Assignment {
 func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) []Assignment {
 	var valued []*syntax.Assign
 	var names []string
-	changesValues := false
+	changesValues, locksValues := false, command == "readonly"
 	for _, a := range args {
 		flag := ""
 		if a.Name == nil && a.Value != nil {
 			flag = a.Value.Lit()
 		}
 		changesValues = changesValues || strings.HasPrefix(flag, "-") && strings.ContainsAny(flag, "niluA")
+		locksValues = locksValues || strings.HasPrefix(flag, "-") && strings.Contains(flag, "r")
 		if a.Name != nil {
 			names = append(names, a.Name.Value)
 		}
@@ -439,7 +461,13 @@ func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) [
 	if changesValues {
 		b.unknownNames = append(b.unknownNames, names...)
 	}
-	return b.convertAssigns(valued)
+	assignments := b.convertAssigns(valued)
+	if locksValues {
+		for _, name := range names {
+			b.isReadonly[name] = true
+		}
+	}
+	return assignments
 }
 
 func (b *astBuilder) walkIf(ic *syntax.IfClause) []ScriptEvent {

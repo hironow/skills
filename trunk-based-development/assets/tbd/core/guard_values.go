@@ -20,13 +20,14 @@ type Expansion struct {
 }
 
 // Assignment gives a variable one value, or one value after another for the
-// words of a for loop.
+// words of a for loop. When it Replaces, the old value is gone after it.
 type Assignment struct {
 	Name     string
 	Words    []Word
 	Appends  bool
 	EachWord bool
 	IsMaybe  bool
+	Replaces bool
 }
 
 const (
@@ -284,18 +285,23 @@ func wordValues(words []Word) []string {
 
 // valueForms holds the combinations of values that words can take.
 type valueForms struct {
-	valuesOf func(Expansion) [][]string
-	counts   map[string]int
-	names    []string
-	rounds   int
-	isAll    bool
+	values map[string][][]string
+	counts map[string]int
+	names  []string
+	rounds int
+	isAll  bool
 }
 
 func newValueForms(words []Word, valuesOf func(Expansion) [][]string) valueForms {
-	f := valueForms{valuesOf: valuesOf, counts: map[string]int{}, isAll: true}
+	f := valueForms{values: map[string][][]string{}, counts: map[string]int{}, isAll: true}
 	for _, w := range words {
 		for _, e := range w.Expansions {
-			if n := len(valuesOf(e)); n > 0 {
+			values, ok := f.values[expansionKey(e)]
+			if !ok {
+				values = valuesOf(e)
+				f.values[expansionKey(e)] = values
+			}
+			if n := len(values); n > 0 {
 				f.counts[e.Name] = max(f.counts[e.Name], n)
 			}
 		}
@@ -316,8 +322,16 @@ func newValueForms(words []Word, valuesOf func(Expansion) [][]string) valueForms
 	return f
 }
 
+func expansionKey(e Expansion) string {
+	parts := []string{e.Name}
+	for _, fallback := range e.Fallbacks {
+		parts = append(parts, strings.Join(fallback, "\x01"))
+	}
+	return strings.Join(parts, "\x00")
+}
+
 func (f valueForms) pick(e Expansion, round int) []string {
-	values := f.valuesOf(e)
+	values := f.values[expansionKey(e)]
 	if len(values) == 0 {
 		return nil
 	}
