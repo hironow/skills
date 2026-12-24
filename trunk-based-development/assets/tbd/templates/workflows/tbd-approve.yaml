@@ -1,6 +1,6 @@
 name: tbd-approve
-# Re-runs a queue run that waits for an approval, the external check, or the end of a freeze, when that has come. Writes
-# the commands /tbd freeze, /tbd designate <sha> and /tbd unfreeze into the line of the queue, and answers them.
+# Re-runs a queue run that waits for an approval or the external check, when that has come. Writes the commands
+# /tbd freeze, /tbd designate <sha> and /tbd unfreeze into the line of the queue, and answers them.
 on:
   issue_comment:
     types: [created]

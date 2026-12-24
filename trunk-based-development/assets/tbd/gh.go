@@ -697,16 +697,6 @@ func (c *ghClient) cancelRun(slug string, runID int64) error {
 	return err
 }
 
-// rerunJob runs one job again, and the jobs that need it.
-func (c *ghClient) rerunJob(slug string, jobID int64) error {
-	owner, repo, err := splitRepoSlug(slug)
-	if err != nil {
-		return err
-	}
-	_, err = c.api("POST", "repos/"+owner+"/"+repo+"/actions/jobs/"+strconv.FormatInt(jobID, 10)+"/rerun", nil, false)
-	return err
-}
-
 func (c *ghClient) listCheckRuns(slug, sha, checkName string, appID int64) ([]core.CheckRun, error) {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {

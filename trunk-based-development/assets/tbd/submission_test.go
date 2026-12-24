@@ -13,7 +13,7 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-// submittedRepo has a checked commit as change 1 in the queue, change 2 waiting behind it.
+// submittedRepo has a commit on main as change 1 in the queue. Change 2 has no submission.
 type submittedRepo struct {
 	queueLandRepo
 	submissionFiles
@@ -95,9 +95,9 @@ func makeSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
 	made, now := newQueueLandRepo(t), time.Now().Unix()
 	if err := updateLine(made.dir, "queue/", func(l core.Line, _ []string) core.Line {
-		l, _, _ = l.Join("one", "", now, nil)
-		l, _, _ = l.Join("two", "", now, nil)
-		return l.Submit(1, made.verified, now)
+		l, _, _ = l.JoinTrain("one", "", now)
+		l, _, _ = l.JoinTrain("two", "", now)
+		return l.Stack(1, core.Submission{SHA: made.verified, Base: made.base})
 	}); err != nil {
 		t.Fatal(err)
 	}

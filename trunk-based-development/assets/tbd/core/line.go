@@ -9,7 +9,7 @@ import (
 
 const (
 	LineRef     = "refs/tbd/line"
-	LineVersion = 1
+	LineVersion = 2
 
 	secondsPerMinute = 60
 	terminalLease    = 10 * secondsPerMinute

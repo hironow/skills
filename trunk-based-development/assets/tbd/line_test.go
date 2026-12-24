@@ -118,7 +118,7 @@ func TestUpdateLineReportsAPushThatIsNotARace(t *testing.T) {
 func TestReadLineRefusesAStateItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct{ message, want string }{
-		"newer": {`{"version":2,"next":1,"changes":[]}`, "tbd を更新"},
+		"newer": {`{"version":3,"next":1,"changes":[]}`, "tbd を更新"},
 		"other": {"not json", core.LineRef},
 	} {
 		repo, _ := newLineRepo(t)

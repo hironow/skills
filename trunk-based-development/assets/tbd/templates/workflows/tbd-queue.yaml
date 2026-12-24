@@ -79,14 +79,10 @@ jobs:
           fetch-depth: 0
       - name: Ensure gh
         run: bash .tbd/bin/ensure-gh
-      - name: Fast-forward trunk
-        id: land
+      - name: Land what is ready
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .tbd/bin/tbd queue-land
-      - name: Keep the queue entry until the freeze lets it pass
-        if: failure() && steps.land.outputs.frozen == 'true'
-        run: echo "tbd-approve runs this job again after a designation or the end of the freeze."
       - name: Report flaky test
         if: needs.tbd-verify.outputs.flaky == 'true'
         env:

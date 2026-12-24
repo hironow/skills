@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -45,15 +46,27 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 		return failed(err)
 	}
 	code := answer(line.FreezeStatus())
-	refs, err := s.gh.matchingHeadRefs(s.slug, s.cfg.QueuePrefix)
-	if err != nil {
-		fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
+	if err := errors.Join(s.landUnnumberedAfterFreeze(line), s.settle()); err != nil {
+		fmt.Fprintf(s.stderr, "✗ TBD: %v\n", err)
 		return core.ExitViolation
 	}
-	for _, r := range refs {
-		if line.WhyFrozen(r.Object.SHA) == "" {
-			code = max(code, s.requeueEntry(strings.TrimPrefix(r.Ref, "refs/heads/"), r.Object.SHA))
-		}
-	}
 	return code
+}
+
+// landUnnumberedAfterFreeze lands the commits without a place in the line whose run ended before the command. A run that goes on
+// lands its commit itself.
+func (s settler) landUnnumberedAfterFreeze(line core.Line) error {
+	refs, err := s.gh.matchingHeadRefs(s.slug, s.cfg.QueuePrefix)
+	for _, r := range refs {
+		branch, sha := strings.TrimPrefix(r.Ref, "refs/heads/"), r.Object.SHA
+		if !line.FreesUnnumbered(s.changeOf(branch, sha)) {
+			continue
+		}
+		run, runErr := s.gh.newestQueueRun(s.slug, branch, sha)
+		if runErr == nil && core.ClassifyApproveRun(run.Status, run.Conclusion) == core.ApproveRunSucceeded {
+			runErr = s.landUnnumbered(branch, sha)
+		}
+		err = errors.Join(err, runErr)
+	}
+	return err
 }

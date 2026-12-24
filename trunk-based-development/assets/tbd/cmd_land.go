@@ -15,10 +15,13 @@ import (
 // lsRemoteNoMatch is git ls-remote --exit-code's status for "no such ref"; any other failure leaves the ref in doubt.
 const lsRemoteNoMatch = 2
 
+// landPatience is more than a job of CI needs to write a result and to clear the line.
+const landPatience = 5 * time.Minute
+
 func runLand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("land", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	noWait := fs.Bool("no-wait", false, "push to queue and return without waiting for CI; fails when an earlier change is in the line")
+	noWait := fs.Bool("no-wait", false, "push to queue and return without waiting for CI")
 	urgent := fs.Bool("urgent", false, "during a freeze, have a repair checked at once; it lands only when a person designates it")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		fmt.Fprintln(stderr, "usage: tbd land [--no-wait] [--urgent]")
@@ -44,13 +47,13 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 		return core.ExitViolation
 	}
 	slug, err := resolveRepoSlug(root)
-	if err != nil && !*noWait {
+	if err != nil {
 		fmt.Fprintf(stderr, "tbd land: %v\n", err)
 		return core.ExitConfigError
 	}
-	return lander{
+	return terminal{
 		root: root, slug: slug, cfg: cfg, gh: newGHClient(), poll: time.Duration(core.ParsePollSeconds(os.Getenv("TBD_POLL_SECONDS"))) * time.Second,
-		renewEvery: lineRenewEvery, noWait: *noWait, urgent: *urgent, stdout: stdout, stderr: stderr,
+		patience: landPatience, noWait: *noWait, urgent: *urgent, stdout: stdout, stderr: stderr,
 	}.land()
 }
 

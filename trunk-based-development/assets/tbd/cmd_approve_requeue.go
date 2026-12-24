@@ -205,11 +205,8 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 		fmt.Fprintf(s.stdout, "::notice::%s の %s は queue に無い（取り下げ済み）\n", branch, sha)
 		return core.ExitOK
 	}
-	if reason == core.WaitsForFreeze {
-		return s.requeueIfFreezeLetsPass(branch, sha, runID, core.VerifyJobID(jobs))
-	}
 	if reason == core.WaitsForResult {
-		return s.requeueIfExternalCheckEnded(sha, runID)
+		return s.requeueIfExternalCheckEnded(branch, sha, runID)
 	}
 	att, err := s.gh.getWorkflowRunAttempt(s.slug, runID, attempt)
 	if err != nil {
@@ -231,32 +228,28 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 			continue
 		}
 		fmt.Fprintf(s.stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, runID)
-		// First: the run that starts writes the line too, and what it writes must stay.
-		sub := newSubmission(s.root, s.cfg, branch, sha)
-		sub.record(s.stderr, func(line core.Line, now int64) core.Line { return line.Answered(sub.number, sha, now) })
-		code := s.rerunOnce(runID, 0)
-		if code != core.ExitOK {
-			sub.record(s.stderr, func(line core.Line, now int64) core.Line { return line.Ask(sub.number, sha, now) })
-		}
-		return code
+		return s.requeue(branch, sha, runID, core.ResultAsked)
 	}
 	fmt.Fprintf(s.stdout, "::notice::run %d の試行 %d が始まった後の承認は無い。承認が来たらやり直す\n", runID, attempt)
 	return core.ExitOK
 }
 
-// requeueIfFreezeLetsPass runs the checks of the policy again too: the trunk can have turned red during the freeze.
-func (s settler) requeueIfFreezeLetsPass(branch, sha string, runID, verifyJobID int64) int {
-	state, err := readLine(s.root, s.cfg.QueuePrefix)
-	if err != nil {
-		fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
+// requeue starts the run again. It writes that into the line first: the new run writes there too, and what it writes must stay.
+// failure is the result when the run does not start.
+func (s settler) requeue(branch, sha string, runID int64, failure core.Result) int {
+	c := s.changeOf(branch, sha)
+	if err := s.record(c, ""); err != nil {
+		fmt.Fprintf(s.stderr, "✗ TBD: run %d をやり直していない: %v\n", runID, err)
 		return core.ExitViolation
 	}
-	if why := state.line.WhyFrozen(sha); why != "" {
-		fmt.Fprintf(s.stdout, "::notice::%s。%s は指定か解除を待つ\n", why, branch)
-		return core.ExitOK
+	code := s.rerunOnce(runID)
+	if code == core.ExitOK {
+		return code
 	}
-	fmt.Fprintf(s.stdout, "▶ 凍結が %s を通すので、run %d をやり直す\n", branch, runID)
-	return s.rerunOnce(runID, verifyJobID)
+	if err := s.report(c, failure); err != nil {
+		fmt.Fprintf(s.stderr, "! TBD: %v\n", err)
+	}
+	return code
 }
 
 // externalCheckAt reads the setting from the commit in the queue: that commit can be the one that adds it.
@@ -268,7 +261,7 @@ func externalCheckAt(root, sha string) core.ExternalCheckConfig {
 	return cfg.ExternalCheck
 }
 
-func (s settler) requeueIfExternalCheckEnded(sha string, runID int64) int {
+func (s settler) requeueIfExternalCheckEnded(branch, sha string, runID int64) int {
 	check := externalCheckAt(s.root, sha)
 	if check.AppID == 0 {
 		fmt.Fprintf(s.stderr, "✗ TBD: %s の .tbd/config.yaml から external_check を読めない。人が確かめて gh run rerun %d --failed でやり直す\n", sha, runID)
@@ -285,17 +278,12 @@ func (s settler) requeueIfExternalCheckEnded(sha string, runID int64) int {
 		return core.ExitOK
 	}
 	fmt.Fprintf(s.stdout, "▶ %s が終わった（%s）ので、run %d をやり直す\n", check.Name, res.State, runID)
-	return s.rerunOnce(runID, 0)
+	return s.requeue(branch, sha, runID, core.ResultNone)
 }
 
-// rerunOnce runs one job again, or without one the failed jobs. It accepts that another event started the run first.
-func (s settler) rerunOnce(runID, jobID int64) int {
-	var err error
-	if jobID == 0 {
-		err = s.gh.rerunFailedJobs(s.slug, runID)
-	} else {
-		err = s.gh.rerunJob(s.slug, jobID)
-	}
+// rerunOnce runs the failed jobs again. It accepts that another event started the run first.
+func (s settler) rerunOnce(runID int64) int {
+	err := s.gh.rerunFailedJobs(s.slug, runID)
 	if err == nil {
 		return core.ExitOK
 	}

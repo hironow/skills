@@ -24,9 +24,6 @@ cmd_apply_github.go	runApplyGitHub	len(args) > 1	branch	CLI usage: accepts at mo
 cmd_apply_github.go	runApplyGitHub	len(manual) > 0	branch	report: prints the manual follow-up section only when one or more API steps could not be applied
 cmd_apply_github.go	runApplyGitHub	prsOff	branch	report: selects success message versus manual-follow-up warning after PR-disable polling finishes
 cmd_apply_github.go	runApplyGitHub	range manual	nesting	report: prints each collected manual follow-up item to stdout
-cmd_approve_requeue.go	settler.requeueIfFreezeLetsPass	why != ""	branch	orchestration: the core says that the freeze still keeps the commit back
-cmd_approve_requeue.go	settler.requeueIfReady	core.VerifyJobID(jobs)	pingpong	pingpong: the job to run again is one of the jobs that were just read
-cmd_approve_requeue.go	settler.rerunOnce	jobID == 0	branch	orchestration: without a job, the failed jobs run again
 cmd_approve_requeue.go	runApproveRequeue	body == ""	branch	env/event: loads the Actions event file only when BODY env var is empty in comment mode
 cmd_approve_requeue.go	runApproveRequeue	err == nil && ev.Comment != nil	branch	env/event: reads comment.body only when loading the fallback event file succeeded and comment is non-nil
 cmd_approve_requeue.go	runApproveRequeue	ev.Comment != nil	branch	env/event: extracts comment.body from the default Actions event payload when present (line 42)
@@ -70,12 +67,11 @@ cmd_approve_requeue.go	settler.requeueApproved	!approvalCovers(s.root, s.cfg.Tru
 cmd_approve_requeue.go	settler.requeueApproved	!found	branch	report: prints a notice when no queue entry has the approved content
 cmd_approve_requeue.go	settler.requeueApproved	approved == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no approval in the comment
 cmd_approve_requeue.go	settler.requeueApproved	if !approvalCovers(s.root, s.cfg.Trunk, approved, r.Object.SHA)	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
-cmd_approve_requeue.go	settler.requeueIfReady	code != core.ExitOK	branch	orchestration: without a run the change waits again, and core.Line.Ask lets the others pass
-cmd_approve_requeue.go	settler.requeueIfReady	if code != core.ExitOK	nesting	orchestration: without a run the change waits again, and core.Line.Ask lets the others pass
+cmd_approve_requeue.go	settler.requeue	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
-cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+slug+"/commit/"+p.SHA, refName, runURL)	pingpong	orchestration: core.ApprovalPlan writes the request and finds it again in the comments that the shell fetched
+cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+s.slug+"/commit/"+p.SHA, branch, runURL)	pingpong	the core writes the text of the request that the shell posts
 cmd_audit.go	auditBranches	!strings.HasPrefix(b, cfg.QueuePrefix)	branch	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
 cmd_audit.go	auditBranches	core.ClassifyAuditBranch(cfg, in)	pingpong	pingpong: FilterAuditBranchNames selects remote branches to inspect with git before ClassifyAuditBranch classifies the collected inputs
 cmd_audit.go	auditBranches	if !strings.HasPrefix(b, cfg.QueuePrefix)	nesting	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
@@ -212,12 +208,10 @@ cmd_external_check.go	runExternalCheck	len(pos) >= 3	branch	CLI input: parses op
 cmd_external_check.go	runExternalCheck	pollSec > 0	branch	polling: sleeps pollSec seconds between GitHub API requests (0 disables sleep for tests)
 cmd_external_check.go	runExternalCheck	time.Now().Before(deadline)	branch	polling: compares wall clock against the configured timeout deadline
 cmd_external_check.go	runExternalCheck	v != ""	branch	env/event: parses optional TBD_POLL_SECONDS override when non-empty
-cmd_freeze.go	settler.obeyFreezeCommand	if line.WhyFrozen(r.Object.SHA) == ""	nesting	orchestration: starts only the entries that the freeze lets pass
-cmd_freeze.go	settler.obeyFreezeCommand	line.WhyFrozen(r.Object.SHA)	pingpong	pingpong: the core says for each queue entry on GitHub whether the freeze lets it pass
-cmd_freeze.go	settler.obeyFreezeCommand	line.WhyFrozen(r.Object.SHA) == ""	branch	orchestration: starts only the entries that the freeze lets pass
 cmd_freeze.go	settler.obeyFreezeCommand	!slices.ContainsFunc(commands, func(c core.FreezeCommand) bool {\n\treturn c.ID == commentID\n})	branch	report: the comment that started this job was not taken as a command
 cmd_freeze.go	settler.obeyFreezeCommand	c.ID == commentID	branch	report: the comment that started this job was not taken as a command
 cmd_freeze.go	settler.obeyFreezeCommand	s.cfg.Mode != "queue"	branch	config: a freeze needs the queue, so the other mode is told that it cannot freeze
+cmd_freeze.go	settler.landUnnumberedAfterFreeze	line.FreesUnnumbered(s.changeOf(branch, sha))	pingpong	the core decides which commits may pass now; the shell goes through the queue
 cmd_guard.go	findTagBranch	gitIsAncestor(root, sha, b)	branch	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	findTagBranch	if gitIsAncestor(root, sha, b)	nesting	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	guardReleaseBranch	!gitIsAncestor(root, after, trunk)	branch	git adapter: rejects a newly created release branch whose head is not reachable from origin/<trunk>
@@ -280,7 +274,6 @@ cmd_init.go	runInit	mode != "queue"	branch	CLI input: checks -mode against allow
 cmd_init.go	runInit	runsOn == ""	branch	CLI input: defaults -runs-on to core.DefaultRunsOn when omitted or blank
 cmd_init.go	writeInitConfigAndLock	hasLock	branch	filesystem adapter: writes .tbd/tbd.lock only when a lockfile was loaded via -lock
 cmd_land.go	runLand	cfg.Mode != "queue"	branch	orchestration: rejects tbd land in direct mode and instructs the user to push directly
-cmd_land.go	runLand	err != nil && !*noWait	branch	I/O guard: requires a GitHub slug only when waiting for CI (--no-wait skips GitHub API calls)
 cmd_land.go	runLand	err != nil || !clean	branch	git adapter: refuses to fetch/rebase when the working tree is dirty or status check fails
 cmd_land.go	runLand	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for land
 cmd_land.go	runLand	fs.NArg() != 0	branch	CLI usage: land accepts only --no-wait and no positional arguments
@@ -351,28 +344,20 @@ cmd_pre_push.go	runPrePush	upstream == ""	branch	I/O guard: fetches origin/<trun
 cmd_pre_push.go	runPrePush	upstream == ref.LocalSHA	branch	I/O guard: skips commit/red-gate checks when the push adds zero commits beyond remote trunk
 cmd_pre_push.go	warnUnintegratedAge	err != nil || len(shas) == 0	branch	I/O guard: skips unintegrated-age warning on rev-list error or empty commit range
 cmd_pre_push.go	warnUnintegratedAge	len(shas) == 0	branch	I/O guard: skips oldest-commit timestamp lookup when rev-list is empty
-cmd_queue_land.go	runQueueLand	!result.landed	branch	orchestration: goes on to the post-land steps only when the trunk moved
-cmd_queue_land.go	runQueueLand	landSHA == ""	branch	env/event: falls back to GITHUB_SHA when LAND_SHA env var is empty (line 28)
-cmd_queue_land.go	runQueueLand	landSHA == ""	branch	env/event: exits with ExitConfigError when both LAND_SHA and GITHUB_SHA are empty (line 32)
-cmd_queue_land.go	runQueueLand	landSHA == "" || refName == ""	branch	env/event: rejects queue-land when LAND_SHA/GITHUB_SHA or GITHUB_REF_NAME is missing
 cmd_queue_land.go	runQueueLand	len(args) != 0	branch	CLI usage: queue-land takes no positional arguments
-cmd_queue_land.go	runQueueLand	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is present so stale/landed queue ref can be deleted
-cmd_queue_land.go	runQueueLand	result.stale == ""	branch	input to core.ClassifyLandPushFailure, which names the failure
-cmd_queue_land.go	runQueueLand	result.frozen != ""	branch	orchestration: tells the people of the incident and keeps the entry when core.WhyFrozen stopped the commit
+cmd_queue_land.go	runQueueLand	branch == ""	branch	input check: the workflow gives the branch
+cmd_queue_land.go	runQueueLand	sha == ""	branch	input check: the workflow gives the commit
+cmd_queue_land.go	runQueueLand	sha == "" || branch == ""	branch	input check: the workflow gives both
 cmd_queue_reject.go	currentRunURL	u != ""	branch	env/event: returns explicit RUN_URL override when set
 cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks action argument against "drop"
 cmd_queue_reject.go	runQueueReject	args[0] != "drop" && args[0] != "no-result"	branch	CLI usage: rejects actions other than drop or no-result
 cmd_queue_reject.go	runQueueReject	args[0] != "no-result"	branch	CLI usage: checks action argument against "no-result"
-cmd_queue_reject.go	runQueueReject	args[0] == "drop"	branch	orchestration: deletes the remote queue branch for drop, or leaves it intact for no-result
 cmd_queue_reject.go	runQueueReject	len(args) != 1	branch	CLI usage: queue-reject requires exactly one action argument (drop or no-result)
 cmd_queue_reject.go	runQueueReject	len(args) != 1 || (args[0] != "drop" && args[0] != "no-result")	branch	CLI usage: validates queue-reject receives exactly drop or no-result
-cmd_queue_reject.go	runQueueReject	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is set
-cmd_queue_reject.go	runQueueReject	refName == "" || sha == ""	branch	env/event: exits with ExitConfigError when queue ref or SHA is missing
 cmd_queue_reject.go	runQueueReject	sha == ""	branch	env/event: verifies GITHUB_SHA/SHA is set
-cmd_queue_reject.go	runQueueReject	sub.number != 0	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
-cmd_queue_reject.go	runQueueReject	why != ""	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
-cmd_queue_reject.go	runQueueReject	if why != "" && sub.number != 0	nesting	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
-cmd_queue_reject.go	runQueueReject	why != "" && sub.number != 0	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
+cmd_queue_reject.go	runQueueReject	args[0] == "no-result"	branch	the command word picks the function
+cmd_queue_reject.go	runQueueReject	branch == ""	branch	input check: the workflow gives the branch
+cmd_queue_reject.go	runQueueReject	branch == "" || sha == ""	branch	input check: the workflow gives both
 cmd_queue_verify.go	runQueueVerify	!upToDate	branch	git adapter: fails fast as stale when origin/<trunk> is not an ancestor of the queue HEAD
 cmd_queue_verify.go	runQueueVerify	len(args) != 0	branch	CLI usage: queue-verify takes no positional arguments
 cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an empty commit range between origin/<trunk> and HEAD
@@ -600,9 +585,6 @@ submission.go	submission.land	why != ""	branch	orchestration: stops when git or 
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
 submission.go	submission.whyStale	!gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk)	branch	git adapter: the commit is overtaken when neither it nor the trunk contains the other
-cmd_queue_land.go	runQueueLand	result.withdrawn	branch	report: says that the queue entry is gone, and nothing else follows
-cmd_queue_land.go	runQueueLand	if withdrawn	nesting	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
-cmd_queue_land.go	runQueueLand	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
 submission.go	submission.land	stale != ""	branch	orchestration: stops when the trunk went on without the commit
 submission.go	submission.land	if stale != ""	nesting	orchestration: stops when the trunk went on without the commit
 submission.go	submission.overtaken	!s.queuedIn(state)	branch	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit

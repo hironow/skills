@@ -96,7 +96,6 @@ func TestWorkflowTemplatesMatchConstants(t *testing.T) {
 		"name: " + core.AskStepName,
 		"name: " + core.NoResultStepName,
 		"name: " + core.WaitStepName,
-		"name: " + core.FreezeStepName,
 	} {
 		if !strings.Contains(queue, want) {
 			t.Errorf("tbd-queue.yaml missing %q", want)

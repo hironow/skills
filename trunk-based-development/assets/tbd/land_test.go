@@ -180,12 +180,15 @@ func repoToLand(t *testing.T, prePushHook string) string {
 
 func TestLandShowsWhyTheLocalBuildFailed(t *testing.T) {
 	t.Parallel()
-	repo := repoToLand(t, "echo '--- FAIL: TestExample'\necho 'build stopped' >&2\nexit 1\n")
-	code, _, errOut := process{dir: repo}.tbd(t, "land", "--no-wait")
+	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")
+	config := "schema_version: 1\ntrunk: main\nmode: queue\nbuild:\n  local_cmd: \"echo '--- FAIL: TestExample'; echo 'build stopped' >&2; exit 1\"\n"
+	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), config, 0o644)
+	runGitOut(t, r.dir, "commit", "--quiet", "-am", "test: a build that fails #2")
+	code, _, errOut := r.tbd(t, "land", "--no-wait")
 	if code != core.ExitViolation {
-		t.Fatalf("exit = %d, want %d", code, core.ExitViolation)
+		t.Fatalf("exit = %d, want %d\n%s", code, core.ExitViolation, errOut)
 	}
-	for _, w := range []string{"--- FAIL: TestExample", "build stopped", "queue に出せなかった"} {
+	for _, w := range []string{"--- FAIL: TestExample", "build stopped", "queue に出さなかった"} {
 		if !strings.Contains(errOut, w) {
 			t.Errorf("stderr lacks %q:\n%s", w, errOut)
 		}

@@ -15,9 +15,6 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-// lineRenewEvery is less than the time that is left when core.Line.Renew starts to write.
-const lineRenewEvery = 4 * time.Minute
-
 // maxLineFailures in a row end the wait for the turn.
 const maxLineFailures = 60
 
