@@ -33,6 +33,7 @@ type Word struct {
 type Redirect struct {
 	Target  Word
 	IsWrite bool
+	Text    string
 }
 
 type EventKind int
@@ -119,8 +120,7 @@ func ResolveGuardLookups(in GuardInput) GuardLookups {
 	switch {
 	case in.ToolName == "Bash":
 		s.initCWD(in.CWD)
-		s.walkEvents(in.Script.Events)
-		s.walkSubstitutions(in.Script.SubstEvents)
+		s.walkScript(in.Script)
 	case isEditTool(in.ToolName):
 		addAncestorDirs(in.GOOS, s.seenDirs, resolvePath(in.GOOS, "", in.FilePath))
 	}
@@ -166,8 +166,7 @@ func isEditTool(name string) bool {
 func decideBash(in GuardInput) GuardDecision {
 	s := newEvalState(in, false)
 	s.initCWD(in.CWD)
-	s.walkEvents(in.Script.Events)
-	s.walkSubstitutions(in.Script.SubstEvents)
+	s.walkScript(in.Script)
 
 	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions)
 	for _, l := range s.commandLines {
@@ -229,6 +228,10 @@ type evalState struct {
 	writesNonData    bool
 	commands         []string
 	commandLines     []string
+	readsCode        bool
+	texts            []string
+	codeDepth        int
+	codeBytes        int
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
@@ -359,8 +362,14 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		if r.IsWrite {
 			s.writeTarget(r.Target)
 		}
+		if r.Text != "" && s.codeDepth < maxCodeDepth {
+			s.texts = append(s.texts, r.Text)
+		}
 	}
 	idx, wrappers := findCommand(s.goos, ev.Words)
+	if code := prefixCode(s.goos, ev.Words, idx); code != nil {
+		s.judgeShellCode(code)
+	}
 	for _, w := range wrappers {
 		s.commands = append(s.commands, w.Value)
 		if w.HasCmdSubst {
@@ -395,6 +404,12 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		s.judgeFind(args)
 	case "eval":
 		s.runsUnseenCode = true
+		s.noteUnread(args)
+		s.judgeCode(joinWords(args, wordValue))
+	case "echo", "printf":
+		s.texts = append(s.texts, strings.ReplaceAll(joinWords(args, wordValue), `\n`, "\n"))
+	case "source", ".":
+		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
 	case "xargs":
 		s.runsUnseenCode = true
 		s.judgeXargs(args)
@@ -708,6 +723,13 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.judgeWorktree(args)
 	case "merge":
 		s.merges = true
+	case "rebase":
+		s.judgeRebaseCommands(args)
+	case "submodule", "bisect":
+		if len(targets) > 1 && (targets[0].Value == "foreach" || targets[0].Value == "run") {
+			first := slices.IndexFunc(args, func(w Word) bool { return w == targets[1] })
+			s.judgeShellCode(args[first:])
+		}
 	}
 }
 
@@ -901,34 +923,6 @@ found:
 		return
 	}
 	s.judgeGit(seg[idx+1:], true)
-}
-
-func (s *evalState) judgeShell(args []Word) {
-	valueNext := false
-	for _, a := range args {
-		if valueNext {
-			valueNext = false
-			continue
-		}
-		v := a.Value
-		switch {
-		case strings.HasPrefix(v, "--command") || strings.HasPrefix(v, "--init-command"):
-			s.runsUnseenCode = true
-			return
-		case v == "--rcfile" || v == "--init-file":
-			valueNext = true
-		case strings.HasPrefix(v, "--"):
-		case len(v) >= 2 && v[0] == '-' && strings.ContainsAny(v[1:], "cs"):
-			s.runsUnseenCode = true
-			return
-		case len(v) >= 2 && (v[0] == '-' || v[0] == '+') && (v[len(v)-1] == 'o' || v[len(v)-1] == 'O'):
-			valueNext = true
-		case len(v) >= 1 && (v[0] == '-' || v[0] == '+'):
-		default:
-			return
-		}
-	}
-	s.runsUnseenCode = true
 }
 
 func (s *evalState) judgeFind(args []Word) {

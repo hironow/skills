@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 type guardCase struct {
 	command string
@@ -50,4 +54,83 @@ func TestDecideGuardReadsEveryGitAndGhArgument(t *testing.T) {
 		{`gh pr -R o/r view 1`, DecisionAllow},
 		{`gh issue create --title pr --body create`, DecisionAllow},
 	})
+}
+
+func TestDecideGuardReadsCodeInArguments(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`bash -c 'git commit -m "x (Refs #1)" -n'`, DecisionBlock},
+		{`bash -c "git commit -m \"x (Refs #1)\" -n"`, DecisionBlock},
+		{`bash -c -e 'git push origin "x" --force'`, DecisionBlock},
+		{`bash -ec 'git push origin "x" --force' name`, DecisionBlock},
+		{`bash -o pipefail -c 'git push origin "x" --force'`, DecisionBlock},
+		{`bash --norc --rcfile f -c 'git push origin "x" --force'`, DecisionBlock},
+		{`bash -c "cd $d && git push origin \"x\" --force"`, DecisionBlock},
+		{`bash -c "bash -c 'git push origin \"x\" --force'"`, DecisionBlock},
+		{`eval 'git push origin "x" --force'`, DecisionBlock},
+		{`eval git push origin '"x"' --force`, DecisionBlock},
+		{`env -S 'git push origin "x" --force'`, DecisionBlock},
+		{`env -S 'git push origin "x"' --force`, DecisionBlock},
+		{`env -i -S'git push origin "x" --force'`, DecisionBlock},
+		{`env --split-string='git push origin "x" --force'`, DecisionBlock},
+		{`rtk run -c 'git push origin "x" --force'`, DecisionBlock},
+		{`rtk run --command='git push origin "x" --force'`, DecisionBlock},
+		{`rtk run --shell=sh -c 'git push origin "x" --force'`, DecisionBlock},
+		{`rtk run -c 'git push origin "x" --force' --shell sh`, DecisionBlock},
+		{`rtk err --shell sh 'git push origin "x" --force'`, DecisionBlock},
+		{`rtk test --shell=sh 'git push origin "x" --force'`, DecisionBlock},
+		{`bash <<< 'git push origin "x" --force'`, DecisionBlock},
+		{"bash <<'EOF'\ngit push origin \"x\" --force\nEOF", DecisionBlock},
+		{"cat <<'EOF' | bash\ngit push origin \"x\" --force\nEOF", DecisionBlock},
+		{`echo 'git push origin "x" --force' | sh`, DecisionBlock},
+		{`printf 'git push origin "x" --force\n' | sh -s`, DecisionBlock},
+		{`x=$(bash -c 'git push origin "x" --force')`, DecisionBlock},
+		{`bash -c "cd $(pwd) && git push origin \"x\" --force"`, DecisionBlock},
+		{"bash -c \"$(cat <<'EOF'\ngit push origin \"x\" --force\nEOF\n)\"", DecisionBlock},
+		{`bash <(echo 'git push origin "x" --force')`, DecisionBlock},
+		{`git rebase --exec 'git push origin "x" --force' main`, DecisionBlock},
+		{`git rebase --exec='git push origin "x" --force' main`, DecisionBlock},
+		{`git rebase -x'git push origin "x" --force' main`, DecisionBlock},
+		{`git rebase -x 'git push origin "x" --force' main`, DecisionBlock},
+		{`git rebase --exe 'git push origin "x" --force' main`, DecisionBlock},
+		{`git submodule foreach --recursive 'git push origin "x" --force'`, DecisionBlock},
+		{`git submodule foreach git push origin "x" --force`, DecisionBlock},
+		{`git bisect run git push origin "x" --force`, DecisionBlock},
+
+		{`env -S 'rm .githooks/pre-push'`, DecisionAsk},
+		{`rtk run -c 'rm .githooks/pre-push'`, DecisionAsk},
+		{`rtk run -c "$x .githooks/pre-push"`, DecisionAsk},
+		{`rtk err --shell sh "rm .githooks/pre-push"`, DecisionAsk},
+		{`eval 'cd .git''hooks'; rm pre-push`, DecisionAsk},
+
+		{`bash -c 'git push origin "x"'`, DecisionAllow},
+		{`rtk run -c 'actionlint .github/workflows/ci.yaml'`, DecisionAllow},
+		{`git rebase --exec 'go test ./...' origin/main`, DecisionAllow},
+		{`git submodule foreach 'git status --short'`, DecisionAllow},
+		{`bash -c 'echo "git push" --force'`, DecisionAllow},
+		{`bash -c 'cd .githooks'; rm pre-push`, DecisionAsk},
+		{`bash run.sh 'git push origin "x" --force'`, DecisionAllow},
+		{`echo 'git push origin "x" --force' > /tmp/n.md`, DecisionAllow},
+		{`env -u X git push origin "x"`, DecisionAllow},
+		{`rtk git commit -m 'explain "x" --force'`, DecisionAllow},
+		{`eval "$(ssh-agent -s)"`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardBoundsNestedCode(t *testing.T) {
+	code := `git push origin "x" --force`
+	for range 12 {
+		code = "bash -c '" + strings.ReplaceAll(code, "'", `'\''`) + "'"
+		if len(code) > maxGuardLineBytes {
+			break
+		}
+	}
+	start := time.Now()
+	checkGuardCases(t, []guardCase{
+		{strings.Repeat("bash -c 'echo a; echo b'; ", 600), DecisionAllow},
+		{strings.Repeat("echo 'echo a';\n", 4000) + "echo b | sh", DecisionAllow},
+	})
+	DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: code, Script: ParseBashScript(code)})
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("nested code took %v", took)
+	}
 }

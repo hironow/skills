@@ -298,6 +298,11 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 				}
 				b.scanNode(r.Hdoc)
 			}
+			if r.Hdoc != nil {
+				out = append(out, Redirect{Text: b.src[r.Hdoc.Pos().Offset():min(int(r.Hdoc.End().Offset()), len(b.src))]})
+			}
+		case syntax.WordHdoc:
+			out = append(out, Redirect{Text: target.Value})
 		}
 	}
 	return out
@@ -411,7 +416,7 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		res.HasExpansion = true
 		res.HasCmdSubst = true
 		b.recordCmdSubst(p)
-		buf.WriteString("$(")
+		buf.WriteString("$()")
 	case *syntax.ProcSubst:
 		res.HasExpansion = true
 		b.recordStmts(p.Stmts)

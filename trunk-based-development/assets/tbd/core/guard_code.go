@@ -1,0 +1,224 @@
+package core
+
+import (
+	"regexp"
+	"strings"
+)
+
+const (
+	maxCodeDepth = 8
+	maxCodeBytes = 4 * maxGuardTotalBytes
+
+	patEnvSplits = `^-[a-zA-Z0]*S`
+)
+
+func (s *evalState) walkScript(sc ScriptFacts) {
+	s.walkEvents(sc.Events)
+	s.walkSubstitutions(sc.SubstEvents)
+	for i := 0; s.readsCode && i < len(s.texts); i++ {
+		s.judgeShellCode([]Word{{Value: s.texts[i]}})
+	}
+}
+
+// judgeCode judges a text that a command runs in the same shell. Code inside
+// code is read down to maxCodeDepth and up to maxCodeBytes in all.
+func (s *evalState) judgeCode(code string) {
+	s.codeBytes += len(code)
+	if s.codeDepth == maxCodeDepth || s.codeBytes > maxCodeBytes {
+		s.runsUnseenCode = true
+		return
+	}
+	facts := ParseBashScript(code)
+	s.runsUnseenCode = s.runsUnseenCode || facts.HasUnseenCode || facts.TooLarge
+	s.commandLines = append(append(s.commandLines, facts.Lines...), facts.Substitutions...)
+	s.codeDepth++
+	s.walkEvents(facts.Events)
+	s.walkSubstitutions(facts.SubstEvents)
+	s.codeDepth--
+}
+
+// judgeShellCode judges words that a command hands to a new shell: one word is
+// code, several are a command and its arguments.
+func (s *evalState) judgeShellCode(words []Word) {
+	code := joinWords(words, func(w Word) string { return w.Source })
+	if len(words) == 1 {
+		code = words[0].Value
+		s.noteUnread(words)
+	}
+	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	s.judgeCode(code)
+	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
+}
+
+// noteUnread records that code holds parts that only the run decides.
+func (s *evalState) noteUnread(code []Word) {
+	for _, w := range code {
+		s.runsUnseenCode = s.runsUnseenCode || w.HasExpansion
+		s.readsCode = s.readsCode || w.HasCmdSubst
+	}
+}
+
+func (s *evalState) judgeShell(args []Word) {
+	code := shellCode(args)
+	if code != nil {
+		s.judgeShellCode(code)
+	}
+	valueNext := false
+	for _, a := range args {
+		if valueNext {
+			valueNext = false
+			continue
+		}
+		v := a.Value
+		switch {
+		case strings.HasPrefix(v, "--command") || strings.HasPrefix(v, "--init-command"):
+			s.runsUnseenCode = true
+			return
+		case v == "--rcfile" || v == "--init-file":
+			valueNext = true
+		case strings.HasPrefix(v, "--"):
+		case len(v) >= 2 && v[0] == '-' && strings.ContainsAny(v[1:], "cs"):
+			s.runsUnseenCode = true
+			s.readsCode = s.readsCode || code == nil
+			return
+		case len(v) >= 2 && (v[0] == '-' || v[0] == '+') && (v[len(v)-1] == 'o' || v[len(v)-1] == 'O'):
+			valueNext = true
+		case len(v) >= 1 && (v[0] == '-' || v[0] == '+'):
+		default:
+			s.readsCode = s.readsCode || isProcessSubstitution(a)
+			return
+		}
+	}
+	s.runsUnseenCode = true
+	s.readsCode = true
+}
+
+// shellCode returns the code that a shell takes with -c: its first operand
+// after all of its options.
+func shellCode(args []Word) []Word {
+	takesCode, valueNext := false, false
+	for i, a := range args {
+		v := a.Value
+		code, isCommand := strings.CutPrefix(v, "--command=")
+		switch {
+		case valueNext:
+			valueNext = false
+		case isCommand:
+			return []Word{{Value: code, HasExpansion: a.HasExpansion, HasCmdSubst: a.HasCmdSubst}}
+		case v == "--command":
+			takesCode = true
+		case v == "--rcfile" || v == "--init-file":
+			valueNext = true
+		case v == "-" || strings.HasPrefix(v, "--"):
+		case strings.HasPrefix(v, "-") || strings.HasPrefix(v, "+"):
+			takesCode = takesCode || v[0] == '-' && strings.Contains(v, "c")
+			valueNext = strings.ContainsAny(v, "oO")
+		case takesCode:
+			return args[i : i+1]
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// prefixCode returns the code that env -S or rtk, somewhere before the command
+// at idx, takes as one string.
+func prefixCode(goos string, words []Word, idx int) []Word {
+	prefix := ""
+	for i := range min(idx, len(words)) {
+		v := words[i].Value
+		if name := commandName(goos, v); isWrapper(name) {
+			prefix = name
+			if name == "rtk" {
+				if code := rtkCode(words[i+1:]); code != nil {
+					return code
+				}
+			}
+			continue
+		}
+		if prefix != "env" {
+			continue
+		}
+		code, ok := strings.CutPrefix(v, "--split-string=")
+		if !ok && regexp.MustCompile(patEnvSplits).MatchString(v) {
+			_, code, ok = strings.Cut(v, "S")
+		}
+		if !ok && v != "--split-string" {
+			continue
+		}
+		split := words[i]
+		split.Value = code
+		rest := words[i+1:]
+		if code == "" && len(rest) > 0 {
+			split, rest = rest[0], rest[1:]
+		}
+		if len(rest) > 0 {
+			split.Value += " " + joinWords(rest, func(w Word) string { return w.Source })
+		}
+		return []Word{split}
+	}
+	return nil
+}
+
+// rtkCode returns the code that rtk run takes with -c, and that rtk err, test
+// and summary take after --shell.
+func rtkCode(args []Word) []Word {
+	sub, shell := "", false
+	for i := 0; i < len(args); i++ {
+		v := args[i].Value
+		code, isCommand := strings.CutPrefix(v, "--command=")
+		switch {
+		case sub == "" && strings.HasPrefix(v, "-"):
+		case sub == "":
+			if sub = v; sub != "run" && sub != "err" && sub != "test" && sub != "summary" {
+				return nil
+			}
+		case isCommand:
+			return []Word{{Value: code, HasExpansion: args[i].HasExpansion, HasCmdSubst: args[i].HasCmdSubst}}
+		case v == "-c" || v == "--command":
+			return args[min(i+1, len(args)):min(i+2, len(args))]
+		case v == "--shell":
+			shell = true
+			i++
+		case strings.HasPrefix(v, "--shell="):
+			shell = true
+		case strings.HasPrefix(v, "-"):
+		case shell:
+			return args[i : i+1]
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+func (s *evalState) judgeRebaseCommands(args []Word) {
+	for i, a := range args {
+		flag, code, joined := strings.Cut(a.Value, "=")
+		if strings.HasPrefix(a.Value, "-x") {
+			flag, code, joined = "--exec", a.Value[2:], len(a.Value) > 2
+		}
+		switch {
+		case !abbreviates(flag, "--exec", "--ex"):
+		case joined:
+			s.judgeShellCode([]Word{{Value: code, HasExpansion: a.HasExpansion, HasCmdSubst: a.HasCmdSubst}})
+		default:
+			s.judgeShellCode(args[min(i+1, len(args)):min(i+2, len(args))])
+		}
+	}
+}
+
+func isProcessSubstitution(w Word) bool {
+	return strings.HasPrefix(w.Source, "<(")
+}
+
+func joinWords(words []Word, text func(Word) string) string {
+	texts := make([]string, len(words))
+	for i, w := range words {
+		texts[i] = text(w)
+	}
+	return strings.Join(texts, " ")
+}
+
+func wordValue(w Word) string { return w.Value }
