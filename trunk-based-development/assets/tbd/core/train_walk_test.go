@@ -181,7 +181,7 @@ func (w *trainWalk) settle() {
 		w.queued = slices.DeleteFunc(w.queued, func(name string) bool { return slices.Contains(m.Branches, name) })
 		for j := range w.changes {
 			o := &w.changes[j]
-			if o.sha != "" && w.line.Fate(o.number, o.sha) == FateGone {
+			if _, fate := w.line.Fate(LineChange{Number: o.number, SHA: o.sha}); o.sha != "" && fate == FateGone {
 				if !o.gone && !o.withdrawn {
 					w.t.Fatalf("change %d is lost in %+v", o.number, m)
 				}

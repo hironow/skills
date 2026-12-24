@@ -192,7 +192,7 @@ func (f FailedRun) LogText() string {
 // ClassifyLandFailure trusts the steps of the queue's reject job first: a build log can print any marker.
 func ClassifyLandFailure(failed FailedRun, runConclusion string, queueExists, onTrunk bool) LandOutcome {
 	unread := len(failed.Unread) > 0
-	dropped := failed.dropped()
+	dropped := failed.Rejected()
 	switch {
 	case onTrunk:
 		return LandPostWarn
@@ -240,7 +240,8 @@ func ClassifyLandPushFailure(output string, trunkIsAncestor bool) LandPushFailur
 }
 
 // dropped reports whether the reject job ran to its end and neither kept the entry nor asked for approval.
-func (f FailedRun) dropped() bool {
+// Rejected reports whether the reject job took the submission out of the queue because a check failed.
+func (f FailedRun) Rejected() bool {
 	return f.rejectStep(AskStepName) == "skipped" && f.rejectStep(NoResultStepName) == "skipped" &&
 		!slices.ContainsFunc(f.Jobs, func(j WorkflowJob) bool {
 			return j.Name == RejectJobName && slices.ContainsFunc(j.Steps, func(s JobStep) bool { return IsFailedJobConclusion(s.Conclusion) })

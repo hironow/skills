@@ -237,16 +237,68 @@ const (
 	FateGone
 )
 
-func (l Line) Fate(number int, sha string) Fate {
-	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number })
+// Fate returns the submission as the line knows it now, and what became of it.
+func (l Line) Fate(s LineChange) (LineChange, Fate) {
+	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == s.Number })
 	switch {
 	case i < 0:
-		return FateGone
-	case l.Changes[i].SHA != sha:
-		return FateDropped
+		return s, FateGone
+	case l.Changes[i].SHA != s.SHA:
+		return s, FateDropped
 	case l.Changes[i].WaitsForPerson():
-		return FateNeedsPerson
+		return l.Changes[i], FateNeedsPerson
 	default:
-		return FateWaits
+		return l.Changes[i], FateWaits
+	}
+}
+
+// Unreported returns the submissions without a result that keep s from landing: s and the first one of the train.
+func (l Line) Unreported(s LineChange) []LineChange {
+	keep := []LineChange{s}
+	if train := l.Train(); len(train) > 0 && train[0].Number != s.Number {
+		keep = append(keep, train[0])
+	}
+	return slices.DeleteFunc(keep, func(c LineChange) bool { return c.Result != "" })
+}
+
+// Ending says why tbd land stops to wait for a submission that is not on the trunk.
+type Ending int
+
+const (
+	EndRejected Ending = iota
+	EndWithdrawn
+	// EndUnread means that nobody knows whether it was rejected or withdrawn.
+	EndUnread
+	// EndAsked, EndNoRun, EndOverdue and EndNoResult keep the submission in the queue: a person approves it, or finds out why there
+	// is no run, no result of the external check, or no result of the run.
+	EndAsked
+	EndNoRun
+	EndOverdue
+	EndNoResult
+)
+
+// WhyGone is the Ending of a submission that left the line. GitHub keeps no logs of jobs that were cancelled before they began.
+func WhyGone(result Result, run FailedRun, conclusion string) Ending {
+	switch {
+	case result == ResultFailed, run.Rejected():
+		return EndRejected
+	case len(run.Unread) > 0 && conclusion != "cancelled":
+		return EndUnread
+	default:
+		return EndWithdrawn
+	}
+}
+
+// WhyStopped is the Ending of a submission that waits for a person.
+func WhyStopped(result Result, run FailedRun, runID int64) Ending {
+	switch {
+	case result == ResultAsked:
+		return EndAsked
+	case runID == 0:
+		return EndNoRun
+	case ReasonToWait(run.Jobs) == WaitsForResult:
+		return EndOverdue
+	default:
+		return EndNoResult
 	}
 }

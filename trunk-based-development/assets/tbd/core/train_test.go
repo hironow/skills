@@ -177,9 +177,66 @@ func TestFate(t *testing.T) {
 		number int
 		sha    string
 		want   Fate
-	}{{1, "c1", FateWaits}, {2, "c2", FateWaits}, {3, "alone", FateNeedsPerson}, {1, "old", FateDropped}, {4, "c4", FateGone}} {
-		if got := line.Fate(tc.number, tc.sha); got != tc.want {
-			t.Errorf("%d %s: got %d, want %d", tc.number, tc.sha, got, tc.want)
+		result Result
+	}{{1, "c1", FateWaits, ""}, {2, "c2", FateWaits, ResultNone}, {3, "alone", FateNeedsPerson, ResultAsked}, {1, "old", FateDropped, "before"}, {4, "c4", FateGone, "before"}} {
+		got, fate := line.Fate(LineChange{Number: tc.number, SHA: tc.sha, Result: "before"})
+		if fate != tc.want || got.SHA != tc.sha || got.Result != tc.result {
+			t.Errorf("%d %s: got %d with %+v, want %d with %q", tc.number, tc.sha, fate, got, tc.want, tc.result)
+		}
+	}
+}
+
+func TestWhoseResultIsMissing(t *testing.T) {
+	const passed = ResultPassed
+	for _, tc := range []struct {
+		name string
+		line Line
+		own  int
+		want string
+	}{
+		{"its own", trainOf("", ""), 1, "c1"},
+		{"its own and the first one's", trainOf("", "", ""), 3, "c3 c1"},
+		{"the first one's", trainOf("", "", passed), 3, "c1"},
+		{"its own", trainOf(passed, "", ""), 3, "c3"},
+		{"nobody's", trainOf(passed, "", passed), 3, ""},
+		{"the one that goes alone and the first one's", alone(trainOf(""), "trunk", ""), 2, "alone c1"},
+		{"nobody else is there", alone(NewLine(), "trunk", ""), 1, "alone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := slices.IndexFunc(tc.line.Changes, func(c LineChange) bool { return c.Number == tc.own })
+			var got []string
+			for _, c := range tc.line.Unreported(tc.line.Changes[i]) {
+				got = append(got, c.SHA)
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWhyASubmissionDidNotLand(t *testing.T) {
+	reject := func(noResult, ask, wait string) FailedRun {
+		return FailedRun{Jobs: []WorkflowJob{{Name: RejectJobName, Steps: []JobStep{{NoResultStepName, noResult}, {AskStepName, ask}, {WaitStepName, wait}}}}}
+	}
+	dropped, unread := reject("skipped", "skipped", "skipped"), FailedRun{Unread: []string{"build: HTTP 404"}}
+	for _, tc := range []struct {
+		name string
+		got  Ending
+		want Ending
+	}{
+		{"the line said that it failed", WhyGone(ResultFailed, unread, "failure"), EndRejected},
+		{"the job took it out", WhyGone("", dropped, "failure"), EndRejected},
+		{"a log is missing", WhyGone(ResultPassed, unread, "failure"), EndUnread},
+		{"its run was cancelled", WhyGone("", unread, "cancelled"), EndWithdrawn},
+		{"it had passed", WhyGone(ResultPassed, FailedRun{}, "success"), EndWithdrawn},
+		{"it waits for an approval", WhyStopped(ResultAsked, reject("skipped", "success", "skipped"), 7), EndAsked},
+		{"no run came", WhyStopped(ResultNone, FailedRun{}, 0), EndNoRun},
+		{"the external check did not end", WhyStopped(ResultNone, reject("skipped", "skipped", "success"), 7), EndOverdue},
+		{"the runner was lost", WhyStopped(ResultNone, reject("success", "skipped", "skipped"), 7), EndNoResult},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, tc.got, tc.want)
 		}
 	}
 }
