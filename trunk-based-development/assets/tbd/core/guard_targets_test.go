@@ -95,3 +95,22 @@ func TestDecideGuardKnowsWhatACommandDoesWithAFoundFile(t *testing.T) {
 		{`find .githooks -type f -exec edit {} \;`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardKnowsAPlaceApartFromTheRepository(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`tar czf "/tmp/b-$(date +%F).tgz" .githooks`, DecisionAllow},
+		{`cp .githooks/pre-push "/tmp/x/$n"`, DecisionAllow},
+		{`for i in $(seq 3); do cat .githooks/pre-push > "/tmp/out-$i.log"; done`, DecisionAllow},
+		{`echo x > "docs/$n.md"; ls .githooks`, DecisionAllow},
+
+		{`cp x "$D/pre-push"; ls .githooks`, DecisionAsk},
+		{`cp x "/$n"; ls .githooks`, DecisionAsk},
+		{`cp x "/repo/$n"; ls .githooks`, DecisionAsk},
+		{`cp x "./$n"; ls .githooks`, DecisionAsk},
+		{`cp x ".github/$n"; ls .githooks`, DecisionAsk},
+		{`cp x "/tmp/$n/../$m"; ls .githooks`, DecisionAsk},
+		{`cp x "/tmp/$n/.githooks/pre-push"`, DecisionAsk},
+		{`cp x "~/$n"; ls .githooks`, DecisionAsk},
+		{`cd "$d"; cp x "docs/$n"; ls .githooks`, DecisionAsk},
+	})
+}

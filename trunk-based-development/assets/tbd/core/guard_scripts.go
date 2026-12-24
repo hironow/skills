@@ -21,18 +21,24 @@ func newWrittenFiles() writtenFiles {
 func (s *evalState) filePaths(w Word) []string {
 	var paths []string
 	for _, dir := range s.all() {
-		file := resolvePath(s.goos, dir, slashPath(s.goos, w.Value))
-		if len(file) > 2 && s.goos == "windows" && file[0] == '/' && file[2] == '/' {
-			file = file[1:2] + ":" + file[2:]
-		}
-		if ignoresCase(s.goos) {
-			file = strings.ToLower(file)
-		}
+		file := s.canonicalPath(resolvePath(s.goos, dir, slashPath(s.goos, w.Value)))
 		if !slices.Contains(paths, file) {
 			paths = append(paths, file)
 		}
 	}
 	return paths
+}
+
+// canonicalPath returns the one name for a path that Windows and Git Bash can
+// write in several ways.
+func (s *evalState) canonicalPath(file string) string {
+	if len(file) > 2 && s.goos == "windows" && file[0] == '/' && file[2] == '/' {
+		file = file[1:2] + ":" + file[2:]
+	}
+	if ignoresCase(s.goos) {
+		file = strings.ToLower(file)
+	}
+	return file
 }
 
 // keepWritten moves what was printed since then into the files that the

@@ -166,6 +166,20 @@ func (c *directoryChange) negated() *directoryChange {
 	return &directoryChange{c.failed, c.done, c.canFail}
 }
 
+// isApart reports whether a path with an unknown part starts in a directory
+// that neither holds the repository nor belongs to a guard rail.
+func (s *evalState) isApart(target string) bool {
+	head := target[:max(0, strings.IndexAny(target, "${`"))]
+	head = head[:strings.LastIndexByte(head, '/')+1]
+	if s.home == "" || head == "" || strings.HasPrefix(head, "~") || strings.Contains(target, "..") {
+		return false
+	}
+	return !slices.ContainsFunc(s.all(), func(dir string) bool {
+		place := strings.TrimSuffix(s.canonicalPath(resolvePath(s.goos, dir, head)), "/") + "/"
+		return strings.HasPrefix(s.canonicalPath(s.home)+"/", place) || strings.Contains(place, "/.")
+	})
+}
+
 func (s *evalState) writeTarget(w Word) {
 	if s.runsOnOtherHost {
 		return
@@ -177,7 +191,8 @@ func (s *evalState) writeTarget(w Word) {
 	} else if s.cwdUnresolved {
 		s.targetUnresolved = true
 	}
-	s.targetUnresolved = s.targetUnresolved || w.HasExpansion && !hasPattern(w.Value) || strings.ContainsAny(w.Value, "${")
+	isUnknown := w.HasExpansion && !hasPattern(w.Value) || strings.ContainsAny(w.Value, "${")
+	s.targetUnresolved = s.targetUnresolved || isUnknown && !s.isApart(target)
 	for _, dir := range dirs {
 		resolved := resolvePath(s.goos, dir, target)
 		if s.collectOnly {
