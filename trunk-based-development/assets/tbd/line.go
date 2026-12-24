@@ -38,12 +38,13 @@ func readLine(root, queuePrefix string) (lineState, error) {
 	if state.Commit == "" {
 		return state, nil
 	}
-	if _, err := gitRun(defaultCmdTimeout, root, "cat-file", "-e", state.Commit); err != nil {
+	show := []string{"show", "-s", "--format=%B", state.Commit}
+	if res, err = gitRun(defaultCmdTimeout, root, show...); err != nil { // somebody else wrote it
 		if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", core.LineRef); err != nil {
 			return lineState{}, gitFailure("fetch "+core.LineRef, res, err)
 		}
+		res, err = gitRun(defaultCmdTimeout, root, show...)
 	}
-	res, err = gitRun(defaultCmdTimeout, root, "show", "-s", "--format=%B", state.Commit)
 	if err != nil {
 		return lineState{}, gitFailure("show "+core.LineRef, res, err)
 	}
