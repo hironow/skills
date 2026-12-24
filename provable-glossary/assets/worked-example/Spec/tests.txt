@@ -16,3 +16,6 @@ Spec/outage_policy.qnt as_reported
 Spec/reissue.qnt r0_seat_marker
 Spec/reissue.qnt r1_reused_record
 Spec/reissue.qnt r2_closed_for_good
+Spec/tbd_order.qnt today
+Spec/tbd_order.qnt ordered
+Spec/tbd_order.qnt holding
