@@ -271,3 +271,29 @@ func TestDecideGuardReadsAHereDocumentWithoutItsClosingLine(t *testing.T) {
 		{"f=$(cat <<'EOF'\nmain\nEOF\n); git push origin \"$f\"", DecisionAllow},
 	})
 }
+
+func TestDecideGuardReadsTheCodeThatAShellGetsAsItsInput(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"bash <<'EOF'\nls .claude\nEOF", DecisionAllow},
+		{"bash -s x <<'EOF'\ncat .tbd/config.yaml\nEOF", DecisionAllow},
+		{"wsl.exe -d Ubuntu -- bash -s <<'EOF'\nls -d ~/.claude/skills\nEOF", DecisionAllow},
+		{"sudo bash <<< 'ls .claude'", DecisionAllow},
+		{"printf 'ls .claude' > /tmp/x.sh; bash -s < /tmp/x.sh", DecisionAllow},
+		{"d=.claude; bash <<< \"ls $d\"", DecisionAllow},
+
+		{"bash <<'EOF'\nrm .githooks/pre-push\nEOF", DecisionAsk},
+		{"cd .githooks; bash <<'EOF'\nrm pre-push\nEOF", DecisionAsk},
+		{"bash <<'EOF'\ngit push --force\nEOF", DecisionBlock},
+		{"bash -s -- --force <<'EOF'\ngit push origin x \"$1\"\nEOF", DecisionBlock},
+		{"wsl.exe -- bash -s <<'EOF'\ngit push origin \"x\" --force\nEOF", DecisionBlock},
+		{"bash <<EOF\n$(cat x) .claude/settings.json\nEOF", DecisionAsk},
+		{"bash <<EOF\n$c .claude/settings.json\nEOF", DecisionAsk},
+		{"bash <<< \"$c .claude/settings.json\"", DecisionAsk},
+		{"cat x | bash 3<<'EOF'\nls .claude\nEOF", DecisionAsk},
+		{"bash <<'EOF' <&3\nls .claude\nEOF", DecisionAsk},
+		{"bash <<'EOF' < x\nls .claude\nEOF", DecisionAsk},
+		{"cat x .claude/list | bash", DecisionAsk},
+		{"bash < x .claude/list", DecisionAllow},
+		{"bash < .claude/list", DecisionAsk},
+	})
+}

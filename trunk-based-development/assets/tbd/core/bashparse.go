@@ -571,6 +571,7 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 	var out []Redirect
 	for _, r := range redirs {
 		target := b.convertWord(r.Word)
+		isOther := r.N != nil && r.N.Value != "0"
 		switch r.Op {
 		case syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.RdrAll, syntax.AppAll, syntax.RdrInOut:
 			if isOverwriteMark(r.Word) {
@@ -596,7 +597,7 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 			}
 			if r.Hdoc != nil {
 				at := byteRange{r.Hdoc.Pos().Offset(), min(r.Hdoc.End().Offset(), uint(len(b.src)))}
-				text := Redirect{Text: heredocText(b.src[at.start:at.end], target.Value, r.Op == syntax.DashHdoc)}
+				text := Redirect{Text: heredocText(b.src[at.start:at.end], target.Value, r.Op == syntax.DashHdoc), isOtherInput: isOther}
 				if !wordIsQuoted(r.Word) {
 					text.Text = unescapeHeredoc(text.Text)
 					text.heredoc = b.convertHeredoc(r.Hdoc, r.Op == syntax.DashHdoc)
@@ -612,10 +613,12 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 				output := Expansion{End: len("$()"), Name: outputName(b.printStmts(code)), Quoted: true, isOutput: true}
 				out = append(out, Redirect{Target: Word{Value: "$()", HasExpansion: true, Expansions: []Expansion{output}}, IsHereString: true})
 			} else {
-				out = append(out, Redirect{Target: target, isInputFile: true})
+				out = append(out, Redirect{Target: target, isInputFile: true, isOtherInput: isOther})
 			}
 		case syntax.WordHdoc:
-			out = append(out, Redirect{Target: target, Text: target.Value, IsHereString: true, at: target.at})
+			out = append(out, Redirect{Target: target, Text: target.Value, IsHereString: true, isOtherInput: isOther, at: target.at})
+		case syntax.DplIn:
+			out = append(out, Redirect{Target: target, isOtherInput: isOther})
 		}
 	}
 	return out

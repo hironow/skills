@@ -182,6 +182,9 @@ func (s *evalState) judgeShell(args []Word) {
 			valueNext = true
 		case strings.HasPrefix(v, "--"):
 		case len(v) >= 2 && v[0] == '-' && strings.ContainsAny(v[1:], "cs"):
+			if code == nil && s.judgeInputCode(args[i+1:]) {
+				return
+			}
 			s.runsUnseenCode = s.runsUnseenCode || code == nil || s.otherCommands > before
 			s.readsCode = s.readsCode || code == nil
 			return
@@ -196,8 +199,28 @@ func (s *evalState) judgeShell(args []Word) {
 			return
 		}
 	}
-	s.runsUnseenCode = true
-	s.readsCode = true
+	if !s.judgeInputCode(nil) {
+		s.runsUnseenCode = true
+		s.readsCode = true
+	}
+}
+
+// judgeInputCode judges the code that a shell reads from its input. It reports
+// false when the command alone does not tell the whole input.
+func (s *evalState) judgeInputCode(args []Word) bool {
+	var input Redirect
+	for _, r := range s.ownInputs {
+		if !r.IsWrite && !r.isOtherInput {
+			input = r
+		}
+	}
+	if input.Text == "" || input.Target.HasExpansion && input.IsHereString || len(input.heredoc.Expansions) > 0 || input.heredoc.HasExpansion {
+		return false
+	}
+	before := s.otherCommands
+	s.judgeShellCode([]Word{{Value: input.Text}}, operands(args)...)
+	s.runsUnseenCode = s.runsUnseenCode || s.otherCommands > before
+	return true
 }
 
 // shellCode returns the code that a shell takes with -c: its first operand

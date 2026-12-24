@@ -44,6 +44,7 @@ type Redirect struct {
 	appends       bool
 	isErrorOutput bool
 	isInputFile   bool
+	isOtherInput  bool
 	heredoc       Word
 	IsWrite       bool
 	Text          string
@@ -336,6 +337,7 @@ type evalState struct {
 	activeCalls      []functionCall
 	returnDirs       []workDirs
 	inputs           []string
+	ownInputs        []Redirect
 	runsOnOtherHost  bool
 	aliases          map[string]string
 	unknownNames     map[string]bool
@@ -396,6 +398,11 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 }
 
 func (s *evalState) judgeFilled(ev ScriptEvent) {
+	if !ev.isProgram {
+		outer := s.ownInputs
+		defer func() { s.ownInputs = outer }()
+		s.ownInputs = ev.Redirects
+	}
 	for _, r := range ev.Redirects {
 		if r.IsWrite {
 			s.writeTarget(r.Target)

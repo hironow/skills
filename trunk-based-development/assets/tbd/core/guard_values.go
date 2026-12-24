@@ -120,6 +120,9 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 // variables. Not all combinations are read, but each value is.
 func (s *evalState) fillHeredocs(redirects []Redirect) []Redirect {
 	for _, r := range slices.Clip(redirects) {
+		if len(r.heredoc.Expansions) == 0 {
+			continue
+		}
 		forms := newValueForms([]Word{r.heredoc}, s.valuesOf)
 		forms.isAll = false
 		for round := range forms.most {
@@ -127,7 +130,7 @@ func (s *evalState) fillHeredocs(redirects []Redirect) []Redirect {
 				return redirects
 			}
 			for _, w := range forms.fill([]Word{r.heredoc}, round) {
-				redirects = append(slices.Clip(redirects), Redirect{Text: w.Value})
+				redirects = append(slices.Clip(redirects), Redirect{Text: w.Value, isOtherInput: true})
 			}
 		}
 	}
