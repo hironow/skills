@@ -306,27 +306,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		out = append(out, b.walkLoop(cmd.Cond, cmd.Do))
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	case *syntax.ForClause:
-		if loop, ok := cmd.Loop.(*syntax.WordIter); ok && loop.Name != nil {
-			items := Assignment{Name: loop.Name.Value, EachWord: true}
-			for _, w := range loop.Items {
-				items.Words = append(items.Words, b.convertWord(w))
-				items.Replaces = items.Replaces || b.branchDepth == 0 && isLiteral(w)
-			}
-			if len(loop.Items) == 0 {
-				b.unknownNames = append(b.unknownNames, items.Name)
-			}
-			out = append(out, ScriptEvent{Kind: EventAssign, Assignments: []Assignment{items}})
-		}
-		before := len(b.substitutions)
-		if _, ok := cmd.Loop.(*syntax.CStyleLoop); ok {
-			b.scanNode(cmd.Loop)
-		}
-		counts := b.takeSubstitutions(before)
-		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		loop := b.walkLoop(cmd.Do)
-		loop.Body = append(counts, loop.Body...)
-		out = append(out, loop)
-		out = append(out, ScriptEvent{Kind: EventBranchExit})
+		return b.walkFor(cmd)
 	case *syntax.CaseClause:
 		b.scanNode(cmd.Word)
 		for _, item := range cmd.Items {
@@ -345,16 +325,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		assignments := b.convertDeclaration(name, cmd.Args)
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: name}}, Redirects: redirs, Assignments: assignments})
 	case *syntax.FuncDecl:
-		first, rest := splitFunctionBody(cmd.Body)
-		body := b.walkFunctionBody(first)
-		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
-		if cmd.Name != nil {
-			out = append(out, ScriptEvent{Kind: EventDefine, Words: []Word{{Value: cmd.Name.Value}}, Body: body})
-		}
-		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, body...)
-		out = append(out, ScriptEvent{Kind: EventBranchExit})
-		out = append(out, b.walkStmts(rest)...)
+		return b.walkFunction(cmd)
 	case *syntax.CoprocClause:
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "coproc"}}})
 		out = append(out, b.walkApart(cmd.Stmt)...)
@@ -365,19 +336,56 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 	return out
 }
 
-// splitFunctionBody parts the body of a function from the commands behind it:
-// the parser takes `f() { a; } && b` as a function with the body `{ a; } && b`.
-func splitFunctionBody(body *syntax.Stmt) (first *syntax.Stmt, rest []*syntax.Stmt) {
-	for body != nil {
-		list, ok := body.Cmd.(*syntax.BinaryCmd)
-		if !ok {
-			break
+func (b *astBuilder) walkFor(cmd *syntax.ForClause) []ScriptEvent {
+	var out []ScriptEvent
+	if loop, ok := cmd.Loop.(*syntax.WordIter); ok && loop.Name != nil {
+		items := Assignment{Name: loop.Name.Value, EachWord: true}
+		for _, w := range loop.Items {
+			items.Words = append(items.Words, b.convertWord(w))
+			items.Replaces = items.Replaces || b.branchDepth == 0 && isLiteral(w)
 		}
-		rest = append(rest, list.Y)
-		body = list.X
+		if len(loop.Items) == 0 {
+			b.unknownNames = append(b.unknownNames, items.Name)
+		}
+		out = append(out, ScriptEvent{Kind: EventAssign, Assignments: []Assignment{items}})
 	}
-	slices.Reverse(rest)
-	return body, rest
+	before := len(b.substitutions)
+	if _, ok := cmd.Loop.(*syntax.CStyleLoop); ok {
+		b.scanNode(cmd.Loop)
+	}
+	counts := b.takeSubstitutions(before)
+	out = append(out, ScriptEvent{Kind: EventBranchEnter})
+	loop := b.walkLoop(cmd.Do)
+	loop.Body = append(counts, loop.Body...)
+	out = append(out, loop)
+	out = append(out, ScriptEvent{Kind: EventBranchExit})
+	return out
+}
+
+func (b *astBuilder) walkFunction(cmd *syntax.FuncDecl) []ScriptEvent {
+	var out []ScriptEvent
+	if list, ok := cmd.Body.Cmd.(*syntax.BinaryCmd); ok {
+		return b.walkCommand(liftFunction(cmd, list), nil)
+	}
+	body := b.walkFunctionBody(cmd.Body)
+	out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
+	if cmd.Name != nil {
+		out = append(out, ScriptEvent{Kind: EventDefine, Words: []Word{{Value: cmd.Name.Value}}, Body: body})
+	}
+	out = append(out, ScriptEvent{Kind: EventBranchEnter})
+	out = append(out, body...)
+	out = append(out, ScriptEvent{Kind: EventBranchExit})
+	return out
+}
+
+// liftFunction parts the body of a function from the commands behind it: the
+// parser takes `f() { a; } && b` as a function with the body `{ a; } && b`.
+func liftFunction(fn *syntax.FuncDecl, body *syntax.BinaryCmd) *syntax.Stmt {
+	list := *body
+	inner := *fn
+	inner.Body = body.X
+	list.X = &syntax.Stmt{Position: body.X.Position, Cmd: &inner}
+	return &syntax.Stmt{Position: fn.Position, Cmd: &list}
 }
 
 // walkLoop keeps the body of a loop together, because each pass sees what the
