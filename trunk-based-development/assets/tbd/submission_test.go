@@ -163,6 +163,10 @@ func main() {
 	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
 		data, _ := os.ReadFile(file("run"))
 		fmt.Printf("{\"workflow_runs\":[%s]}", data)
+	case strings.HasSuffix(endpoint, "/dispatches"):
+		if _, err := os.Stat(file("no-dispatch")); err == nil {
+			os.Exit(1)
+		}
 	case strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
 		if _, err := os.Stat(file("no-rerun")); err == nil {
 			os.Exit(1)

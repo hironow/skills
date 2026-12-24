@@ -116,10 +116,10 @@ func TestSettlePushesEveryMove(t *testing.T) {
 		}, landed: 1, postlands: 1},
 		{name: "the freeze is only in a comment", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) { r.write(t, "freeze") }, left: []int{1}},
 		{name: "the trunk is red", results: []core.Result{passed, ""}, arrange: func(t *testing.T, r *trainRepo) {
-			writeFile(t, filepath.Join(filepath.Dir(r.calls), "red"), `[{"number":9}]`, 0o600)
+			r.turnRed(t)
 		}, cancels: 2},
 		{name: "a rule of the trunk refuses the first", results: []core.Result{passed, passed}, arrange: func(t *testing.T, r *trainRepo) {
-			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ] || { echo 'GH013: a rule' >&2; exit 1; }\n", 0o755)
+			r.refuseMain(t)
 		}, left: []int{1}, comments: 1, cancels: 1},
 		{name: "a terminal does not land", results: []core.Result{passed}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 0 }, left: []int{1}},
 		{name: "its own run is one of those that it stops", results: []core.Result{failed, ""}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 7 }, comments: 1},

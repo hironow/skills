@@ -22,10 +22,10 @@ type settler struct {
 }
 
 func (s settler) settle() (err error) {
-	landed := false
+	var landed core.LineChange
 	defer func() {
-		if landed {
-			err = errors.Join(err, startPostLand(s.gh, s.slug, s.cfg, s.stderr))
+		if landed.SHA != "" {
+			err = errors.Join(err, s.startPostLand(landed))
 		}
 	}()
 	for lost := 0; ; {
@@ -37,28 +37,43 @@ func (s settler) settle() (err error) {
 			return err
 		default:
 			lost = 0
-			landed = landed || move.Kind == core.MoveLand
+			if move.Kind == core.MoveLand {
+				landed = move.Change
+			}
 			s.tell(move)
 		}
 	}
 }
 
+// startPostLand starts the workflows that follow a landing, and says so at the commit when it cannot: its author may wait for
+// another run than this one.
+func (s settler) startPostLand(landed core.LineChange) error {
+	err := startPostLand(s.gh, s.slug, s.cfg, s.stderr)
+	if err != nil {
+		s.comment(landed, fmt.Sprintf("⚠ trunk には入ったが、%v", err))
+	}
+	return err
+}
+
 // step makes the next move, if there is one. The error is errLineMoved when the line or a branch changed meanwhile.
 func (s settler) step() (core.Move, error) {
-	state, err := readLine(s.root, s.cfg.QueuePrefix)
+	state, line, now, err := s.read()
 	if err != nil {
 		return core.Move{}, err
 	}
-	now := time.Now()
-	line := state.line
-	if s.job != 0 {
-		commands, err := s.gh.freezeCommands(s.slug, now.Add(-commandMemory), s.cfg.Policy.AgentLogins)
-		if err != nil {
-			return core.Move{}, err
-		}
-		line = line.Obey(commands, now.Unix(), state.Queued)
+	return s.push(state, line, now)
+}
+
+// read returns the line as it is on the remote, and the line after the newest commands about a freeze: the job that writes them
+// can still wait for a runner. Only a job needs them.
+func (s settler) read() (state lineState, line core.Line, now int64, err error) {
+	state, err = readLine(s.root, s.cfg.QueuePrefix)
+	at := time.Now()
+	if err != nil || s.job == 0 {
+		return state, state.line, at.Unix(), err
 	}
-	return s.push(state, line, now.Unix())
+	commands, err := s.gh.freezeCommands(s.slug, at.Add(-commandMemory), s.cfg.Policy.AgentLogins)
+	return state, state.line.Obey(commands, at.Unix(), state.Queued), at.Unix(), err
 }
 
 // push makes the next move of line, which follows state.
