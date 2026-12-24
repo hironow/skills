@@ -21,6 +21,15 @@ func TestDecideGuardLetsCodeReadTheRails(t *testing.T) {
 		{`grep -rl x .githooks | xargs -n1 basename`, DecisionAllow},
 		{`cat f | xargs grep -n x .githooks/pre-push`, DecisionAllow},
 
+		{`ls .githooks; mise exec -- sh -c 'command -v sh; uname -s'`, DecisionAllow},
+		{`command -v rm .githooks/pre-push`, DecisionAllow},
+		{`bash -c 'cd "$HOME/x"; git remote get-url origin; ls .githooks'`, DecisionAllow},
+		{`bash -c 'git branch --show-current; git worktree list; git stash list; ls .githooks'`, DecisionAllow},
+
+		{`command -p rm .githooks/pre-push`, DecisionAsk},
+		{`env -v rm .githooks/pre-push`, DecisionAsk},
+		{`bash -c 'git remote set-url origin x; ls .githooks'`, DecisionAsk},
+		{`bash -c 'git worktree remove x; ls .githooks'`, DecisionAsk},
 		{`bash -c 'rm .githooks/pre-push'`, DecisionAsk},
 		{`bash -c 'cat a > .githooks/pre-push'`, DecisionAsk},
 		{`bash -c "$x .githooks/pre-push"`, DecisionAsk},

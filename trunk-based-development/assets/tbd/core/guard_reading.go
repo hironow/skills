@@ -7,6 +7,7 @@ import (
 
 const (
 	patSedPrints       = `^[0-9$,;!{} \tpdqn=]*$`
+	patGitLists        = `^(list|get-url|--list|--show-current|-vv?|-a|-r)$`
 	patGitRunsOrWrites = `^(-O|--(ou|op|ex|te|up))`
 )
 
@@ -51,6 +52,8 @@ func onlyReadsRepo(args []Word) bool {
 	switch args[0].Value {
 	case "status", "log", "show", "diff", "ls-files", "ls-tree", "rev-parse", "rev-list", "merge-base", "blame", "describe", "shortlog", "cat-file", "grep":
 		return !anyFlagMatches(args, patGitRunsOrWrites)
+	case "remote", "branch", "worktree", "stash":
+		return len(args) > 1 && regexp.MustCompile(patGitLists).MatchString(args[1].Value)
 	default:
 		return false
 	}

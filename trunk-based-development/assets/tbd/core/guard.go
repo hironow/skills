@@ -403,6 +403,9 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.runsUnseenCode = true
 	}
 	args := ev.Words[idx+1:]
+	if printsCommand(ev.Words[:idx]) {
+		return
+	}
 	if !ev.isProgram && !slices.ContainsFunc(wrappers, func(w Word) bool { return w.Value != "time" }) {
 		s.callFunctions(cmd.Value, args, ev.Redirects)
 	}
@@ -430,11 +433,11 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	case "xargs":
 		s.judgeXargs(args)
 	case "cd", "pushd":
-		if movesShell(cmd, wrappers, ev.Words[:idx]) {
+		if movesShell(cmd, wrappers) {
 			s.changeDirectory(args)
 		}
 	case "popd":
-		if movesShell(cmd, wrappers, ev.Words[:idx]) {
+		if movesShell(cmd, wrappers) {
 			s.cwdUnresolved = true
 		}
 	default:
@@ -520,20 +523,21 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 }
 
 // movesShell reports whether the shell itself runs cd, pushd or popd, given the
-// words before it. CD, /usr/bin/cd or env cd leaves the shell in its directory,
-// and command -v cd only prints what cd is.
-func movesShell(cmd Word, wrappers, before []Word) bool {
+// commands in front of it. CD, /usr/bin/cd or env cd leaves the shell where it is.
+func movesShell(cmd Word, wrappers []Word) bool {
 	for _, w := range wrappers {
 		if w.Value != "command" && w.Value != "builtin" {
 			return false
 		}
 	}
-	for _, w := range before {
-		if strings.HasPrefix(w.Value, "-") && strings.ContainsAny(w.Value, "vV") {
-			return false
-		}
-	}
 	return cmd.Value == "cd" || cmd.Value == "pushd" || cmd.Value == "popd"
+}
+
+// printsCommand reports whether the words before a command are command -v or
+// command -V, which only say what the command is.
+func printsCommand(before []Word) bool {
+	at := slices.IndexFunc(before, func(w Word) bool { return w.Value == "command" })
+	return at >= 0 && at+1 < len(before) && strings.HasPrefix(before[at+1].Value, "-") && strings.ContainsAny(before[at+1].Value, "vV")
 }
 
 // nameCommand returns the name of the command that words run. When the command
