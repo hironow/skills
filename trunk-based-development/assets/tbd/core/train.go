@@ -101,6 +101,11 @@ func (l Line) WaitsFor(number int) string {
 	return ""
 }
 
+// CanBeDesignated reports whether only the freeze keeps c off the trunk.
+func (l Line) CanBeDesignated(c LineChange, trunk string) bool {
+	return c.Result == ResultPassed && c.Base == trunk && l.WhyFrozen(c.SHA) != ""
+}
+
 // JoinTrain finds the change in the line, or puts it at the end. Only a change that waits may be submitted.
 func (l Line) JoinTrain(patch, wording string, now int64) (Line, LineChange, JoinOutcome) {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch })
@@ -184,6 +189,23 @@ func (l Line) nextMove(c LineChange, trunk string, inTrain int) MoveKind {
 		return ""
 	case c.Alone && !designated && inTrain > 0:
 		return MoveDrop
+	default:
+		return MoveLand
+	}
+}
+
+// MoveUnnumbered says what to do with a commit that passed and has no place in the line. It goes before all that have one. onTop
+// means that it follows the end of the trunk, and red that the trunk is red and the commit does not repair it.
+func (l Line) MoveUnnumbered(sha string, queued, onTop, red bool) MoveKind {
+	switch {
+	case !queued:
+		return MoveWithdraw
+	case !onTop:
+		return MoveDrop
+	case red:
+		return MoveSetAside
+	case l.WhyFrozen(sha) != "":
+		return ""
 	default:
 		return MoveLand
 	}

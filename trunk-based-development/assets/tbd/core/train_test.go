@@ -287,3 +287,45 @@ func TestWhatACheckedSubmissionWaitsFor(t *testing.T) {
 		})
 	}
 }
+
+func TestWhichSubmissionCouldBeDesignated(t *testing.T) {
+	const passed = ResultPassed
+	for _, tc := range []struct {
+		name string
+		line Line
+		own  int
+		want bool
+	}{
+		{"it passed on the trunk", frozen(alone(NewLine(), "trunk", passed)), 1, true},
+		{"it is the first one of the train", frozen(trainOf(passed, passed)), 1, true},
+		{"it is on top of another one", frozen(trainOf(passed, passed)), 2, false},
+		{"it is designated already", frozen(trainOf(passed), "c1"), 1, false},
+		{"its run goes on", frozen(trainOf("")), 1, false},
+		{"it failed", frozen(trainOf(ResultFailed)), 1, false},
+		{"there is no freeze", trainOf(passed), 1, false},
+	} {
+		if got := tc.line.CanBeDesignated(tc.line.Changes[tc.own-1], "trunk"); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMoveUnnumbered(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		line               Line
+		queued, onTop, red bool
+		want               MoveKind
+	}{
+		{"before the others", trainOf(""), true, true, false, MoveLand},
+		{"withdrawn", NewLine(), false, false, true, MoveWithdraw},
+		{"the trunk moved", frozen(NewLine()), true, false, true, MoveDrop},
+		{"the trunk is red", frozen(NewLine()), true, true, true, MoveSetAside},
+		{"the trunk is frozen", frozen(NewLine()), true, true, false, ""},
+		{"designated", frozen(NewLine(), "sha"), true, true, false, MoveLand},
+	} {
+		if got := tc.line.MoveUnnumbered("sha", tc.queued, tc.onTop, tc.red); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
