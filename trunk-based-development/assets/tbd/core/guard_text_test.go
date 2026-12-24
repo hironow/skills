@@ -76,3 +76,28 @@ func TestDecideGuardFollowsTextIntoACommand(t *testing.T) {
 		{`sed 's/x/git merge x/' /tmp/x.txt | sh`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardLetsHarmlessTextPass(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`git commit -m "say why --no-verify is refused"`, DecisionAllow},
+		{`git commit -qm "say why --no-verify is refused" && git log --oneline -1`, DecisionAllow},
+		{`git commit --message="say why --no-verify is refused"`, DecisionAllow},
+		{`git commit -m "fix: git stash branch and git merge, see git push --force"`, DecisionAllow},
+		{`git -C "$dir" commit -m "why git checkout -b x is refused"`, DecisionAllow},
+		{"just check && git commit -F - <<'EOF'\nfix: x\n\nwhy --no-verify is refused\nEOF", DecisionAllow},
+		{"just check && git commit -m \"$(cat <<'EOF'\nfix: git commit -n\nEOF\n)\"", DecisionAllow},
+		{"cat > /tmp/m.txt <<'EOF'\nwhy git merge is refused\nEOF\ngit commit -F /tmp/m.txt", DecisionAllow},
+		{`gh issue create --title t --body 'use git commit -n'`, DecisionAllow},
+		{"gh issue create --title t --body \"$(cat <<'EOF'\ngit push --force\nEOF\n)\"", DecisionAllow},
+		{`gh pr view 1 --json body --jq '.body | test("gh pr create")'`, DecisionAllow},
+		{`grep -n 'git commit -n' README.md`, DecisionAllow},
+		{`grep -rn core.hooksPath docs | head`, DecisionAllow},
+		{`grep -rn 'git merge' docs; go test ./...`, DecisionAllow},
+		{`git log --grep 'git merge'`, DecisionAllow},
+		{`git log --grep='git merge' | cat`, DecisionAllow},
+		{`x=$(git commit -q -F m; sed -n 1p f)`, DecisionAllow},
+		{`n=$(git log --oneline | grep merge)`, DecisionAllow},
+		{`printf '%s\n' 'git branch x' | grep -c branch`, DecisionAllow},
+		{`echo 'next: git merge x'; go test ./...`, DecisionAllow},
+	})
+}

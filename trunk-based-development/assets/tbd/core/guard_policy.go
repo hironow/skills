@@ -98,32 +98,43 @@ func askDecision(reason string) GuardDecision {
 	return GuardDecision{Kind: DecisionAsk, Checkpoint: "guard-guardrail-change", Reason: reason}
 }
 
-func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
-	if git.skipsVerify || anyLineMatches(lines, patNoVerify) {
+// addsWorktree reports whether a line adds a worktree and none gives --detach.
+func addsWorktree(lines []string) bool {
+	return anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach)
+}
+
+// checkLinePolicies judges what git does and what the lines of a script say. A
+// rule for commands holds when it also matches the lines that are searched,
+// without the texts that do nothing. What only a person writes is no such rule.
+func checkLinePolicies(lines, searched []string, git gitFacts) (GuardDecision, bool) {
+	matches := func(pattern string) bool {
+		return anyLineMatches(lines, pattern) && anyLineMatches(searched, pattern)
+	}
+	if git.skipsVerify || matches(patNoVerify) {
 		return blockDecision("--no-verify でフックを飛ばさない。失敗の理由を直す"), true
 	}
-	if git.skipsHooks || anyLineMatches(lines, patCommitN) {
+	if git.skipsHooks || matches(patCommitN) {
 		return blockDecision("git commit -n でフックを飛ばさない"), true
 	}
-	if git.changesHooksPath || hasHooksSwitch(lines) || anyLineMatches(lines, patFishHooks) {
+	if git.changesHooksPath || hasHooksSwitch(lines) && hasHooksSwitch(searched) || matches(patFishHooks) {
 		return blockDecision("フックの無効化はしない"), true
 	}
-	if git.forcesPush || anyLineMatches(lines, patForcePush) {
+	if git.forcesPush || matches(patForcePush) {
 		return blockDecision("force push はしない（trunk は書き換えない。直すなら revert）"), true
 	}
-	if git.opensPR || anyLineMatches(lines, patGhPrCreate) {
+	if git.opensPR || matches(patGhPrCreate) {
 		return blockDecision("PR は作らない。tbd land（.tbd/bin/tbd land）で queue に出す"), true
 	}
-	if d, matched := checkBranchPolicies(lines, git); matched {
+	if d, matched := checkBranchPolicies(matches, git); matched {
 		return d, true
 	}
-	if git.branchesWorktree || anyLineMatches(lines, patWorktreeAdd) && !anyLineMatches(lines, patWorktreeDetach) {
+	if git.branchesWorktree || addsWorktree(lines) && addsWorktree(searched) {
 		return blockDecision("worktree はブランチを作らず git worktree add --detach <dir> origin/main で作る"), true
 	}
-	if git.merges || anyLineMatches(lines, patGitMerge) {
+	if git.merges || matches(patGitMerge) {
 		return blockDecision("git merge はしない。同期は rebase（tbd land / git pull --rebase）"), true
 	}
-	if anyLineMatches(lines, patReleaseSh) || anyLineMatches(lines, patFishRelease) {
+	if matches(patReleaseSh) || matches(patFishRelease) {
 		return humanBlock("guard-release", "リリース操作と管理者による反映は人が行う"), true
 	}
 	if anyLineMatches(lines, patHumanComment) && anyLineMatches(lines, patHTTPCLI) {
@@ -136,11 +147,11 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 }
 
 // checkBranchPolicies judges the ways to make a branch other than a worktree.
-func checkBranchPolicies(lines []string, git gitFacts) (GuardDecision, bool) {
-	if anyLineMatches(lines, patCheckoutSwitch) {
+func checkBranchPolicies(matches func(string) bool, git gitFacts) (GuardDecision, bool) {
+	if matches(patCheckoutSwitch) {
 		return blockDecision("ブランチは作らない。作業の切り替えは git stash、並行作業は git worktree add --detach"), true
 	}
-	if anyLineMatches(lines, patBranchNew) {
+	if matches(patBranchNew) {
 		return blockDecision("ブランチは作らない"), true
 	}
 	if git.fetchesBranch {

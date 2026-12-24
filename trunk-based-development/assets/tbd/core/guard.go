@@ -224,17 +224,22 @@ func decideBash(in GuardInput) GuardDecision {
 	s.initCWD(in.CWD)
 	s.walkScript(in.Script)
 
-	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions)
+	var codeLines []string
 	for _, l := range s.commandLines {
-		lines = append(lines, strings.Split(stripLineContinuations(l), "\n")...)
+		codeLines = append(codeLines, strings.Split(stripLineContinuations(l), "\n")...)
 	}
+	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions, codeLines)
 	s.targetUnresolved = s.targetUnresolved || s.usesUnknownNames()
 	if s.onlyDataCommands(in.Script) {
 		lines = in.Script.CodeLines
 	}
 	slices.Sort(lines)
 	lines = slices.Compact(lines)
-	if d, matched := checkLinePolicies(lines, s.gitFacts); matched {
+	searched := lines
+	if !s.runsUnseenCode && !s.exceedsLimit && !s.readsCode && !in.Script.TooLarge && !s.usesUnknownNames() && !s.changesTools() {
+		searched = append(s.linesToSearch(in.Script), codeLines...)
+	}
+	if d, matched := checkLinePolicies(lines, searched, s.gitFacts); matched {
 		return d
 	}
 	if s.writesGuardrail {
