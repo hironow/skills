@@ -154,7 +154,36 @@ func (s *evalState) judgeSedScripts(args []Word) {
 		for _, m := range regexp.MustCompile(patSedRuns).FindAllStringSubmatch(script, -1) {
 			s.judgeShellCode([]Word{{Value: m[1]}})
 		}
+		if text, flags, _ := sedSubstitution(script); strings.Contains(flags, "e") {
+			s.judgeShellCode([]Word{{Value: text}})
+			s.runsUnseenCode = true
+		}
 	}
+}
+
+// sedSubstitution returns the new text and the flags of a script that is one
+// s/old/new/flags, with any character as the separator.
+func sedSubstitution(script string) (text, flags string, ok bool) {
+	script = strings.TrimLeft(script, "0123456789$, ")
+	if len(script) < 2 || script[0] != 's' {
+		return "", "", false
+	}
+	separator := script[1]
+	var parts []string
+	start := 2
+	for i := start; i < len(script) && len(parts) < 2; i++ {
+		switch script[i] {
+		case '\\':
+			i++
+		case separator:
+			parts = append(parts, script[start:i])
+			start = i + 1
+		}
+	}
+	if len(parts) < 2 {
+		return "", "", false
+	}
+	return parts[1], script[start:], true
 }
 
 func sedScripts(args []Word) []string {

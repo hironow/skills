@@ -108,6 +108,10 @@ func TestDecideGuardKnowsTheFilesThatAScriptOfSedWrites(t *testing.T) {
 		{`sed -e p -e '1,3W .githooks/pre-push' /tmp/x`, DecisionAsk},
 		{`sed --expression='$w .tbd/config.yaml' /tmp/x`, DecisionAsk},
 		{`sed '1e rm .githooks/pre-push' /tmp/x`, DecisionAsk},
+		{`sed 's/x/rm \.githooks\/pre-push/e' /tmp/x`, DecisionAsk},
+		{`sed 's/x/git push -f/e' /tmp/x.txt`, DecisionBlock},
+		{`sed 's|x|git push -f|ge' /tmp/x.txt`, DecisionBlock},
+		{`sed '1,3s/a\/b/git push -f/Ie' /tmp/x.txt`, DecisionBlock},
 
 		{`sed -n '1,5p;w /tmp/y' .githooks/pre-push`, DecisionAllow},
 		{`sed 's/w $x/y/' .githooks/pre-push`, DecisionAllow},
