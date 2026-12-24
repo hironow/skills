@@ -42,55 +42,6 @@ func TestObey(t *testing.T) {
 	}
 }
 
-func TestAFrozenLineLetsOnlyDesignatedCommitsPass(t *testing.T) {
-	line := joined("a", "b").Submit(1, otherSHA, start).Submit(2, urgentSHA, start)
-	queued := queuedSubmissions(line)
-	frozen := line.Obey([]FreezeCommand{{ID: 1, Verb: VerbFreeze}, {ID: 2, Verb: VerbDesignate, SHA: urgentSHA}}, start, queued)
-	for _, tc := range []struct {
-		name   string
-		line   Line
-		number int
-		sha    string
-		want   bool
-	}{
-		{"the designated one passes the change ahead", frozen, 2, urgentSHA, true},
-		{"the change ahead", frozen, 1, otherSHA, false},
-		{"a designated commit that is not the submission any more", frozen, 1, urgentSHA, false},
-		{"no number", frozen, 0, otherSHA, false},
-		{"no number, designated", frozen, 0, urgentSHA, true},
-		{"no freeze, no number", line, 0, otherSHA, true},
-		{"no freeze, in its turn", line, 1, otherSHA, true},
-		{"no freeze, not in its turn", line, 2, urgentSHA, false},
-	} {
-		if why := tc.line.WhyNotLand(tc.number, tc.sha, start, queued); (why == "") != tc.want {
-			t.Errorf("%s: %q, want that it lands: %v", tc.name, why, tc.want)
-		}
-	}
-}
-
-func TestEnterDuringAFreeze(t *testing.T) {
-	line := joined("a", "b")
-	frozen := line.Obey([]FreezeCommand{{ID: 1, Verb: VerbFreeze}, {ID: 2, Verb: VerbDesignate, SHA: urgentSHA}}, start, nil)
-	for _, tc := range []struct {
-		name   string
-		line   Line
-		patch  string
-		head   string
-		urgent bool
-		want   JoinOutcome
-	}{
-		{"frozen", frozen, "a", otherSHA, false, JoinWaiting},
-		{"frozen, designated", frozen, "b", urgentSHA, false, JoinTurn},
-		{"frozen, urgent", frozen, "b", otherSHA, true, JoinTurn},
-		{"no freeze, urgent", line, "b", otherSHA, true, JoinWaiting},
-	} {
-		e := tc.line.Enter(tc.patch, tc.head, start, nil, tc.urgent)
-		if e.Outcome != tc.want || (e.Why != "") != (tc.want == JoinWaiting) {
-			t.Errorf("%s: %+v, want %v", tc.name, e, tc.want)
-		}
-	}
-}
-
 func TestARefusedChangeIsNextWhenTheFreezeEnds(t *testing.T) {
 	line := joined("a", "b").Submit(1, otherSHA, start)
 	queued := queuedSubmissions(line)

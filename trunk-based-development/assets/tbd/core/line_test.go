@@ -3,7 +3,6 @@ package core
 import (
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -135,7 +134,6 @@ func TestOnlyTheCurrentSubmissionCanWrite(t *testing.T) {
 		"overtaken": line.Overtaken(1, "old", start),
 		"leave":     line.Leave(1, "old"),
 		"release":   line.Release(1, "old", start),
-		"renew":     line.Renew(1, "old", start+59*minute, []string{SubmissionName(1, "old")}),
 	} {
 		if !slices.Equal(got.Changes, line.Changes) {
 			t.Errorf("%s by an old run: got %+v", name, got.Changes)
@@ -143,50 +141,6 @@ func TestOnlyTheCurrentSubmissionCanWrite(t *testing.T) {
 	}
 	if line.Submitted(1, "old") || line.Submitted(2, "new") || !line.Submitted(1, "new") {
 		t.Error("only new is the submission of change 1")
-	}
-}
-
-func TestTakenOverIsASubmissionOfAnotherTerminal(t *testing.T) {
-	const mine, other = "0123456789abcdef", "fedcba9876543210"
-	line := joined("a", "b").Submit(1, other, start)
-	for name, tc := range map[string]struct {
-		line   Line
-		number int
-		now    int64
-		own    []string
-		want   bool
-	}{
-		"another terminal submitted":       {line, 1, start, []string{"", mine}, true},
-		"it is the commit of this one":     {line, 1, start, []string{"", other}, false},
-		"nobody submitted":                 {joined("a", "b"), 1, start, []string{"", mine}, false},
-		"the other terminal is long gone":  {line, 1, start + 60*minute, []string{"", mine}, false},
-		"a change that is not in the line": {line, 0, start, []string{"", mine}, false},
-	} {
-		if got := tc.line.TakenOver(tc.number, tc.now, tc.own...); got != tc.want {
-			t.Errorf("%s: got %v", name, got)
-		}
-	}
-}
-
-func TestRenewKeepsOnlyARunThatStillHoldsTheLine(t *testing.T) {
-	checking := joined("a").Submit(1, "s", start)
-	queued := []string{SubmissionName(1, "s")}
-	late := start + 58*minute
-	for name, tt := range map[string]struct {
-		line   Line
-		now    int64
-		queued []string
-		want   int64
-	}{
-		"early":     {checking, start + 50*minute, queued, start + 60*minute},
-		"late":      {checking, late, queued, late + 10*minute},
-		"expired":   {checking, start + 61*minute, queued, start + 60*minute},
-		"no result": {checking.Release(1, "s", late), late, queued, late},
-		"withdrawn": {checking, late, nil, start + 60*minute},
-	} {
-		if got := tt.line.Renew(1, "s", tt.now, tt.queued).Changes[0].Until; got != tt.want {
-			t.Errorf("%s: got %d, want %d", name, got, tt.want)
-		}
 	}
 }
 
@@ -224,44 +178,6 @@ func TestReadableLine(t *testing.T) {
 	}
 }
 
-func TestWhyNotLand(t *testing.T) {
-	const sha = "0123456789abcdef"
-	line := joined("a", "b", "c").Submit(3, sha, start)
-	for name, tt := range map[string]struct {
-		line Line
-		sha  string
-		want string
-	}{
-		"earlier changes are in the line": {line, sha, "先に入った変更 1, 2 が列にいる"},
-		"its turn":                        {line.Release(1, "", start).Release(2, "", start), sha, ""},
-		"a newer commit was submitted":    {line, "older", "別のコミット"},
-	} {
-		got := tt.line.WhyNotLand(3, tt.sha, start, queuedSubmissions(tt.line))
-		if !strings.Contains(got, tt.want) || (got == "") != (tt.want == "") {
-			t.Errorf("%s: got %q, want %q", name, got, tt.want)
-		}
-	}
-}
-
-func TestEnterSubmitsOnlyInTurn(t *testing.T) {
-	const sha = "0123456789abcdef"
-	first := NewLine().Enter("a", sha, start, nil, false)
-	if first.Outcome != JoinTurn || first.Number != 1 || !first.Line.Submitted(1, sha) {
-		t.Fatalf("an empty line: got %+v", first)
-	}
-	queued := queuedSubmissions(first.Line)
-	second := first.Line.Enter("b", "head", start, queued, false)
-	if second.Outcome != JoinWaiting || !strings.Contains(second.Why, "変更 1 ") || second.Line.Submitted(2, "head") {
-		t.Fatalf("behind another change: got %+v", second)
-	}
-	if again := second.Line.Enter("a", sha, start, queued, false); again.Outcome != JoinFoundRun || again.Why != "" {
-		t.Errorf("the same commit again: got %+v", again)
-	}
-	if next := second.Line.Leave(1, sha).Enter("b", "head", start, nil, false); next.Outcome != JoinTurn || next.Number != 2 {
-		t.Errorf("the first one landed: got %+v", next)
-	}
-}
-
 func TestAbandonSparesACommitThatAnotherTerminalPushed(t *testing.T) {
 	const sha = "0123456789abcdef"
 	line := joined("a", "b").Submit(1, sha, start)
@@ -283,40 +199,12 @@ func TestParseLineRefs(t *testing.T) {
 	}
 }
 
-func TestTheLimitsOfTimeInTheLine(t *testing.T) {
-	line := joined("a")
-	atRenewal := line.Changes[0].Until - renewBelow
-	if got, _ := join(line, "a", atRenewal); got.Changes[0].Until != line.Changes[0].Until {
-		t.Errorf("a terminal came back with %d seconds left: got %+v", renewBelow, got.Changes)
-	}
-	if got, _ := join(line, "a", atRenewal+1); got.Changes[0].Until != atRenewal+1+terminalLease {
-		t.Errorf("a terminal came back with less: got %+v", got.Changes)
-	}
-	running := line.Submit(1, "0123456789ab", start)
-	atRenewal = running.Changes[0].Until - renewBelow
-	if got := running.Renew(1, "0123456789ab", atRenewal, []string{SubmissionName(1, "0123456789ab")}); got.Changes[0].Until != running.Changes[0].Until {
-		t.Errorf("a run with %d seconds left: got %+v", renewBelow, got.Changes)
-	}
-	if got := running.Renew(1, "0123456789ab", atRenewal+1, []string{SubmissionName(1, "0123456789ab")}); got.Changes[0].Until != atRenewal+1+terminalLease {
-		t.Errorf("a run with less: got %+v", got.Changes)
-	}
-	forgetAt := line.Changes[0].Until + forgetAfter
-	for now, want := range map[int64]int{forgetAt - 1: 2, forgetAt: 1} {
-		if got, _ := join(line, "b", now); len(got.Changes) != want {
-			t.Errorf("%d seconds after the last sign of life: got %+v", now-line.Changes[0].Until, got.Changes)
-		}
-	}
-}
-
 func TestAChangeThatWaitsForAnApprovalDoesNotHoldTheLine(t *testing.T) {
 	const sha = "0123456789abcdef"
 	asked := joined("a", "b").Submit(1, sha, start).Ask(1, sha, start)
 	queued := queuedSubmissions(asked)
 	if got := asked.Ahead(2, start, queued); got != nil {
 		t.Errorf("not answered yet: ahead %v", got)
-	}
-	if got := asked.Renew(1, sha, start, queued); !slices.Equal(got.Changes, asked.Changes) {
-		t.Errorf("its terminal brought it back: %+v", got.Changes)
 	}
 	answered := asked.Answered(1, sha, start)
 	if answered.Ahead(2, start+59*minute, queued) == nil || answered.Ahead(2, start+60*minute, queued) != nil {

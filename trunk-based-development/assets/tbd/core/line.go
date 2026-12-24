@@ -56,18 +56,7 @@ const (
 	JoinFoundRun
 	// JoinTaken means that another commit of the same change is being checked.
 	JoinTaken
-	// JoinTurn means that nothing is ahead, and the commit may go to the queue.
-	JoinTurn
 )
-
-// Entry is what a terminal finds when it enters the line, and the line it has to write.
-type Entry struct {
-	Line    Line
-	Number  int
-	Outcome JoinOutcome
-	// Why says what a waiting change waits for.
-	Why string
-}
 
 func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
 
@@ -148,26 +137,6 @@ func (l Line) Join(patch, head string, now int64, queued []string) (Line, int, J
 	}), c.Number, JoinWaiting
 }
 
-// Enter joins the line, and submits head at once when it is the change's turn. During a freeze that is so for an urgent
-// change, whose checks may start before anybody designated it, and for a designated commit.
-func (l Line) Enter(patch, head string, now int64, queued []string, urgent bool) Entry {
-	line, number, outcome := l.Join(patch, head, now, queued)
-	e := Entry{Line: line, Number: number, Outcome: outcome}
-	if outcome != JoinWaiting {
-		return e
-	}
-	switch frozen := line.WhyFrozen(head); {
-	case frozen != "" && !urgent:
-		e.Why = frozen + "。障害の直しなら tbd land --urgent で先に検査する"
-	case line.Freeze == nil:
-		e.Why = line.whyBehind(number, now, queued)
-	}
-	if e.Why == "" {
-		e.Line, e.Outcome = line.Submit(number, head, now), JoinTurn
-	}
-	return e
-}
-
 // Ahead returns the numbers of the earlier changes that hold the line.
 func (l Line) Ahead(number int, now int64, queued []string) []int {
 	var ahead []int
@@ -184,39 +153,6 @@ func (l Line) Submitted(number int, sha string) bool {
 	return slices.ContainsFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
 }
 
-// TakenOver reports whether another terminal submitted the change: its commit counts, and it is none of own. The queue
-// branch can be missing because that terminal is still pushing it, or because somebody withdrew it.
-func (l Line) TakenOver(number int, now int64, own ...string) bool {
-	return slices.ContainsFunc(l.Changes, func(c LineChange) bool {
-		return c.Number == number && c.SHA != "" && !slices.Contains(own, c.SHA) && now < c.Until
-	})
-}
-
-// WhyNotLand says why a checked commit may not land now. It is empty when it may. number is 0 for a commit without one.
-func (l Line) WhyNotLand(number int, sha string, now int64, queued []string) string {
-	if why := l.WhyFrozen(sha); why != "" {
-		return why
-	}
-	if number == 0 {
-		return ""
-	}
-	if !l.Submitted(number, sha) {
-		return fmt.Sprintf("変更 %d には、別のコミットが出し直されている", number)
-	}
-	if l.Freeze != nil {
-		return ""
-	}
-	return l.whyBehind(number, now, queued)
-}
-
-func (l Line) whyBehind(number int, now int64, queued []string) string {
-	ahead := l.Ahead(number, now, queued)
-	if ahead == nil {
-		return ""
-	}
-	return "先に入った変更 " + joinNumbers(ahead) + " が列にいる"
-}
-
 func joinNumbers(numbers []int) string {
 	names := make([]string, len(numbers))
 	for i, n := range numbers {
@@ -228,16 +164,6 @@ func joinNumbers(numbers []int) string {
 // Submit records the commit that goes to the queue. The caller checks Ahead on the same state.
 func (l Line) Submit(number int, sha string, now int64) Line {
 	return l.write(number, "", func(c *LineChange) { c.SHA, c.Until = sha, now+runLease })
-}
-
-// Renew keeps a change in the line while its run goes on and its queue branch is there. It revives nothing that already
-// let go of the line.
-func (l Line) Renew(number int, sha string, now int64, queued []string) Line {
-	return l.write(number, sha, func(c *LineChange) {
-		if c.queued(queued) && now < c.Until && c.Until-now < renewBelow {
-			c.Until = now + terminalLease
-		}
-	})
 }
 
 // Release lets go of the line and keeps the number.
