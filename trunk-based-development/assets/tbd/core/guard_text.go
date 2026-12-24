@@ -196,7 +196,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	runsText := prefixCode(s.goos, ev.Words, idx) != nil
 	hasOutput := slices.ContainsFunc(ev.Words, func(w Word) bool { return strings.Contains(w.Source, ">(") })
 	c.isWritten = c.isWritten || hasOutput || writesFile(ev.Redirects)
-	if idx == len(ev.Words) || printsCommand(ev.Words[:idx]) {
+	if idx >= len(ev.Words) || printsCommand(ev.Words[:idx]) {
 		c.isLoud = runsText
 		if len(wrappers) > 0 && wrappers[0].Value == "exec" && writesFile(ev.Redirects) {
 			c.name, c.isLoud = "exec", true

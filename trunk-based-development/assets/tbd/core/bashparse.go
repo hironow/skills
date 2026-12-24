@@ -778,7 +778,9 @@ func (b *astBuilder) convertWords(args []*syntax.Word) []Word {
 		}
 		b.braceWords += len(expanded)
 		for _, w := range expanded {
-			words = append(words, b.convertExpanded(w, arg))
+			if len(w.Parts) > 0 {
+				words = append(words, b.convertExpanded(w, arg))
+			}
 		}
 	}
 	return words

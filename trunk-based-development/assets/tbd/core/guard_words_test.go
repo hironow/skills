@@ -121,3 +121,24 @@ func TestDecideGuardKnowsWhatAPatternCanName(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideGuardReadsWordsAtTheEdge(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`ls {,docs}`, DecisionAllow},
+		{`ls {a,}`, DecisionAllow},
+		{`ls {,}`, DecisionAllow},
+		{`for s in {,.bak}; do ls "a$s"; done`, DecisionAllow},
+		{`a=({,b}); ls "${a[@]}"`, DecisionAllow},
+		{`git push origin x {,--force}`, DecisionBlock},
+		{`{,git} push origin "x" --force`, DecisionBlock},
+
+		{`env -C`, DecisionAllow},
+		{`nice -n`, DecisionAllow},
+		{`rtk env -C; git push origin "x" --force`, DecisionBlock},
+
+		{`echo {9223372036854775806..9223372036854775807}`, DecisionAllow},
+		{`echo {-1..9223372036854775807}`, DecisionAllow},
+		{`echo {9223372036854775807..-9223372036854775808..-9223372036854775808}`, DecisionAllow},
+		{`rm .githooks/{9223372036854775807..9223372036854775806}`, DecisionAsk},
+	})
+}

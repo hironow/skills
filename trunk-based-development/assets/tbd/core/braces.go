@@ -86,18 +86,16 @@ func braceSequence(elems []*syntax.Word, limit int) []string {
 		step, _ = strconv.Atoi(ends[2])
 		step = max(step, -step, 1)
 	}
-	if (max(first, last)-min(first, last))/step >= limit {
+	steps := (uint(max(first, last)) - uint(min(first, last))) / uint(step)
+	if steps >= uint(limit) {
 		return []string{"{" + strings.Join(ends, "..") + "}"}
 	}
+	if first > last {
+		step = -step
+	}
 	var texts []string
-	for i := min(first, last); i <= max(first, last); i++ {
-		at := i
-		if first > last {
-			at = first + last - i
-		}
-		if (max(at, first)-min(at, first))%step != 0 {
-			continue
-		}
+	for i := range int(steps) + 1 {
+		at := first + i*step
 		if isNumber {
 			texts = append(texts, strconv.Itoa(at))
 		} else {
