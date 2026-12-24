@@ -27,6 +27,7 @@ func runWithGitHubOutput(t *testing.T, args ...string) (code int, output string)
 }
 
 func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
+	t.Parallel()
 	const config = "schema_version: 1\ntrunk: main\nmode: queue\n"
 	repo := initTestRepo(t)
 	configPath := filepath.Join(repo, ".tbd/config.yaml")
@@ -34,11 +35,9 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
-	withCWD(t, repo)
-	t.Setenv("TBD_AGENT", "")
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
+	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo"}}
 	useGH := func(body string) {
-		t.Setenv("PATH", buildFakeGH(t, "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() { fmt.Print(\"[]\"); os.Exit("+body+") }\n")+string(os.PathListSeparator)+os.Getenv("PATH"))
+		p.env["PATH"] = pathWith(buildFakeGH(t, "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() { fmt.Print(\"[]\"); os.Exit("+body+") }\n"))
 	}
 	useGH("0")
 
@@ -63,7 +62,7 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 			runGitOut(t, repo, "checkout", "--quiet", "--detach", "HEAD~1")
 		}, core.ExitViolation, true},
 		{"the trunk-red issues cannot be read", func() { useGH("1"); commit("more.go", "feat: a (Refs #1)") }, core.ExitNoResult, false},
-		{"the name of the repository is unknown", func() { t.Setenv("GITHUB_REPOSITORY", ""); commit("more.go", "feat: a (Refs #1)") }, core.ExitNoResult, false},
+		{"the name of the repository is unknown", func() { p.env["GITHUB_REPOSITORY"] = ""; commit("more.go", "feat: a (Refs #1)") }, core.ExitNoResult, false},
 		{"no new commit", func() { runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main") }, core.ExitViolation, true},
 		{"config cannot be read", func() { writeFile(t, configPath, "schema_version: [\n", 0o644) }, core.ExitConfigError, false},
 		{"git cannot check a revert", func() {
@@ -77,7 +76,7 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.arrange()
-			code, output := runWithGitHubOutput(t, "queue-verify")
+			code, output := p.tbdOutput(t, "queue-verify")
 			if code != tc.wantCode || strings.Contains(output, judgedLine) != tc.wantJudged {
 				t.Errorf("exit %d, output %q, want exit %d, judged %t", code, output, tc.wantCode, tc.wantJudged)
 			}

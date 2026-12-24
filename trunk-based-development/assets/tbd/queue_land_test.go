@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,6 +53,7 @@ func (r queueLandRepo) remoteRef(t *testing.T, ref string) string {
 }
 
 func TestQueueLand(t *testing.T) {
+	t.Parallel()
 	calls := filepath.Join(t.TempDir(), "calls")
 	fakeGH := buildFakeGH(t, fmt.Sprintf(`package main
 
@@ -74,9 +74,6 @@ func main() {
 	fmt.Print("{}")
 }
 `, calls))
-	t.Setenv("PATH", fakeGH+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
-	t.Setenv("GITHUB_REF_NAME", "queue/x")
 
 	refuse := func(reason string) func(*testing.T, queueLandRepo) {
 		return func(t *testing.T, r queueLandRepo) {
@@ -154,12 +151,12 @@ func main() {
 				tc.arrange(t, r)
 			}
 			writeFile(t, calls, "", 0o600)
-			t.Setenv("LAND_SHA", r.verified)
-			withCWD(t, r.dir)
-
-			var out, errBuf bytes.Buffer
-			if code := run([]string{"queue-land"}, nil, &out, &errBuf); code != tc.wantCode {
-				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())
+			p := process{dir: r.dir, env: map[string]string{
+				"PATH": pathWith(fakeGH), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/x", "LAND_SHA": r.verified,
+			}}
+			code, out, errOut := p.tbd(t, "queue-land")
+			if code != tc.wantCode {
+				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out, errOut)
 			}
 			if got, want := r.remoteRef(t, "refs/heads/main"), tc.wantMain(r); got != want {
 				t.Errorf("main = %s, want %s", got, want)
@@ -167,8 +164,8 @@ func main() {
 			if queued := r.remoteRef(t, "refs/heads/queue/x") != ""; queued != tc.wantQueued {
 				t.Errorf("queue entry kept = %v, want %v", queued, tc.wantQueued)
 			}
-			if !strings.Contains(out.String(), tc.wantOut) || !strings.Contains(errBuf.String(), tc.wantErr) {
-				t.Errorf("out=%q err=%q, want %q and %q", out.String(), errBuf.String(), tc.wantOut, tc.wantErr)
+			if !strings.Contains(out, tc.wantOut) || !strings.Contains(errOut, tc.wantErr) {
+				t.Errorf("out=%q err=%q, want %q and %q", out, errOut, tc.wantOut, tc.wantErr)
 			}
 			raw, err := os.ReadFile(calls)
 			if err != nil {

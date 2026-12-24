@@ -106,6 +106,7 @@ func main() {
 }
 
 func TestLandReadsTheQueueResult(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	bare := runGitOut(t, repo, "remote", "get-url", "origin")
 	state := t.TempDir()
@@ -115,10 +116,9 @@ func TestLandReadsTheQueueResult(t *testing.T) {
 	runGitOut(t, repo, "push", "-u", "origin", "main")
 	runGitOut(t, repo, "commit", "--allow-empty", "-m", "feat: x #2")
 
-	t.Setenv("PATH", landFakeGH(t, state, bare)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
-	t.Setenv("TBD_POLL_SECONDS", "0")
-	withCWD(t, repo)
+	p := process{dir: repo, env: map[string]string{
+		"PATH": pathWith(landFakeGH(t, state, bare)), "GITHUB_REPOSITORY": "owner/repo", "TBD_POLL_SECONDS": "0",
+	}}
 
 	command := "\x1b[36;1mbash .tbd/bin/tbd queue-verify\x1b[0m"
 	awaitingLog := jobLogLines(command, "TBD-AWAITING-APPROVAL: x", "TBD-NEEDS-APPROVAL abc123 2", "\x1b[31m✗ abc123: sensitive path\x1b[0m")
@@ -143,22 +143,21 @@ func TestLandReadsTheQueueResult(t *testing.T) {
 			for name, content := range map[string]string{"gh": tc.gh, "run": tc.run, "jobs": tc.jobs, "log": tc.log, "keep-ref": keepRef} {
 				writeFile(t, filepath.Join(state, name), content, 0o644)
 			}
-			var out, errBuf bytes.Buffer
-			code := run([]string{"land"}, nil, &out, &errBuf)
+			code, out, errOut := p.tbd(t, "land")
 			if code != tc.wantCode {
-				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())
+				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out, errOut)
 			}
 			for _, w := range tc.wantOut {
-				if !strings.Contains(out.String(), w) {
-					t.Errorf("stdout lacks %q:\n%s", w, out.String())
+				if !strings.Contains(out, w) {
+					t.Errorf("stdout lacks %q:\n%s", w, out)
 				}
 			}
 			for _, w := range tc.wantErr {
-				if !strings.Contains(errBuf.String(), w) {
-					t.Errorf("stderr lacks %q:\n%s", w, errBuf.String())
+				if !strings.Contains(errOut, w) {
+					t.Errorf("stderr lacks %q:\n%s", w, errOut)
 				}
 			}
-			all := out.String() + errBuf.String()
+			all := out + errOut
 			for _, f := range append(tc.forbidden, "\x1b", "\r", "token=xyz") {
 				if strings.Contains(all, f) {
 					t.Errorf("output contains %q:\n%s", f, all)

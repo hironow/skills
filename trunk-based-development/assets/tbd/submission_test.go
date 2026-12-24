@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -53,29 +51,14 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	r.setRun(t, "completed", "failure")
 	r.env = map[string]string{
 		"GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": r.branch, "GITHUB_SHA": r.verified,
-		"PATH": dir + string(os.PathListSeparator) + os.Getenv("PATH"), actAsTBD: "1",
+		"PATH": pathWith(dir),
 	}
 	return r
 }
 
 func (r submittedRepo) tbd(t *testing.T, args ...string) (code int, out, errOut string) {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	// This test program with arguments that the tests write themselves.
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-	cmd := exec.Command(exe, args...)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = r.dir, os.Environ(), &stdout, &stderr
-	for name, value := range r.env {
-		cmd.Env = append(cmd.Env, name+"="+value)
-	}
-	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
-		t.Fatal(err)
-	}
-	return cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()
+	return process{dir: r.dir, env: r.env}.tbd(t, args...)
 }
 
 func (r submittedRepo) setRun(t *testing.T, status, conclusion string) {

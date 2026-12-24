@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,16 +13,14 @@ const protectedPath = ".github/workflows/ci.yaml"
 // revertRepo is a repository whose main has two commits to undo, and whose side
 // line loosened the protected file and restored it without reaching main.
 type revertRepo struct {
-	dir               string
+	process
 	protected, app    string
 	loosened, tighten string
 }
 
 func newRevertRepo(t *testing.T) revertRepo {
 	t.Helper()
-	r := revertRepo{dir: initTestRepo(t)}
-	t.Setenv("GITHUB_REPOSITORY", "")
-	withCWD(t, r.dir)
+	r := revertRepo{process: process{dir: initTestRepo(t), env: map[string]string{"GITHUB_REPOSITORY": ""}}}
 	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	r.commit(t, protectedPath, "strict\n", "chore: init #1")
 	r.protected = r.commit(t, protectedPath, "strict\nmore\n", "ci: add a step #1")
@@ -54,6 +50,7 @@ func (r revertRepo) revert(t *testing.T, sha string) {
 }
 
 func TestOnlyARevertOfAnEarlierCommitSkipsThePolicy(t *testing.T) {
+	t.Parallel()
 	r := newRevertRepo(t)
 	loosenAsRevertOf := func(target string) func(*testing.T) {
 		return func(t *testing.T) {
@@ -87,15 +84,15 @@ func TestOnlyARevertOfAnEarlierCommitSkipsThePolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			runGitOut(t, r.dir, "checkout", "--detach", "origin/main")
 			tc.change(t)
-			var out, errOut bytes.Buffer
-			if code := run([]string{"check-commits", "origin/main..HEAD"}, nil, &out, &errOut); code != tc.want {
-				t.Errorf("exit %d, want %d\n%s%s", code, tc.want, out.String(), errOut.String())
+			if code, out, errOut := r.tbd(t, "check-commits", "origin/main..HEAD"); code != tc.want {
+				t.Errorf("exit %d, want %d\n%s%s", code, tc.want, out, errOut)
 			}
 		})
 	}
 }
 
 func TestRedTrunkAcceptsOnlyRealRevertsAndFixes(t *testing.T) {
+	t.Parallel()
 	r := newRevertRepo(t)
 	fakeGH := buildFakeGH(t, `package main
 
@@ -103,8 +100,7 @@ import "fmt"
 
 func main() { fmt.Print("[{\"number\":9}]") }
 `)
-	t.Setenv("PATH", fakeGH+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
+	r.env["PATH"], r.env["GITHUB_REPOSITORY"] = pathWith(fakeGH), "owner/repo"
 	for _, tc := range []struct {
 		name   string
 		change func(*testing.T)
@@ -126,9 +122,8 @@ func main() { fmt.Print("[{\"number\":9}]") }
 		t.Run(tc.name, func(t *testing.T) {
 			runGitOut(t, r.dir, "checkout", "--detach", "origin/main")
 			tc.change(t)
-			var out, errOut bytes.Buffer
-			if code := run([]string{"red-gate", "origin/main..HEAD"}, nil, &out, &errOut); code != tc.want {
-				t.Errorf("exit %d, want %d\n%s%s", code, tc.want, out.String(), errOut.String())
+			if code, out, errOut := r.tbd(t, "red-gate", "origin/main..HEAD"); code != tc.want {
+				t.Errorf("exit %d, want %d\n%s%s", code, tc.want, out, errOut)
 			}
 		})
 	}

@@ -17,16 +17,14 @@ func checkRun(status, conclusion string) string {
 }
 
 func TestQueueVerifyReadsTheExternalCheckOnce(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), externalCheckConfig, 0o644)
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
-	withCWD(t, repo)
-	t.Setenv("TBD_AGENT", "")
-	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
 	answer := filepath.Join(t.TempDir(), "check-runs")
-	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
+	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "PATH": pathWith(buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
 	"fmt"
@@ -45,7 +43,7 @@ func main() {
 	}
 	fmt.Print(string(data))
 }
-`, answer))+string(os.PathListSeparator)+os.Getenv("PATH"))
+`, answer)))}}
 
 	const notThere = `{"check_runs":[]}`
 	const code, protected, broken = "feat: a (Refs #1)", ".github/workflows/ci.yaml", "feat: no issue"
@@ -77,7 +75,7 @@ func main() {
 			writeFile(t, filepath.Join(repo, tc.path), "x\n", 0o644)
 			runGitOut(t, repo, "add", ".")
 			runGitOut(t, repo, "commit", "-m", tc.message)
-			code, output := runWithGitHubOutput(t, "queue-verify")
+			code, output := p.tbdOutput(t, "queue-verify")
 			var got strings.Builder
 			for line := range strings.Lines(output) {
 				if strings.HasPrefix(line, "waiting=") || strings.HasPrefix(line, "awaiting=") || strings.HasPrefix(line, "judged=") {

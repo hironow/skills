@@ -1,15 +1,23 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
 
-// actAsTBD makes the test program behave like tbd. So a test can run a command in a process with its own directory and
-// environment, and the cases can run side by side.
+// actAsTBD makes the test program behave like tbd.
 const actAsTBD = "TBD_TEST_ACT_AS_TBD"
+
+// process is where a test runs tbd as a program: a directory, and what the test adds to the environment. Tests that share
+// neither can run side by side.
+type process struct {
+	dir string
+	env map[string]string
+}
 
 // TestMain tells git to leave out the upkeep of repositories that live for seconds: starting a git process takes about a
 // tenth of a second on Windows, and the tests start thousands.
@@ -40,3 +48,42 @@ func TestMain(m *testing.M) {
 		return m.Run()
 	}())
 }
+
+func (p process) tbd(t *testing.T, args ...string) (code int, out, errOut string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	// This test program with arguments that the tests write themselves.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	cmd := exec.Command(exe, args...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = p.dir, os.Environ(), &stdout, &stderr
+	cmd.Env = append(cmd.Env, actAsTBD+"=1")
+	for name, value := range p.env {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
+	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
+		t.Fatal(err)
+	}
+	return cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()
+}
+
+// tbdOutput returns what tbd writes to GITHUB_OUTPUT.
+func (p process) tbdOutput(t *testing.T, args ...string) (code int, output string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "output")
+	writeFile(t, path, "", 0o600)
+	p.env["GITHUB_OUTPUT"] = path
+	code, out, errOut := p.tbd(t, args...)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%v: exit %d\n%s%s", args, code, out, errOut)
+	return code, string(raw)
+}
+
+// pathWith puts dir in front of the programs of this machine.
+func pathWith(dir string) string { return dir + string(os.PathListSeparator) + os.Getenv("PATH") }
