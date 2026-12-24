@@ -337,8 +337,13 @@ func (b *astBuilder) walkFunctionBody(body *syntax.Stmt) []ScriptEvent {
 
 func (b *astBuilder) walkStmts(stmts []*syntax.Stmt) []ScriptEvent {
 	var out []ScriptEvent
-	for _, st := range stmts {
-		out = append(out, b.walkStmt(st)...)
+	for i, st := range stmts {
+		events := b.walkStmt(st)
+		if i == 0 {
+			out = events
+			continue
+		}
+		out = append(out, events...)
 	}
 	return out
 }
@@ -371,6 +376,9 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 	}
 	if st.Negated {
 		events = append(events, ScriptEvent{Kind: EventNegation})
+	}
+	if len(b.substitutions) == before {
+		return events
 	}
 	return append(b.takeSubstitutions(before), events...)
 }
