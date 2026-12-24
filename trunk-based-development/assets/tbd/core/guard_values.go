@@ -68,14 +68,14 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 	if s.judgeKnownForms(ev, words) {
 		return
 	}
-	after := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	after := s.workDirs
 	s.judgeForms(ev, newValueForms(words, s.valuesOf))
-	s.cwd, s.cwdUnresolved, s.cdCount = after.cwd, after.unresolved, after.cdCount
+	s.workDirs = after
 }
 
 // judgeForms judges a command once for each combination of values.
 func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
-	start := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	start := s.workDirs
 	for round := range forms.rounds {
 		if !s.spend(judgeCost + forms.size(ev, round)) {
 			return
@@ -90,7 +90,7 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 				filled.Redirects = append(filled.Redirects, Redirect{Target: target, IsWrite: r.IsWrite, Text: text})
 			}
 		}
-		s.cwd, s.cwdUnresolved, s.cdCount = start.cwd, start.unresolved, start.cdCount
+		s.workDirs = start
 		s.noteFilledText(filled.Words)
 		s.judgeOnce(filled)
 	}

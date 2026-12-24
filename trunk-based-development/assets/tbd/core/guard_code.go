@@ -47,10 +47,10 @@ func (s *evalState) judgeTraps(before int) {
 }
 
 func (s *evalState) judgeTrap(code []Word) {
-	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	outer := s.workDirs
 	s.noteUnread(code)
 	s.judgeCode(joinWords(code, wordValue))
-	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
+	s.workDirs = outer
 }
 
 // fillXargs returns the command that xargs runs when it reads text.
@@ -73,11 +73,11 @@ func (s *evalState) judgeRunCommand(words []Word) {
 		s.runsUnseenCode = true
 		return
 	}
-	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	outer := s.workDirs
 	s.codeDepth++
 	s.judgeOnce(ScriptEvent{Kind: EventCommand, Words: words, isProgram: true})
 	s.codeDepth--
-	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
+	s.workDirs = outer
 }
 
 // judgeOperandCommand judges the command among the operands of a command that
@@ -134,7 +134,7 @@ func (s *evalState) judgeShellCode(words []Word, args ...Word) {
 		code = words[0].Value
 		s.noteUnread(words)
 	}
-	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	outer := s.workDirs
 	traps, changes := len(s.traps), len(s.journal)
 	s.replaceArguments([][]string{wordValues(args)}, true)
 	s.ownProcess++
@@ -142,7 +142,7 @@ func (s *evalState) judgeShellCode(words []Word, args ...Word) {
 	s.judgeTraps(traps)
 	s.ownProcess--
 	s.undoChanges(changes)
-	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
+	s.workDirs = outer
 }
 
 // noteUnread records that code holds parts that only the run decides.

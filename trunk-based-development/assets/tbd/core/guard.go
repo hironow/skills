@@ -239,12 +239,6 @@ func mentionsGit(command string) bool {
 	return regexp.MustCompile(`(?i)\b(git|gh)\b`).MatchString(strings.NewReplacer(`"`, "", "'", "", `\`, "").Replace(command))
 }
 
-type cwdFrame struct {
-	cwd        string
-	unresolved bool
-	cdCount    int
-}
-
 // gitFacts is what the git commands of a script do, read from their arguments.
 type gitFacts struct {
 	createsBranch    bool
@@ -263,15 +257,13 @@ type gitFacts struct {
 type evalState struct {
 	gitFacts
 	guardPaths
+	workDirs
 	humanText        *regexp.Regexp
 	remoteBranches   map[RemoteBranchKey]string
 	collectOnly      bool
 	seenDirs         map[string]bool
 	seenRemotes      map[RemoteBranchKey]bool
 	wantRemotes      []RemoteBranchKey
-	cwd              string
-	cwdUnresolved    bool
-	cdCount          int
 	runsUnseenCode   bool
 	exceedsLimit     bool
 	targetUnresolved bool
@@ -321,20 +313,6 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 	}
 }
 
-func (s *evalState) initCWD(cwd string) {
-	if cwd == "" {
-		return
-	}
-	s.cwd = resolvePath(s.goos, "", cwd)
-	if s.collectOnly {
-		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
-		return
-	}
-	if s.isGuardPath(s.cwd + "/") {
-		s.visitsGuardrail = true
-	}
-}
-
 func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
 	if len(s.commands) == 0 || s.runsUnseenCode || sc.TooLarge || sc.UnclosedQuote || s.cwdUnresolved || s.targetUnresolved || s.writesNonData {
 		return false
@@ -345,118 +323,6 @@ func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
 		}
 	}
 	return true
-}
-
-func (s *evalState) walkEvents(events []ScriptEvent) {
-	var subshells []cwdFrame
-	var branches []cwdFrame
-	var traps, inputs, changes []int
-	for _, ev := range events {
-		switch ev.Kind {
-		case EventCommand:
-			s.judgeCommand(ev)
-		case EventAssign:
-			for _, a := range ev.Assignments {
-				s.assign(a)
-			}
-		case EventDefine:
-			s.functions[ev.Words[0].Value] = shellFunction{body: ev.Body}
-		case EventLoop:
-			s.walkLoop(ev.Body)
-		case EventSubstitution:
-			s.walkSubstitution(ev.Body)
-		case EventInput:
-			inputs = append(inputs, len(s.inputs))
-			s.judgeCommand(ev)
-		case EventInputEnd:
-			s.inputs = s.inputs[:inputs[len(inputs)-1]]
-			inputs = inputs[:len(inputs)-1]
-		case EventSubshellEnter:
-			subshells = append(subshells, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
-			traps = append(traps, len(s.traps))
-			changes = append(changes, len(s.journal))
-		case EventSubshellExit:
-			if len(subshells) > 0 {
-				s.judgeTraps(traps[len(traps)-1])
-				traps = traps[:len(traps)-1]
-				s.undoChanges(changes[len(changes)-1])
-				changes = changes[:len(changes)-1]
-				top := subshells[len(subshells)-1]
-				subshells = subshells[:len(subshells)-1]
-				s.cwd = top.cwd
-				s.cwdUnresolved = top.unresolved
-			}
-		case EventBranchEnter:
-			branches = append(branches, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
-			changes = append(changes, len(s.journal))
-		case EventBranchExit:
-			if len(branches) > 0 {
-				top := branches[len(branches)-1]
-				branches = branches[:len(branches)-1]
-				s.joinChanges(changes[len(changes)-1])
-				changes = changes[:len(changes)-1]
-				if s.cdCount != top.cdCount {
-					s.cwdUnresolved = true
-				}
-			}
-		}
-	}
-}
-
-// walkSubstitution judges code that runs in a copy of the shell.
-func (s *evalState) walkSubstitution(body []ScriptEvent) {
-	outer, traps, changes := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}, len(s.traps), len(s.journal)
-	s.walkEvents(body)
-	s.judgeTraps(traps)
-	s.undoChanges(changes)
-	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
-}
-
-func (s *evalState) writeTarget(w Word) {
-	if s.runsOnOtherHost {
-		return
-	}
-	if w.HasExpansion || hasExpansionText(w.Value) {
-		s.targetUnresolved = true
-		return
-	}
-	target := slashPath(s.goos, w.Value)
-	if !isAbsOrTilde(s.goos, target) && s.cwdUnresolved {
-		s.targetUnresolved = true
-		return
-	}
-	resolved := resolvePath(s.goos, s.cwd, target)
-	if s.collectOnly {
-		addAncestorDirs(s.goos, s.seenDirs, resolved)
-		return
-	}
-	if s.isGuardPath(resolved) {
-		s.writesGuardrail = true
-	}
-	if isNonDataPath(s.goos, resolved) {
-		s.writesNonData = true
-	}
-}
-
-func (s *evalState) enterDirectory(w Word) {
-	if w.HasExpansion || hasExpansionText(w.Value) {
-		s.cwdUnresolved = true
-		return
-	}
-	target := slashPath(s.goos, w.Value)
-	if isAbsOrTilde(s.goos, target) {
-		s.cwdUnresolved = false
-	} else if s.cwdUnresolved {
-		return
-	}
-	s.cwd = resolvePath(s.goos, s.cwd, target)
-	if s.collectOnly {
-		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
-		return
-	}
-	if s.isGuardPath(s.cwd + "/") {
-		s.visitsGuardrail = true
-	}
 }
 
 func (s *evalState) judgeOnce(ev ScriptEvent) {
@@ -1136,18 +1002,4 @@ func (s *evalState) judgeFind(args []Word) {
 		}
 	}
 	s.judgeRunCommand(args[start:])
-}
-
-func (s *evalState) changeDirectory(args []Word) {
-	ops := operands(args)
-	target := Word{Value: "~"}
-	if len(ops) > 0 {
-		target = ops[0]
-	}
-	if !target.HasExpansion && target.Value == "-" {
-		s.cwdUnresolved = true
-	} else {
-		s.enterDirectory(target)
-	}
-	s.cdCount++
 }
