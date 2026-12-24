@@ -1,0 +1,155 @@
+package core
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// trainOf submits changes 1, 2, ... on top of each other: change 1 as commit "c1" on "trunk".
+func trainOf(results ...Result) Line {
+	line := NewLine()
+	for i, r := range results {
+		n := i + 1
+		line, _, _ = line.JoinTrain("p"+strconv.Itoa(n), "w", start)
+		sha := "c" + strconv.Itoa(n)
+		line = line.Stack(n, Submission{SHA: sha, Base: line.Tail("trunk"), Wording: "w"}).Report(n, sha, r)
+	}
+	return line
+}
+
+func alone(line Line, base string, result Result) Line {
+	n := line.Next
+	line, _, _ = line.JoinTrain("alone", "w", start)
+	return line.Stack(n, Submission{SHA: "alone", Base: base, Alone: true}).Report(n, "alone", result)
+}
+
+func frozen(line Line, designated ...string) Line {
+	line.Freeze = &Freeze{Issue: 9, Designated: designated}
+	return line
+}
+
+// placesOf writes a submission as its SHA, with a star when it is alone, and a change without one as its number.
+func placesOf(line Line) string {
+	var places []string
+	for _, c := range line.Changes {
+		switch {
+		case c.SHA == "":
+			places = append(places, strconv.Itoa(c.Number))
+		case c.Alone:
+			places = append(places, c.SHA+"*")
+		default:
+			places = append(places, c.SHA)
+		}
+	}
+	return strings.Join(places, " ")
+}
+
+func TestSettle(t *testing.T) {
+	const passed, failed, none, asked = ResultPassed, ResultFailed, ResultNone, ResultAsked
+	for _, tc := range []struct {
+		name       string
+		line       Line
+		trunk      string
+		withdrawn  []string
+		want       MoveKind
+		wantChange int
+		wantLine   string
+	}{
+		{name: "nobody is in the line", line: NewLine(), wantLine: ""},
+		{name: "the first is being checked", line: trainOf("", passed), wantLine: "c1 c2"},
+		{name: "the first passed", line: trainOf(passed, ""), want: MoveLand, wantChange: 1, wantLine: "c2"},
+		{name: "the one below landed", line: trainOf(passed, passed).move(MoveLand, LineChange{Number: 1}, nil, start).Line, trunk: "c1", want: MoveLand, wantChange: 2, wantLine: ""},
+		{name: "the first failed", line: trainOf(failed, passed, ""), want: MoveReject, wantChange: 1, wantLine: "2 3"},
+		{name: "the second failed, the first may still fail", line: trainOf("", failed), wantLine: "c1 c2"},
+		{name: "the first has no result", line: trainOf(none, passed), want: MoveSetAside, wantChange: 1, wantLine: "c1* 2"},
+		{name: "a person has to approve the first", line: trainOf(asked, passed), want: MoveSetAside, wantChange: 1, wantLine: "c1* 2"},
+		{name: "the trunk moved during the check", line: trainOf("", passed), trunk: "other", want: MoveDrop, wantChange: 1, wantLine: "1 2"},
+		{name: "the trunk moved, and the first failed", line: trainOf(failed), trunk: "other", want: MoveDrop, wantChange: 1, wantLine: "1"},
+		{name: "the first is withdrawn", line: trainOf(passed, passed), withdrawn: []string{"c1"}, want: MoveWithdraw, wantChange: 1, wantLine: "2"},
+		{name: "the second is withdrawn", line: trainOf(passed, "", ""), withdrawn: []string{"c2"}, want: MoveWithdraw, wantChange: 2, wantLine: "c1 3"},
+		{name: "alone, passed", line: alone(NewLine(), "trunk", passed), want: MoveLand, wantChange: 1, wantLine: ""},
+		{name: "alone, passed, and others are on their way", line: alone(trainOf(""), "trunk", passed), want: MoveDrop, wantChange: 2, wantLine: "c1 2"},
+		{name: "alone, passed, and the trunk moved", line: alone(NewLine(), "old", passed), want: MoveDrop, wantChange: 1, wantLine: "1"},
+		{name: "alone, waits for a person", line: alone(NewLine(), "old", asked), wantLine: "alone*"},
+		{name: "alone, being checked", line: alone(NewLine(), "old", ""), wantLine: "alone*"},
+		{name: "alone, failed", line: alone(trainOf(""), "trunk", failed), want: MoveReject, wantChange: 2, wantLine: "c1"},
+		{name: "alone, withdrawn", line: alone(trainOf(""), "trunk", passed), withdrawn: []string{"alone"}, want: MoveWithdraw, wantChange: 2, wantLine: "c1"},
+		{name: "frozen", line: frozen(alone(trainOf(passed), "trunk", passed)), wantLine: "c1 alone*"},
+		{name: "frozen, the first is designated", line: frozen(trainOf(passed, passed), "c1"), want: MoveLand, wantChange: 1, wantLine: "c2"},
+		{name: "frozen, the second is designated", line: frozen(trainOf(passed, passed), "c2"), wantLine: "c1 c2"},
+		{name: "frozen, the alone one is designated", line: frozen(alone(trainOf(passed), "trunk", passed), "alone"), want: MoveLand, wantChange: 2, wantLine: "c1"},
+		{name: "frozen, the first failed", line: frozen(trainOf(failed, "")), want: MoveReject, wantChange: 1, wantLine: "2"},
+	} {
+		if tc.trunk == "" {
+			tc.trunk = "trunk"
+		}
+		queued := slices.DeleteFunc(queuedSubmissions(tc.line), func(name string) bool {
+			return slices.ContainsFunc(tc.withdrawn, func(sha string) bool { return strings.HasSuffix(name, "-"+sha) })
+		})
+		before := placesOf(tc.line)
+		m := tc.line.Settle(tc.trunk, queued, start)
+		if m.Kind == "" {
+			m.Line = tc.line
+		}
+		if got := placesOf(m.Line); m.Kind != tc.want || m.Change.Number != tc.wantChange || got != tc.wantLine {
+			t.Errorf("%s: got %q of change %d and the line %q, want %q of %d and %q", tc.name, m.Kind, m.Change.Number, got, tc.want, tc.wantChange, tc.wantLine)
+		}
+		if after := placesOf(tc.line); after != before {
+			t.Errorf("%s: Settle changed its input from %q to %q", tc.name, before, after)
+		}
+		for _, name := range queued {
+			if kept := slices.Contains(queuedSubmissions(m.Line), name); kept == slices.Contains(m.Branches, name) {
+				t.Errorf("%s: the branch of %s goes away: %v, but the line keeps it: %v", tc.name, name, !kept, kept)
+			}
+		}
+	}
+}
+
+func TestJoinTrain(t *testing.T) {
+	line := trainOf("")
+	for _, tc := range []struct {
+		patch, wording string
+		want           JoinOutcome
+		wantNumber     int
+	}{
+		{"p1", "w", JoinFoundRun, 1},
+		{"p1", "another message", JoinTaken, 1},
+		{"p2", "w", JoinWaiting, 2},
+	} {
+		if _, c, got := line.JoinTrain(tc.patch, tc.wording, start); got != tc.want || c.Number != tc.wantNumber {
+			t.Errorf("%s, %s: got outcome %d of change %d, want %d of %d", tc.patch, tc.wording, got, c.Number, tc.want, tc.wantNumber)
+		}
+	}
+	dropped := line.Settle("other", queuedSubmissions(line), start).Line
+	if _, c, got := dropped.JoinTrain("p1", "w", start); got != JoinWaiting || c.Number != 1 {
+		t.Errorf("after the drop: got outcome %d of change %d", got, c.Number)
+	}
+	if later, _, _ := dropped.JoinTrain("p2", "w", start+forgetAfter); placesOf(later) != "2" {
+		t.Errorf("a month later the line is %q", placesOf(later))
+	}
+}
+
+func TestADroppedChangeGoesToTheEnd(t *testing.T) {
+	line := trainOf("", "")
+	line = line.Settle("other", queuedSubmissions(line), start).Line
+	line = line.Stack(2, Submission{SHA: "d2", Base: line.Tail("other")})
+	line = line.Stack(1, Submission{SHA: "d1", Base: line.Tail("other")})
+	if got := placesOf(line); got != "d2 d1" || line.Tail("other") != "d1" || line.Changes[1].Base != "d2" {
+		t.Errorf("got %q: %+v", got, line)
+	}
+}
+
+func TestFate(t *testing.T) {
+	line := trainOf("", "")
+	for _, tc := range []struct {
+		number int
+		sha    string
+		want   Fate
+	}{{1, "c1", FateWaits}, {1, "old", FateDropped}, {3, "c3", FateGone}} {
+		if got := line.Fate(tc.number, tc.sha); got != tc.want {
+			t.Errorf("%d %s: got %d, want %d", tc.number, tc.sha, got, tc.want)
+		}
+	}
+}

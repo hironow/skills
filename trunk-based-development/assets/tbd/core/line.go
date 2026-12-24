@@ -40,6 +40,12 @@ type LineChange struct {
 	Asked bool `json:"asked,omitempty"`
 	// Refused means that the freeze stopped SHA after its checks.
 	Refused bool `json:"refused,omitempty"`
+	// Base, Wording, Alone and Unwatched are those of the Submission, and Result is how its run ended.
+	Base      string `json:"base,omitempty"`
+	Wording   string `json:"wording,omitempty"`
+	Alone     bool   `json:"alone,omitempty"`
+	Unwatched bool   `json:"unwatched,omitempty"`
+	Result    Result `json:"result,omitempty"`
 }
 
 type JoinOutcome int
