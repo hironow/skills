@@ -68,6 +68,8 @@ cmd_approve_requeue.go	settler.requeueApproved	!found	branch	report: prints a no
 cmd_approve_requeue.go	settler.requeueApproved	approved == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no approval in the comment
 cmd_approve_requeue.go	settler.requeueApproved	if !approvalCovers(s.root, s.cfg.Trunk, approved, r.Object.SHA)	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_approve_requeue.go	settler.requeue	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started
+cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "delete"	nesting	the event picks the function
+cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "delete"	branch	the event picks the function
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment

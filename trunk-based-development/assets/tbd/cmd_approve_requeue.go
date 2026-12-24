@@ -24,6 +24,9 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 			return core.ExitConfigError
 		}
+		if os.Getenv("GITHUB_EVENT_NAME") == "delete" {
+			return s.clearAfterDelete()
+		}
 		if os.Getenv("GITHUB_EVENT_NAME") == "status" {
 			return s.requeueAnnounced(ev.SHA)
 		}
@@ -67,6 +70,15 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: tbd approve-requeue [comment | completed <run-id> <attempt>]")
 		return core.ExitConfigError
 	}
+}
+
+// clearAfterDelete lets the other changes go on when somebody withdrew one: no run ends then, so nobody else does it.
+func (s settler) clearAfterDelete() int {
+	if err := s.settle(); err != nil {
+		fmt.Fprintf(s.stderr, "✗ TBD: %v\n", err)
+		return core.ExitViolation
+	}
+	return core.ExitOK
 }
 
 func (s settler) requeueApproved(body string, issue int) int {

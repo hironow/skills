@@ -224,3 +224,76 @@ func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	const asked, none = core.ResultAsked, core.ResultNone
+	noLine := func(t *testing.T, r submittedRepo) {
+		writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
+	}
+	requeue := []string{"approve-requeue", "completed", "7", "1"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		// before is what the line says when the command starts.
+		before  core.Result
+		arrange func(*testing.T, submittedRepo)
+		code    int
+		// gone means that the change left the line, and result is what the line says about it otherwise.
+		gone   bool
+		result core.Result
+		called string
+		not    string
+	}{
+		{name: "its checks passed", args: []string{"queue-land"}, gone: true, called: "/tbd-trunk.yaml/dispatches"},
+		{name: "its checks passed, and nobody can write the line", args: []string{"queue-land"}, arrange: noLine, code: core.ExitViolation, not: "/dispatches"},
+		{name: "it failed", args: []string{"queue-reject", "drop"}, gone: true, called: "/commits/SHA/comments"},
+		{name: "it failed, and nobody can write the line", args: []string{"queue-reject", "drop"}, arrange: noLine, code: core.ExitViolation, not: "/comments"},
+		{name: "no result", args: []string{"queue-reject", "no-result"}, result: none, called: "/commits/SHA/comments"},
+		{name: "it needs an approval", args: []string{"ask-approval"}, arrange: func(_ *testing.T, r submittedRepo) { r.env["APPROVE"] = r.verified + " 2" }, result: asked, called: "/issues/2/comments"},
+		{name: "it needs an approval, and nobody can write the line", args: []string{"ask-approval"}, arrange: func(t *testing.T, r submittedRepo) {
+			r.env["APPROVE"] = r.verified + " 2"
+			noLine(t, r)
+		}, code: core.ExitViolation, called: "/issues/2/comments"},
+		{name: "it needs an approval, and nobody can be asked", args: []string{"ask-approval"}, arrange: func(_ *testing.T, r submittedRepo) { r.env["APPROVE"] = r.verified + " 404" }, code: core.ExitViolation, result: asked},
+		{name: "approved", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) { r.approve(t) }, called: "/rerun-failed-jobs"},
+		{name: "not approved", args: requeue, before: asked, result: asked, not: "/rerun-failed-jobs"},
+		{name: "approved, and the run does not start", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) {
+			r.approve(t)
+			writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-rerun"), "", 0o600)
+		}, code: core.ExitViolation, result: asked, called: "/rerun-failed-jobs"},
+		{name: "approved, and nobody can write the line", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) {
+			r.approve(t)
+			noLine(t, r)
+		}, code: core.ExitViolation, result: asked, not: "/rerun-failed-jobs"},
+		{name: "somebody deleted its branch", args: []string{"approve-requeue"}, arrange: func(t *testing.T, r submittedRepo) {
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+			r.setEvent(t, "delete", `{"ref":"`+r.branch+`","ref_type":"branch"}`)
+		}, gone: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newSubmittedRepo(t, gh, "1-%s")
+			r.updateLine(t, func(l core.Line) core.Line { return l.Report(1, r.verified, tc.before) })
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			code, out, errOut := r.tbd(t, tc.args...)
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d\nout=%s\nerr=%s", code, tc.code, out, errOut)
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, fate := state.line.Fate(core.LineChange{Number: 1, SHA: r.verified})
+			if (fate == core.FateGone) != tc.gone || got.Result != tc.result {
+				t.Errorf("the line says %+v, want that it is gone: %v, or the result %q", got, tc.gone, tc.result)
+			}
+			if !r.called(t, strings.ReplaceAll(tc.called, "SHA", r.verified)) || tc.not != "" && r.called(t, tc.not) {
+				t.Errorf("want a call of %q and none of %q\nout=%s\nerr=%s", tc.called, tc.not, out, errOut)
+			}
+		})
+	}
+}
