@@ -60,6 +60,45 @@ func TestDecideGuardKnowsThatADirectoryCanBeMissing(t *testing.T) {
 	}
 }
 
+func TestDiskPath(t *testing.T) {
+	for _, tc := range []struct{ goos, dir, want string }{
+		{"windows", "/c/work/repo", "c:/work/repo"},
+		{"windows", "/c", "c:/"},
+		{"windows", "/c/", "c:/"},
+		{"windows", "C:/work", "C:/work"},
+		{"windows", "/tmp", "C:/Temp"},
+		{"windows", "/tmp/x", "C:/Temp/x"},
+		{"windows", "/usr/bin", "/usr/bin"},
+		{"windows", "/", "/"},
+		{"windows", "~", "C:/home/me"},
+		{"windows", "~/x", "C:/home/me/x"},
+		{"linux", "/c/work", "/c/work"},
+		{"linux", "/tmp/x", "/tmp/x"},
+		{"linux", "~/x", "C:/home/me/x"},
+		{"linux", "~other/x", "~other/x"},
+	} {
+		if got := DiskPath(tc.goos, tc.dir, "C:/home/me", "C:/Temp"); got != tc.want {
+			t.Errorf("DiskPath(%s, %s) = %s, want %s", tc.goos, tc.dir, got, tc.want)
+		}
+	}
+}
+
+func TestResolveGuardLookupsAsksForTheHomeDirectory(t *testing.T) {
+	command := `cd .githooks; cd ~; rm x.txt; cd ~/work; rm y.txt`
+	in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)}
+	dirs := ResolveGuardLookups(in).Dirs
+	in.Directories = map[string]bool{"/repo/.githooks": true}
+	for _, dir := range []string{"~", "~/work"} {
+		if !slices.Contains(dirs, dir) {
+			t.Errorf("ResolveGuardLookups asks for %v, want %s too", dirs, dir)
+		}
+		in.Directories[dir] = true
+	}
+	if got := DecideGuard(in); got.Kind != DecisionAllow {
+		t.Errorf("DecideGuard(%s) = %s (%s)", command, got.Kind, got.Reason)
+	}
+}
+
 func TestResolveGuardLookupsAsksForBothDirectories(t *testing.T) {
 	command := `cd /none; rm sub/x`
 	in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)}

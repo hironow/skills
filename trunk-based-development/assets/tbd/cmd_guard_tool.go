@@ -108,11 +108,16 @@ func writeGuardDecision(d core.GuardDecision, stdout, stderr io.Writer) int {
 func probeDirs(dirs []string, suffix string) map[string]bool {
 	out := make(map[string]bool, len(dirs))
 	for _, dir := range dirs {
-		if _, err := os.Stat(filepath.FromSlash(strings.TrimSuffix(dir, "/") + suffix)); err == nil {
+		if _, err := os.Stat(strings.TrimSuffix(diskPath(dir), string(filepath.Separator)) + filepath.FromSlash(suffix)); err == nil {
 			out[dir] = true
 		}
 	}
 	return out
+}
+
+func diskPath(dir string) string {
+	home, _ := os.UserHomeDir()
+	return filepath.FromSlash(core.DiskPath(runtime.GOOS, dir, filepath.ToSlash(home), filepath.ToSlash(os.TempDir())))
 }
 
 func probeRemoteBranches(keys []core.RemoteBranchKey) map[core.RemoteBranchKey]string {
@@ -122,7 +127,7 @@ func probeRemoteBranches(keys []core.RemoteBranchKey) map[core.RemoteBranchKey]s
 	out := make(map[core.RemoteBranchKey]string, len(keys))
 	env := withoutGitEnv(os.Environ())
 	for _, key := range keys {
-		if ref := lookupRemoteOnlyBranch(key.Dir, key.Name, env); ref != "" {
+		if ref := lookupRemoteOnlyBranch(diskPath(key.Dir), key.Name, env); ref != "" {
 			out[key] = ref
 		}
 	}

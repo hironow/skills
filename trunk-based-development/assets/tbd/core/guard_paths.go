@@ -83,6 +83,24 @@ func slashPath(goos, p string) string {
 	return strings.ReplaceAll(p, `\`, "/")
 }
 
+// DiskPath returns where a directory of a Bash command is on the disk. ~ is the
+// home directory, and Git Bash names the drives /c and the temporary directory /tmp.
+func DiskPath(goos, dir, home, temp string) string {
+	first, rest, _ := strings.Cut(strings.TrimPrefix(dir, "/"), "/")
+	switch isRooted := strings.HasPrefix(dir, "/"); {
+	case !isRooted && first == "~":
+		return strings.TrimSuffix(home+"/"+rest, "/")
+	case goos != "windows" || !isRooted:
+		return dir
+	case first == "tmp":
+		return strings.TrimSuffix(temp+"/"+rest, "/")
+	case len(first) == 1 && isASCIILetter(first[0]):
+		return first + ":/" + rest
+	default:
+		return dir
+	}
+}
+
 func isAbsOrTilde(goos, p string) bool {
 	return isAbsPath(goos, p) || strings.HasPrefix(p, "~")
 }
@@ -206,7 +224,7 @@ func (g guardPaths) mentionsGuardPath(cmd string) bool {
 }
 
 func addAncestorDirs(goos string, seen map[string]bool, p string) {
-	if !isAbsPath(goos, p) {
+	if !isAbsOrTilde(goos, p) {
 		return
 	}
 	for dir := parentDir(p); dir != ""; dir = parentDir(dir) {
