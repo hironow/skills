@@ -9,5 +9,6 @@ import Glossary.Deadline
 import Glossary.Autonomy
 import Glossary.OrderBook
 import Glossary.Cinema
+import Glossary.Tbd
 import Glossary.Render
 import Glossary.Registry

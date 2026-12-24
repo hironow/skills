@@ -11,6 +11,9 @@ import Glossary
 #print axioms Glossary.Cinema.book
 #print axioms Glossary.Cinema.book_check
 #print axioms Glossary.Cinema.terms_wellFormed
+#print axioms Glossary.Tbd.book
+#print axioms Glossary.Tbd.book_check
+#print axioms Glossary.Tbd.terms_wellFormed
 #print axioms Glossary.Cinema.pendingIssuance_added
 #print axioms Glossary.Cinema.sales_payment_depend_on_each_other
 #print axioms Glossary.Progress.resolvable
