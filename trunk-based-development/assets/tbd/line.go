@@ -16,7 +16,10 @@ import (
 
 const lineWriteTries = 5
 
-var errLineMoved = errors.New("another change wrote " + core.LineRef + " first")
+var (
+	errLineMoved   = errors.New("another change wrote " + core.LineRef + " first")
+	errPushRefused = errors.New("push が拒否された")
+)
 
 // lineState is the line on the remote and the refs that were there at the same moment.
 type lineState struct {
@@ -90,6 +93,24 @@ func pushWithLine(root, from string, line core.Line, refs ...string) (output str
 	}
 	res, err := gitRun(gitFetchTimeout, root, append([]string{"push", "--quiet", "--atomic", "origin", commit + ":" + core.LineRef}, refs...)...)
 	return string(res.stdout) + string(res.stderr), err
+}
+
+// pushMove is pushWithLine for a move that was decided on state. The error is errLineMoved when the line or a branch is
+// something else by now, and errPushRefused when it is not.
+func pushMove(root, queuePrefix string, state lineState, line core.Line, refs ...string) (output string, err error) {
+	output, err = pushWithLine(root, state.Commit, line, refs...)
+	if err == nil {
+		return output, nil
+	}
+	latest, readErr := readLine(root, queuePrefix)
+	switch {
+	case readErr != nil:
+		return output, readErr
+	case !reflect.DeepEqual(latest.LineRefs, state.LineRefs):
+		return output, errLineMoved
+	default:
+		return output, errPushRefused
+	}
 }
 
 // commitLine writes a commit that follows parent, so that a push of it is refused once parent is not the latest.

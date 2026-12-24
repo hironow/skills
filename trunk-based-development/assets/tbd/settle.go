@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -89,16 +88,12 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 	if move.Kind == core.MoveLand {
 		refs = append(refs, move.Change.SHA+":refs/heads/"+s.cfg.Trunk)
 	}
-	output, err := pushWithLine(s.root, state.Commit, move.Line, refs...)
-	if err == nil {
-		return move, nil
-	}
-	latest, readErr := readLine(s.root, s.cfg.QueuePrefix)
+	output, err := pushMove(s.root, s.cfg.QueuePrefix, state, move.Line, refs...)
 	switch {
-	case readErr != nil:
-		return core.Move{}, readErr
-	case !reflect.DeepEqual(latest.LineRefs, state.LineRefs):
-		return core.Move{}, errLineMoved
+	case err == nil:
+		return move, nil
+	case !errors.Is(err, errPushRefused):
+		return core.Move{}, err
 	case move.Kind != core.MoveLand:
 		return core.Move{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(output))
 	}

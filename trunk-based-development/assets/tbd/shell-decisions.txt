@@ -505,7 +505,6 @@ lander.go	lander.land	if l.noWait	nesting	orchestration: --no-wait returns inste
 lander.go	lander.land	if sub == nil	nesting	orchestration: nothing is in the queue, so there is no run to watch
 lander.go	lander.land	l.noWait	branch	orchestration: --no-wait returns instead of waiting for the turn or for the run
 lander.go	lander.land	sub == nil	branch	orchestration: nothing is in the queue, so there is no run to watch
-lander.go	lander.rebase	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
 lander.go	lander.waitForQueueRun	len(runs) > 0	branch	polling: returns the first matching workflow run ID once GitHub lists one
 lander.go	lander.waitForRunCompletion	r.Status == "completed"	branch	polling: returns the workflow run once GitHub reports status completed
@@ -536,12 +535,14 @@ lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || giveUp(r)	b
 lander.go	lander.watch	goesOn	branch	orchestration: watches the run again when the next attempt started
 lander.go	lander.giveUp	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
 lander.go	lander.join	state.line.TakenOver(number, now, last.sha, head)	pingpong	orchestration: core.Line.TakenOver says whether another terminal submitted the change; otherwise this one enters the line that was read
+lander.go	gitRebaseOn	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; CheckVersion judges what was read from it
 line.go	pushLine	reflect.DeepEqual(from.line, line)	branch	I/O guard: writes nothing when the core changed nothing
 line.go	pushLine	now.Commit != from.Commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.Commit != from.Commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	readLine	state.Commit == ""	branch	git adapter: the ref does not exist before the first change
+line.go	pushMove	!reflect.DeepEqual(latest.LineRefs, state.LineRefs)	branch	I/O race check: tells a push that lost against another writer from a push that a rule refused
 main.go	run	len(args) == 0	branch	CLI usage: prints usage and returns ExitConfigError when invoked with no subcommand
 main.go	run	ok	branch	CLI dispatch: returns immediately when runCICommand handled the subcommand
 main.go	run	switch cmd	switch	CLI dispatch: routes top-level subcommands to their handler functions
@@ -560,7 +561,6 @@ settle.go	settler.cancel	r.ID == 0 || r.ID == s.job || r.Status == "completed"	b
 settle.go	settler.cancel	r.ID == s.job	branch	I/O guard: a job must not cancel the run that it belongs to
 settle.go	settler.cancel	r.Status == "completed"	branch	I/O guard: GitHub refuses to cancel a run that has ended
 settle.go	settler.isTooRedFor	switch code	switch	orchestration: core.EvalRedGate decided; an answer that could not be read is an error and lands nothing
-settle.go	settler.push	!reflect.DeepEqual(latest.LineRefs, state.LineRefs)	branch	I/O race check: tells a push that lost against another writer from a push that a rule refused
 settle.go	settler.push	line.Report(move.Change.Number, move.Change.SHA, core.ResultNone)	pingpong	pingpong: core.Line.Settle chose the landing, only the push shows that a rule refuses it, and Settle goes on with that
 settle.go	settler.push	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
 settle.go	settler.push	red	branch	orchestration: core.EvalRedGate decided, and core.Line.Drop makes the move

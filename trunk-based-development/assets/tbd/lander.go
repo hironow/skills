@@ -165,24 +165,7 @@ func (l lander) submission(e landingEntry) submission {
 	return submission{root: l.root, branch: l.cfg.QueuePrefix + core.SubmissionName(e.Number, e.head), sha: e.head, cfg: l.cfg, number: e.Number}
 }
 
-// rebase puts the commits on the newest trunk and returns their head.
-func (l lander) rebase() (string, error) {
-	trunk := "origin/" + l.cfg.Trunk
-	if res, err := gitRun(gitFetchTimeout, l.root, "fetch", "--quiet", "origin", l.cfg.Trunk); err != nil {
-		return "", gitFailure("fetch "+l.cfg.Trunk, res, err)
-	}
-	if _, err := gitRun(defaultCmdTimeout, l.root, "rebase", "--quiet", trunk); err != nil {
-		return "", errRebaseConflict
-	}
-	shas, err := gitRevListReverse(l.root, []string{trunk + "..HEAD"})
-	if err != nil {
-		return "", err
-	}
-	if len(shas) == 0 {
-		return "", errNothingToLand
-	}
-	return shas[len(shas)-1], nil
-}
+func (l lander) rebase() (string, error) { return gitRebaseOn(l.root, l.cfg.Trunk) }
 
 func (l lander) push(sub submission) (*submission, int) {
 	ctx, cancel := context.WithTimeout(context.Background(), queuePushTimeout)
@@ -321,6 +304,25 @@ func (l lander) pollRun(sub submission, run ghWorkflowRun, done func(ghWorkflowR
 }
 
 func (l lander) pause() { time.Sleep(l.poll) }
+
+// gitRebaseOn puts the commits of the working tree on the newest trunk and returns their head.
+func gitRebaseOn(root, trunk string) (string, error) {
+	if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", trunk); err != nil {
+		return "", gitFailure("fetch "+trunk, res, err)
+	}
+	trunk = "origin/" + trunk
+	if _, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", trunk); err != nil {
+		return "", errRebaseConflict
+	}
+	shas, err := gitRevListReverse(root, []string{trunk + "..HEAD"})
+	if err != nil {
+		return "", err
+	}
+	if len(shas) == 0 {
+		return "", errNothingToLand
+	}
+	return shas[len(shas)-1], nil
+}
 
 // gitPatchID identifies the change that head makes to base. A rebase keeps it. The author's time tells apart two changes
 // that replace the same text in two places.
