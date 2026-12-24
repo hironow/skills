@@ -110,14 +110,11 @@ const (
 	WaitsForNothing WaitReason = iota
 	WaitsForApproval
 	WaitsForResult
-	WaitsForFreeze
 )
 
 func ReasonToWait(jobs []WorkflowJob) WaitReason {
 	run := FailedRun{Jobs: jobs}
 	switch {
-	case run.stepOf(LandJobName, FreezeStepName) == "success":
-		return WaitsForFreeze
 	case run.rejectStep(NoResultStepName) != "skipped":
 		return WaitsForNothing
 	case run.rejectStep(AskStepName) == "success":
@@ -126,14 +123,6 @@ func ReasonToWait(jobs []WorkflowJob) WaitReason {
 		return WaitsForResult
 	}
 	return WaitsForNothing
-}
-
-// VerifyJobID returns the job that checks the policy, or 0.
-func VerifyJobID(jobs []WorkflowJob) int64 {
-	if i := slices.IndexFunc(jobs, func(j WorkflowJob) bool { return j.Name == VerifyCheckContext }); i >= 0 {
-		return jobs[i].ID
-	}
-	return 0
 }
 
 // ResultIsOverdue says whether a run that was created at createdAt has waited long enough for the external check.
@@ -155,20 +144,6 @@ func StripJobLogPrefix(raw string) string {
 	return b.String()
 }
 
-type LandOutcome int
-
-const (
-	LandSuccess LandOutcome = iota
-	LandAwaiting
-	LandStale
-	LandWaitsForResult
-	LandFrozen
-	LandNoResult
-	LandPostWarn
-	LandUnread
-	LandFailed
-)
-
 type JobLog struct {
 	Job  string
 	Text string
@@ -189,57 +164,11 @@ func (f FailedRun) LogText() string {
 	return b.String()
 }
 
-// ClassifyLandFailure trusts the steps of the queue's reject job first: a build log can print any marker.
-func ClassifyLandFailure(failed FailedRun, runConclusion string, queueExists, onTrunk bool) LandOutcome {
-	unread := len(failed.Unread) > 0
-	dropped := failed.Rejected()
-	switch {
-	case onTrunk:
-		return LandPostWarn
-	case failed.rejectStep(AskStepName) == "success":
-		return LandAwaiting
-	case failed.rejectStep(WaitStepName) == "success":
-		return LandWaitsForResult
-	case failed.stepOf(LandJobName, FreezeStepName) == "success":
-		return LandFrozen
-	case failed.overtaken():
-		return LandStale
-	case dropped && !unread:
-		return LandFailed
-	case dropped:
-		return LandUnread
-	case failed.rejectStep(NoResultStepName) == "success":
-		return LandNoResult
-	case strings.Contains("\n"+failed.LogText(), "\nTBD-AWAITING-APPROVAL:"):
-		return LandAwaiting
-	case queueExists && (!unread || runConclusion == "cancelled"):
-		return LandNoResult
-	case unread:
-		return LandUnread
-	}
-	return LandFailed
+// MissesRequiredCheck reports whether the trunk refused a push because a required check has not passed.
+func MissesRequiredCheck(pushOutput string) bool {
+	return strings.Contains(pushOutput, "Required status check")
 }
 
-type LandPushFailure int
-
-const (
-	LandPushOvertaken LandPushFailure = iota
-	LandPushCheckNotPassed
-	LandPushRefused
-)
-
-// ClassifyLandPushFailure names why the trunk refused a verified commit. output is what git push printed.
-func ClassifyLandPushFailure(output string, trunkIsAncestor bool) LandPushFailure {
-	switch {
-	case !trunkIsAncestor:
-		return LandPushOvertaken
-	case strings.Contains(output, "Required status check"):
-		return LandPushCheckNotPassed
-	}
-	return LandPushRefused
-}
-
-// dropped reports whether the reject job ran to its end and neither kept the entry nor asked for approval.
 // Rejected reports whether the reject job took the submission out of the queue because a check failed.
 func (f FailedRun) Rejected() bool {
 	return f.rejectStep(AskStepName) == "skipped" && f.rejectStep(NoResultStepName) == "skipped" &&
@@ -257,14 +186,6 @@ func (f FailedRun) stepOf(job, step string) (conclusion string) {
 		}
 	}
 	return ""
-}
-
-// overtaken looks only at the line before the error: tbd prints TBD-STALE last, a test that prints it goes on.
-func (f FailedRun) overtaken() bool {
-	return slices.ContainsFunc(f.Logs, func(l JobLog) bool {
-		lines := FailedStepLines(l.Text, 2)
-		return len(lines) == 2 && strings.HasPrefix(lines[0], "TBD-STALE:") && strings.HasPrefix(lines[1], "##[error]")
-	})
 }
 
 // FailedStepLines returns the last n lines before the runner's last error line; a job log goes on with cleanup steps.

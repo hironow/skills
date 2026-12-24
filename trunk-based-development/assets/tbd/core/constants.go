@@ -6,7 +6,6 @@ const (
 	AskStepName        = "Keep the queue entry and ask for approval"
 	NoResultStepName   = "Keep the queue entry when the check gave no result"
 	WaitStepName       = "Keep the queue entry until the external check ends"
-	FreezeStepName     = "Keep the queue entry until the freeze lets it pass"
 	VerifyCheckContext = "tbd-verify"
 	GitHubActionsAppID = 15368
 	BotUserName        = "github-actions[bot]"

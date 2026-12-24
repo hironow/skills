@@ -50,10 +50,6 @@ func TestReasonToWait(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	land := WorkflowJob{Name: LandJobName, Steps: []JobStep{{FreezeStepName, "success"}}}
-	if got := ReasonToWait([]WorkflowJob{{Name: "build"}, land}); got != WaitsForFreeze {
-		t.Errorf("the freeze stopped the land job: got %v", got)
-	}
 	if got := ReasonToWait(nil); got != WaitsForNothing {
 		t.Errorf("no jobs: got %v", got)
 	}
@@ -66,80 +62,6 @@ func TestResultIsOverdue(t *testing.T) {
 	} {
 		if got := ResultIsOverdue(createdAt, 60, now); got != want {
 			t.Errorf("created at %q: got %v, want %v", createdAt, got, want)
-		}
-	}
-}
-
-func TestClassifyLandFailure(t *testing.T) {
-	logged := func(text string) FailedRun {
-		return FailedRun{Logs: []JobLog{{Job: "queue-build", Text: "setup\n" + text + "\n##[error]Process completed with exit code 1.\ncleanup\n"}}}
-	}
-	// ran adds a reject job that ran the given steps and skipped the others.
-	ran := func(f FailedRun, steps ...string) FailedRun {
-		job := WorkflowJob{Name: RejectJobName}
-		for _, name := range []string{NoResultStepName, AskStepName, WaitStepName} {
-			conclusion := "skipped"
-			if slices.Contains(steps, name) {
-				conclusion = "success"
-			}
-			job.Steps = append(job.Steps, JobStep{Name: name, Conclusion: conclusion})
-		}
-		f.Jobs = []WorkflowJob{{Name: "queue-build"}, job}
-		return f
-	}
-	brokenReject := func(f FailedRun) FailedRun {
-		f = ran(f)
-		f.Jobs[1].Steps = append([]JobStep{{Name: "Ensure gh", Conclusion: "failure"}}, f.Jobs[1].Steps...)
-		return f
-	}
-	refused := func(f FailedRun) FailedRun {
-		f.Jobs = []WorkflowJob{{Name: LandJobName, Steps: []JobStep{{FreezeStepName, "success"}}}}
-		return f
-	}
-	lost := FailedRun{Logs: []JobLog{{Job: "queue-build", Text: "TBD-STALE: x\ncleanup\n"}}}
-	unread := FailedRun{Unread: []string{"queue-build: HTTP 404"}}
-	awaiting, stale, boom := logged("TBD-AWAITING-APPROVAL: x\nTBD-NEEDS-APPROVAL abc 2"), logged("TBD-STALE: x"), logged("boom")
-
-	for _, tc := range []struct {
-		name                 string
-		failed               FailedRun
-		conclusion           string
-		queueExists, onTrunk bool
-		want                 LandOutcome
-	}{
-		{"asked for approval", ran(awaiting, AskStepName), "failure", true, false, LandAwaiting},
-		{"asked for approval, log unread", ran(unread, AskStepName), "failure", true, false, LandAwaiting},
-		{"asked for approval, another part gave no result", ran(awaiting, NoResultStepName, AskStepName), "failure", true, false, LandAwaiting},
-		{"awaiting, the reject job did not run", awaiting, "failure", true, false, LandAwaiting},
-		{"no result", ran(boom, NoResultStepName), "failure", true, false, LandNoResult},
-		{"no result, log unread", ran(unread, NoResultStepName), "failure", true, false, LandNoResult},
-		{"no result, the queue looks empty", ran(boom, NoResultStepName), "failure", false, false, LandNoResult},
-		{"no result, the reject job did not run", boom, "failure", true, false, LandNoResult},
-		{"cancelled, log unread", unread, "cancelled", true, false, LandNoResult},
-		{"waits for the external check", ran(boom, WaitStepName), "failure", true, false, LandWaitsForResult},
-		{"waits for the external check, log unread", ran(unread, WaitStepName), "failure", true, false, LandWaitsForResult},
-		{"refused by the freeze", refused(boom), "failure", true, false, LandFrozen},
-		{"refused by the freeze, log unread", refused(unread), "failure", true, false, LandFrozen},
-		{"dropped", ran(boom), "failure", false, false, LandFailed},
-		{"dropped, the ref stayed", ran(boom), "failure", true, false, LandFailed},
-		{"dropped, a test prints the stale marker", ran(logged("TBD-STALE: x\n--- FAIL: TestStale")), "failure", false, false, LandFailed},
-		{"dropped, a test prints the awaiting marker", ran(awaiting), "failure", false, false, LandFailed},
-		{"dropped as stale", ran(stale), "failure", false, false, LandStale},
-		{"dropped as stale, the ref stayed", ran(stale), "failure", true, false, LandStale},
-		{"awaiting, the reject job broke", brokenReject(awaiting), "failure", true, false, LandAwaiting},
-		{"rejected, the reject job broke", brokenReject(boom), "failure", true, false, LandNoResult},
-		{"no result, a lost test printed the stale marker", ran(lost, NoResultStepName), "failure", true, false, LandNoResult},
-		{"dropped, log unread", ran(unread), "failure", true, false, LandUnread},
-		{"stale in the land job", stale, "failure", false, false, LandStale},
-		{"landed, log read", boom, "failure", false, true, LandPostWarn},
-		{"landed, log unread, the ref stayed", unread, "failure", true, true, LandPostWarn},
-		{"log unread, still queued", unread, "failure", true, false, LandUnread},
-		{"log unread, no longer queued", unread, "failure", false, false, LandUnread},
-		{"cancelled, log unread, no longer queued", unread, "cancelled", false, false, LandUnread},
-		{"log read, no longer queued", boom, "failure", false, false, LandFailed},
-	} {
-		if got := ClassifyLandFailure(tc.failed, tc.conclusion, tc.queueExists, tc.onTrunk); got != tc.want {
-			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -209,21 +131,13 @@ func TestAuditMetricsAndFindings(t *testing.T) {
 	}
 }
 
-func TestClassifyLandPushFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name            string
-		output          string
-		trunkIsAncestor bool
-		want            LandPushFailure
-	}{
-		{"the trunk moved", "! [rejected] (fetch first)", false, LandPushOvertaken},
-		{"the trunk moved and a check is missing", "Required status check", false, LandPushOvertaken},
-		{"a required check has no result", `Required status check "tbd-verify" is expected.`, true, LandPushCheckNotPassed},
-		{"a required check failed", `Required status check "tbd-verify" is failing.`, true, LandPushCheckNotPassed},
-		{"another rule", "push declined due to repository rule violations", true, LandPushRefused},
+func TestMissesRequiredCheck(t *testing.T) {
+	for output, want := range map[string]bool{
+		`Required status check "tbd-verify" is expected.`: true, `Required status check "tbd-verify" is failing.`: true,
+		"push declined due to repository rule violations": false,
 	} {
-		if got := ClassifyLandPushFailure(tc.output, tc.trunkIsAncestor); got != tc.want {
-			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		if got := MissesRequiredCheck(output); got != want {
+			t.Errorf("%q: got %v", output, got)
 		}
 	}
 }

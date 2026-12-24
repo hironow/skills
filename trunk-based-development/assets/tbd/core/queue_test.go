@@ -68,18 +68,6 @@ func TestOnlyTheNewestRunOfTheAppCounts(t *testing.T) {
 	}
 }
 
-func TestVerifyJobID(t *testing.T) {
-	other, verify := WorkflowJob{ID: 1, Name: "queue-build"}, WorkflowJob{ID: 2, Name: VerifyCheckContext}
-	for _, jobs := range [][]WorkflowJob{{other, verify}, {verify, other}} {
-		if got := VerifyJobID(jobs); got != 2 {
-			t.Errorf("%v: got job %d, want 2", jobs, got)
-		}
-	}
-	if got := VerifyJobID([]WorkflowJob{other}); got != 0 {
-		t.Errorf("without the job: got %d, want 0", got)
-	}
-}
-
 func TestAStepBelongsToItsJob(t *testing.T) {
 	step := func(conclusion string) []JobStep { return []JobStep{{Name: "Verdict", Conclusion: conclusion}} }
 	run := FailedRun{Jobs: []WorkflowJob{{Name: "a", Steps: step("failure")}, {Name: "b"}, {Name: "c", Steps: step("success")}}}

@@ -176,7 +176,7 @@ func (s settler) tell(m core.Move) {
 func (s settler) tellRefused(c core.LineChange, output string) {
 	fmt.Fprint(s.stderr, output)
 	why := "trunk への反映を GitHub の規則が拒否した。管理者が規則を確かめてから"
-	if core.ClassifyLandPushFailure(output, true) == core.LandPushCheckNotPassed {
+	if core.MissesRequiredCheck(output) {
 		why = "trunk への反映が拒否された。このコミットの tbd-verify が、別の実行で失敗のまま。その実行も含めて"
 	}
 	s.comment(c, "⚠ "+why+"、run をやり直す（queue には残してある）: "+s.newestRunURL(c))

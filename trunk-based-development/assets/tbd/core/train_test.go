@@ -242,7 +242,8 @@ func TestWhyASubmissionDidNotLand(t *testing.T) {
 	reject := func(noResult, ask, wait string) FailedRun {
 		return FailedRun{Jobs: []WorkflowJob{{Name: RejectJobName, Steps: []JobStep{{NoResultStepName, noResult}, {AskStepName, ask}, {WaitStepName, wait}}}}}
 	}
-	dropped, unread := reject("skipped", "skipped", "skipped"), FailedRun{Unread: []string{"build: HTTP 404"}}
+	dropped, broken, unread := reject("skipped", "skipped", "skipped"), reject("skipped", "skipped", "skipped"), FailedRun{Unread: []string{"build: HTTP 404"}}
+	broken.Jobs[0].Steps = append(broken.Jobs[0].Steps, JobStep{"Set up tbd", "failure"})
 	for _, tc := range []struct {
 		name string
 		got  Ending
@@ -250,6 +251,9 @@ func TestWhyASubmissionDidNotLand(t *testing.T) {
 	}{
 		{"the line said that it failed", WhyGone(ResultFailed, unread, "failure"), EndRejected},
 		{"the job took it out", WhyGone("", dropped, "failure"), EndRejected},
+		{"the job that takes it out broke", WhyGone("", broken, "failure"), EndWithdrawn},
+		{"it had no result", WhyGone("", reject("success", "skipped", "skipped"), "failure"), EndWithdrawn},
+		{"it waited for an approval", WhyGone("", reject("skipped", "success", "skipped"), "failure"), EndWithdrawn},
 		{"a log is missing", WhyGone(ResultPassed, unread, "failure"), EndUnread},
 		{"its run was cancelled", WhyGone("", unread, "cancelled"), EndWithdrawn},
 		{"it had passed", WhyGone(ResultPassed, FailedRun{}, "success"), EndWithdrawn},
