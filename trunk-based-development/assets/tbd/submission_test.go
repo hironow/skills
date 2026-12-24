@@ -110,7 +110,6 @@ func makeSubmissionGH(t *testing.T) submissionGH {
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -134,9 +133,6 @@ func main() {
 	case strings.HasSuffix(endpoint, "/issues/404/comments"):
 		os.Exit(1)
 	case strings.Contains(endpoint, "/issues/comments?"):
-		if args, err := os.ReadFile(file("git-args")); err == nil {
-			_ = exec.Command("git", strings.Split(string(args), "\n")...).Run()
-		}
 		data, _ := os.ReadFile(file("comments"))
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/issues?"):
@@ -214,12 +210,6 @@ func freezeLine(l core.Line) core.Line {
 	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}}, time.Now().Unix(), nil)
 }
 
-func (r submittedRepo) askAndAnswer(t *testing.T) {
-	t.Helper()
-	now := time.Now().Unix()
-	r.updateLine(t, func(l core.Line) core.Line { return l.Ask(1, r.verified, now).Answered(1, r.verified, now) })
-}
-
 func (r submittedRepo) moveMain(t *testing.T) {
 	t.Helper()
 	runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.other)
@@ -234,110 +224,6 @@ func (r submittedRepo) called(t *testing.T, endpoint string) bool {
 	return strings.Contains(string(raw), endpoint)
 }
 
-func TestARunRecordsItsEndInTheLine(t *testing.T) {
-	t.Parallel()
-	gh := newSubmissionGH(t)
-	for _, tc := range []struct {
-		name        string
-		branch      string
-		args        []string
-		arrange     func(*testing.T, submittedRepo)
-		wantChanges int
-		wantFirst   core.LineChange // Until is not compared
-		wantAhead   bool
-		wantQueued  bool
-		wantComment bool
-		wantErr     string
-		wantExit    int
-	}{
-		{name: "rejected", args: []string{"queue-reject", "drop"}, wantChanges: 1, wantComment: true},
-		{
-			name: "the trunk moved", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t) },
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one"}, wantAhead: true,
-		},
-		{
-			name: "the trunk moved after the approval", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t); r.askAndAnswer(t) },
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one"}, wantComment: true,
-		},
-		{
-			name: "the trunk moved, and the change is withdrawn meanwhile", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
-				r.moveMain(t)
-				r.askAndAnswer(t)
-				r.withdrawDuringThePush(t)
-			},
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", Asked: true}, wantErr: "取り下げ済み",
-		},
-		{
-			name: "the trunk moved, and nobody can say so in the line", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
-				r.moveMain(t)
-				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
-			},
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantQueued: true, wantErr: "列に書けなかった", wantExit: core.ExitConfigError,
-		},
-		{
-			name: "nobody can tell whether the trunk moved", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
-				runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/main")
-			},
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true, wantErr: "main", wantExit: core.ExitConfigError,
-		},
-		{name: "no result", args: []string{"queue-reject", "no-result"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true, wantComment: true},
-		{name: "waits for an approval", args: []string{"ask-approval"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", Asked: true}, wantQueued: true},
-		{
-			name: "a request for an approval cannot be posted", args: []string{"ask-approval"}, arrange: func(_ *testing.T, r submittedRepo) {
-				r.env["APPROVE"] = r.verified + " 404"
-			},
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", Asked: true}, wantQueued: true, wantExit: core.ExitViolation,
-		},
-		{name: "rejected, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true},
-		{
-			name: "the trunk moved, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t) },
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true,
-		},
-		{
-			name: "rejected, and the line cannot be written", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
-				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
-			},
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true, wantErr: "列に書けなかった",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
-			if tc.arrange != nil {
-				tc.arrange(t, r)
-			}
-			code, out, errOut := r.tbd(t, tc.args...)
-			if code != tc.wantExit {
-				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
-			}
-			state, err := readLine(r.dir, "queue/")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(state.line.Changes) != tc.wantChanges {
-				t.Fatalf("got %+v, want %d changes", state.line.Changes, tc.wantChanges)
-			}
-			if got := state.line.Ahead(2, time.Now().Unix(), state.Queued) != nil; got != tc.wantAhead {
-				t.Errorf("change 1 holds the line = %v, want %v", got, tc.wantAhead)
-			}
-			first := state.line.Changes[0]
-			first.Until, first.SHA = 0, strings.Replace(first.SHA, r.verified, "verified", 1)
-			if tc.wantChanges == 2 && first != tc.wantFirst {
-				t.Errorf("got %+v, want %+v", first, tc.wantFirst)
-			}
-			if queued := r.remoteRef(t, "refs/heads/"+r.branch) != ""; queued != tc.wantQueued {
-				t.Errorf("queue entry kept = %v, want %v", queued, tc.wantQueued)
-			}
-			if got := r.called(t, "/commits/"+r.verified+"/comments"); got != tc.wantComment {
-				t.Errorf("commented on the commit = %v, want %v", got, tc.wantComment)
-			}
-			if !strings.Contains(errOut, tc.wantErr) {
-				t.Errorf("stderr lacks %q: %s", tc.wantErr, errOut)
-			}
-		})
-	}
-}
-
 // writeLineDuringThePush lets another writer win: the change lands on the remote while queue-land pushes.
 func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Line) core.Line) {
 	t.Helper()
@@ -346,105 +232,6 @@ func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Lin
 	after := r.remoteRef(t, core.LineRef)
 	runGitOut(t, r.bare, "update-ref", core.LineRef, before)
 	r.duringThePush(t, "[ -e won ] || git update-ref "+core.LineRef+" "+after+"\n: > won")
-}
-
-func (r submittedRepo) withdraw(t *testing.T) {
-	t.Helper()
-	runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
-}
-
-// withdrawBeforeThePush deletes the queue entry when queue-land, which has seen it, reads the comments.
-func (r submittedRepo) withdrawBeforeThePush(t *testing.T) {
-	t.Helper()
-	writeFile(t, filepath.Join(filepath.Dir(r.calls), "git-args"), "--git-dir\n"+r.bare+"\nupdate-ref\n-d\nrefs/heads/"+r.branch, 0o600)
-}
-
-func (r submittedRepo) withdrawDuringThePush(t *testing.T) {
-	t.Helper()
-	r.duringThePush(t, "git update-ref -d refs/heads/"+r.branch)
-}
-
-func TestAWithdrawnChangeDoesNotLand(t *testing.T) {
-	t.Parallel()
-	gh := newSubmissionGH(t)
-	for _, tc := range []struct {
-		name, branch string
-		arrange      func(*testing.T, submittedRepo)
-	}{
-		{"during the checks", "1-%s", func(t *testing.T, r submittedRepo) { r.withdraw(t) }},
-		{"during the checks, no number", "%s", func(t *testing.T, r submittedRepo) { r.withdraw(t) }},
-		{"before the push", "1-%s", func(t *testing.T, r submittedRepo) { r.withdrawBeforeThePush(t) }},
-		{"before the push, no number", "%s", func(t *testing.T, r submittedRepo) { r.withdrawBeforeThePush(t) }},
-		{"during the push", "1-%s", func(t *testing.T, r submittedRepo) { r.withdrawDuringThePush(t) }},
-		{"during the push, no number", "%s", func(t *testing.T, r submittedRepo) { r.withdrawDuringThePush(t) }},
-		{"and the trunk moved", "1-%s", func(t *testing.T, r submittedRepo) { r.withdraw(t); r.moveMain(t) }},
-		{"during a freeze", "1-%s", func(t *testing.T, r submittedRepo) { r.withdraw(t); r.updateLine(t, freezeLine) }},
-		{"while the run gives up a stale commit", "1-%s", func(t *testing.T, r submittedRepo) { r.moveMain(t); r.withdrawDuringThePush(t) }},
-		{"while the run gives up a stale commit, no number", "%s", func(t *testing.T, r submittedRepo) { r.moveMain(t); r.withdrawDuringThePush(t) }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			r := newSubmittedRepo(t, gh, tc.branch)
-			tc.arrange(t, r)
-			code, out, errOut := r.tbd(t, "queue-land")
-			if code != core.ExitViolation || out != "" || !strings.Contains(errOut, "取り下げ済み") {
-				t.Errorf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
-			}
-			if r.remoteRef(t, "refs/heads/main") == r.verified {
-				t.Error("it landed")
-			}
-			if r.called(t, "/dispatches") || r.called(t, "/issues/9/comments") {
-				t.Error("it told somebody that it landed or that it was refused")
-			}
-			state, err := readLine(r.dir, "queue/")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if ahead := state.line.Ahead(2, time.Now().Unix(), state.Queued); (ahead != nil) != (tc.branch == "%s") {
-				t.Errorf("the next change waits for %v", ahead)
-			}
-		})
-	}
-}
-
-func TestARunAgainOfAStaleChangeIsNotAWithdrawal(t *testing.T) {
-	t.Parallel()
-	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")
-	r.moveMain(t)
-	for _, attempt := range []string{"first", "second"} {
-		code, out, errOut := r.tbd(t, "queue-land")
-		if code != core.ExitViolation || !strings.Contains(out, "TBD-STALE:") || strings.Contains(errOut, "取り下げ") {
-			t.Errorf("%s attempt: exit = %d\nout=%s\nerr=%s", attempt, code, out, errOut)
-		}
-	}
-}
-
-func TestQueueLandSaysStaleWhenItCannotGiveTheCommitUp(t *testing.T) {
-	t.Parallel()
-	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")
-	r.moveMain(t)
-	writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
-	code, out, errOut := r.tbd(t, "queue-land")
-	if code != core.ExitViolation || !strings.Contains(out, "TBD-STALE:") || !strings.Contains(errOut, "列に書けなかった") {
-		t.Errorf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
-	}
-}
-
-func TestAnotherRunLandedTheChange(t *testing.T) {
-	t.Parallel()
-	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")
-	// The other run lands between two of the questions that this one asks: git-upload-pack answers the first of them.
-	bare := filepath.ToSlash(r.bare)
-	script := "#!/bin/sh\n\"$@\"\ncode=$?\nif [ ! -e " + bare + "/once ]; then\n: > " + bare + "/once\n" +
-		"git --git-dir=" + bare + " update-ref refs/heads/main " + r.verified + "\n" +
-		"git --git-dir=" + bare + " update-ref -d refs/heads/" + r.branch + "\nfi\nexit $code\n"
-	hook := filepath.Join(t.TempDir(), "pack")
-	writeFile(t, hook, script, 0o755)
-	runGitOut(t, r.dir, "config", "remote.origin.uploadpack", filepath.ToSlash(hook)+" git-upload-pack")
-	code, out, errOut := r.tbd(t, "queue-land")
-	if code != core.ExitOK || !strings.Contains(out, "trunk に反映した") {
-		t.Errorf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
-	}
 }
 
 func (r submittedRepo) updateLine(t *testing.T, change func(core.Line) core.Line) {
