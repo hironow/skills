@@ -103,7 +103,7 @@ func TestARefusedChangeIsNextWhenTheFreezeEnds(t *testing.T) {
 	if got := line.Obey(end, late, nil).Ahead(2, late, nil); got != nil {
 		t.Errorf("ahead of 2 after 1 was withdrawn: %v", got)
 	}
-	resubmitted := line.Overtaken(1, otherSHA, false, late).Release(1, "", late)
+	resubmitted := line.Overtaken(1, otherSHA, late).Release(1, "", late)
 	if got := resubmitted.Obey(end, late, queued).Ahead(2, late, queued); got != nil {
 		t.Errorf("ahead of 2 after 1 was overtaken and let go: %v", got)
 	}

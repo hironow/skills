@@ -242,11 +242,13 @@ func requeueIfReady(sub submission, gh *ghClient, slug string, runID int64, atte
 			continue
 		}
 		fmt.Fprintf(stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, runID)
-		if err := sub.answered(); err != nil {
-			fmt.Fprintf(stderr, "✗ TBD: 列に書けないので、やり直さない（tbd-approve.yaml の contents: write と checkout の認証を確かめる）: %v\n", err)
-			return core.ExitViolation
+		// First: the run that starts writes the line too, and what it writes must stay.
+		sub.record(stderr, func(line core.Line, now int64) core.Line { return line.Answered(sub.number, sub.sha, now) })
+		code := rerunOnce(gh, slug, runID, 0, stdout, stderr)
+		if code != core.ExitOK {
+			sub.record(stderr, func(line core.Line, now int64) core.Line { return line.Ask(sub.number, sub.sha, now) })
 		}
-		return rerunOnce(gh, slug, runID, 0, stdout, stderr)
+		return code
 	}
 	fmt.Fprintf(stdout, "::notice::run %d の試行 %d が始まった後の承認は無い。承認が来たらやり直す\n", runID, attempt)
 	return core.ExitOK

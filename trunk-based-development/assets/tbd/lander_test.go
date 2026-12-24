@@ -372,7 +372,7 @@ func TestOnlyOneTerminalOfAChangeSubmitsItAgain(t *testing.T) {
 			}
 			const other = "0123456789abcdef"
 			if err := mine.updateLine(func(line core.Line, now int64) core.Line {
-				return line.Overtaken(1, mine.sha, false, now).Submit(1, other, now)
+				return line.Overtaken(1, mine.sha, now).Submit(1, other, now)
 			}); err != nil {
 				t.Fatal(err)
 			}

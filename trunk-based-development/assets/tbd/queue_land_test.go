@@ -107,10 +107,9 @@ func main() {
 			arrange: func(t *testing.T, r queueLandRepo) {
 				runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.other)
 			},
-			wantCode:  core.ExitViolation,
-			wantMain:  func(r queueLandRepo) string { return r.other },
-			wantOut:   "TBD-STALE:",
-			wantCalls: []string{"issues/2/comments?per_page=100"},
+			wantCode: core.ExitViolation,
+			wantMain: func(r queueLandRepo) string { return r.other },
+			wantOut:  "TBD-STALE:",
 		},
 		{
 			name: "the job runs again after it landed",
@@ -127,10 +126,9 @@ func main() {
 			arrange: func(t *testing.T, r queueLandRepo) {
 				writeFile(t, filepath.Join(r.dir, ".git/hooks/pre-push"), "#!/bin/sh\ngit --git-dir=\"$2\" update-ref refs/heads/main "+r.other+"\n", 0o755)
 			},
-			wantCode:  core.ExitViolation,
-			wantMain:  func(r queueLandRepo) string { return r.other },
-			wantOut:   "TBD-STALE:",
-			wantCalls: []string{"issues/2/comments?per_page=100"},
+			wantCode: core.ExitViolation,
+			wantMain: func(r queueLandRepo) string { return r.other },
+			wantOut:  "TBD-STALE:",
 		},
 		{
 			name:       "the commit has no result of the required check",

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestRandomWalksKeepTheRulesOfTheModels plays the modules holding of glossary/Spec/tbd_order.qnt and serialized of
+// TestRandomWalksKeepTheRulesOfTheModels plays the modules ordered of glossary/Spec/tbd_order.qnt and serialized of
 // tbd_freeze.qnt with the functions tbd runs.
 func TestRandomWalksKeepTheRulesOfTheModels(t *testing.T) {
 	var landed, urgent int
@@ -23,7 +23,7 @@ func TestRandomWalksKeepTheRulesOfTheModels(t *testing.T) {
 
 type walkedChange struct {
 	patch, sha, place       string
-	number, base, lost      int
+	number, base            int
 	needsApproval, approved bool
 }
 
@@ -58,17 +58,6 @@ func (w *lineWalk) play() {
 		}
 		w.command()
 		w.move(&w.changes[w.rng.IntN(len(w.changes))])
-	}
-	for _, c := range w.changes {
-		earlier := 0
-		for _, o := range w.changes {
-			if o.needsApproval && o.number < c.number {
-				earlier++
-			}
-		}
-		if c.lost > 3+earlier+w.urgent {
-			w.t.Fatalf("change %d lost %d approvals; %d earlier ones need one, %d were urgent", c.number, c.lost, earlier, w.urgent)
-		}
 	}
 }
 
@@ -135,10 +124,7 @@ func (w *lineWalk) land(c *walkedChange) {
 		return
 	}
 	if c.base != w.trunk || w.line.WhyNotLand(c.number, c.sha, w.now, w.queued()) != "" {
-		w.line = w.line.Overtaken(c.number, c.sha, c.approved, w.now)
-		if c.approved {
-			c.lost++
-		}
+		w.line = w.line.Overtaken(c.number, c.sha, w.now)
 		c.place = "waiting"
 		return
 	}

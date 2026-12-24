@@ -157,7 +157,12 @@ func main() {
 	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
 		data, _ := os.ReadFile(file("run"))
 		fmt.Printf("{\"workflow_runs\":[%s]}", data)
-	case strings.Contains(endpoint, "/runs/7") && !strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
+	case strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
+		if _, err := os.Stat(file("no-rerun")); err == nil {
+			os.Exit(1)
+		}
+		fmt.Print("{}")
+	case strings.Contains(endpoint, "/runs/7"):
 		data, _ := os.ReadFile(file("run"))
 		fmt.Print(string(data))
 	default:
@@ -199,6 +204,12 @@ func freezeLine(l core.Line) core.Line {
 	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}}, time.Now().Unix(), nil)
 }
 
+func (r submittedRepo) askAndAnswer(t *testing.T) {
+	t.Helper()
+	now := time.Now().Unix()
+	r.updateLine(t, func(l core.Line) core.Line { return l.Ask(1, r.verified, now).Answered(1, r.verified, now) })
+}
+
 func (r submittedRepo) moveMain(t *testing.T) {
 	t.Helper()
 	runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.other)
@@ -222,7 +233,7 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 		args        []string
 		arrange     func(*testing.T, submittedRepo)
 		wantChanges int
-		wantFirst   core.LineChange // Until and AskedAt are not compared
+		wantFirst   core.LineChange // Until is not compared
 		wantAhead   bool
 		wantQueued  bool
 		wantComment bool
@@ -235,16 +246,16 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one"}, wantAhead: true,
 		},
 		{
-			name: "the trunk moved after the approval", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t); r.approve(t) },
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", LostApprovals: 1}, wantComment: true,
+			name: "the trunk moved after the approval", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t); r.askAndAnswer(t) },
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one"}, wantComment: true,
 		},
 		{
 			name: "the trunk moved, and the change is withdrawn meanwhile", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
 				r.moveMain(t)
-				r.approve(t)
+				r.askAndAnswer(t)
 				r.withdrawDuringThePush(t)
 			},
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantErr: "取り下げ済み",
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", Asked: true}, wantErr: "取り下げ済み",
 		},
 		{
 			name: "the trunk moved, and nobody can say so in the line", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
@@ -260,16 +271,12 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true, wantErr: "main", wantExit: core.ExitConfigError,
 		},
 		{name: "no result", args: []string{"queue-reject", "no-result"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true, wantComment: true},
-		{name: "waits for an approval", args: []string{"ask-approval"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true},
+		{name: "waits for an approval", args: []string{"ask-approval"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", Asked: true}, wantQueued: true},
 		{
-			name: "a repeated request for an approval cannot be posted", args: []string{"ask-approval"}, arrange: func(t *testing.T, r submittedRepo) {
-				now := time.Now().Unix()
-				r.updateLine(t, func(l core.Line) core.Line {
-					return l.Overtaken(1, r.verified, true, now).Submit(1, r.verified, now)
-				})
+			name: "a request for an approval cannot be posted", args: []string{"ask-approval"}, arrange: func(_ *testing.T, r submittedRepo) {
 				r.env["APPROVE"] = r.verified + " 404"
 			},
-			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", LostApprovals: 1}, wantQueued: true, wantExit: core.ExitViolation,
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified", Asked: true}, wantQueued: true, wantExit: core.ExitViolation,
 		},
 		{name: "rejected, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true},
 		{
@@ -304,7 +311,7 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 				t.Errorf("change 1 holds the line = %v, want %v", got, tc.wantAhead)
 			}
 			first := state.line.Changes[0]
-			first.Until, first.AskedAt, first.SHA = 0, 0, strings.Replace(first.SHA, r.verified, "verified", 1)
+			first.Until, first.SHA = 0, strings.Replace(first.SHA, r.verified, "verified", 1)
 			if tc.wantChanges == 2 && first != tc.wantFirst {
 				t.Errorf("got %+v, want %+v", first, tc.wantFirst)
 			}
@@ -453,7 +460,7 @@ func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
 		{
 			name: "an earlier change is in the line", branch: "2-%s", arrange: func(t *testing.T, r submittedRepo) {
 				r.updateLine(t, func(l core.Line) core.Line {
-					return l.Overtaken(1, r.verified, false, now).Submit(2, r.verified, now)
+					return l.Overtaken(1, r.verified, now).Submit(2, r.verified, now)
 				})
 			},
 			wantPatches: "one,two", wantOut: "先に入った変更 1 が列にいる",
@@ -476,7 +483,7 @@ func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
 		{
 			name: "a newer commit of the change was submitted", arrange: func(t *testing.T, r submittedRepo) {
 				r.updateLine(t, func(l core.Line) core.Line {
-					return l.Overtaken(1, r.verified, false, now).Submit(1, r.other, now)
+					return l.Overtaken(1, r.verified, now).Submit(1, r.other, now)
 				})
 			},
 			wantPatches: "one,two", wantOut: "別のコミットが出し直されている",
@@ -535,7 +542,7 @@ func TestQueueLandDuringAFreeze(t *testing.T) {
 		{
 			name: "designated, behind another change", branch: "2-%s", arrange: func(t *testing.T, r submittedRepo) {
 				r.updateLine(t, func(l core.Line) core.Line {
-					return l.Overtaken(1, r.verified, false, now).Submit(2, r.verified, now)
+					return l.Overtaken(1, r.verified, now).Submit(2, r.verified, now)
 				})
 				r.write(t, "freeze", "designate "+r.verified[:12])
 			},
@@ -604,7 +611,14 @@ func TestAnApprovalPutsTheChangeBackInTheLine(t *testing.T) {
 				r.approve(t)
 				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
 			},
-			wantCode: core.ExitViolation,
+			wantRerun: true,
+		},
+		{
+			name: "approved, and the run does not start", arrange: func(t *testing.T, r submittedRepo) {
+				r.approve(t)
+				writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-rerun"), "", 0o600)
+			},
+			wantCode: core.ExitViolation, wantRerun: true,
 		},
 		{name: "approved, from a tbd without the line", branch: "%s", arrange: func(t *testing.T, r submittedRepo) { r.approve(t) }, wantRerun: true},
 	} {

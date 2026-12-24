@@ -111,8 +111,8 @@ func TestAheadNamesOnlyEarlierChangesThatHoldTheLine(t *testing.T) {
 		{"being checked", submitted, 59 * minute, []int{1}},
 		{"a run that was lost", submitted, 60 * minute, nil},
 		{"no result", submitted.Release(1, sha, start), 0, nil},
-		{"approved, and overtaken", submitted.Overtaken(1, sha, true, start), 0, nil},
-		{"overtaken, and its terminal comes back", submitted.Overtaken(1, sha, false, start), 9 * minute, []int{1}},
+		{"approved, and overtaken", submitted.Ask(1, sha, start).Answered(1, sha, start).Overtaken(1, sha, start), 0, nil},
+		{"overtaken, and its terminal comes back", submitted.Overtaken(1, sha, start), 9 * minute, []int{1}},
 		{"left the line", submitted.Leave(1, sha), 0, nil},
 	}
 	for _, tt := range tests {
@@ -131,7 +131,7 @@ func TestAheadNamesOnlyEarlierChangesThatHoldTheLine(t *testing.T) {
 func TestOnlyTheCurrentSubmissionCanWrite(t *testing.T) {
 	line := joined("a").Submit(1, "new", start)
 	for name, got := range map[string]Line{
-		"overtaken": line.Overtaken(1, "old", true, start),
+		"overtaken": line.Overtaken(1, "old", start),
 		"leave":     line.Leave(1, "old"),
 		"release":   line.Release(1, "old", start),
 		"renew":     line.Renew(1, "old", start+59*minute, []string{SubmissionName(1, "old")}),
@@ -306,12 +306,33 @@ func TestTheLimitsOfTimeInTheLine(t *testing.T) {
 	}
 }
 
-func TestAHoldEndsAtItsTime(t *testing.T) {
-	line := joined("a").Submit(1, "0123456789ab", start)
-	line.Changes[0].HoldUntil = start + minute
-	for now, want := range map[int64]int{start + minute - 1: 0, start + minute: 1} {
-		if got := line.Renew(1, "0123456789ab", now, []string{SubmissionName(1, "0123456789ab")}).Changes[0].ExpiredHolds; got != want {
-			t.Errorf("%d seconds after the end: %d holds expired, want %d", now-start-minute, got, want)
-		}
+func TestAChangeThatWaitsForAnApprovalDoesNotHoldTheLine(t *testing.T) {
+	const sha = "0123456789abcdef"
+	asked := joined("a", "b").Submit(1, sha, start).Ask(1, sha, start)
+	queued := queuedSubmissions(asked)
+	if got := asked.Ahead(2, start, queued); got != nil {
+		t.Errorf("not answered yet: ahead %v", got)
+	}
+	if got := asked.Renew(1, sha, start, queued); !slices.Equal(got.Changes, asked.Changes) {
+		t.Errorf("its terminal brought it back: %+v", got.Changes)
+	}
+	answered := asked.Answered(1, sha, start)
+	if answered.Ahead(2, start+59*minute, queued) == nil || answered.Ahead(2, start+60*minute, queued) != nil {
+		t.Errorf("want an approved change to hold the line for the time of a run: %+v", answered.Changes[0])
+	}
+	if got := answered.Ahead(2, start, nil); got != nil {
+		t.Errorf("approved and withdrawn: still ahead %v", got)
+	}
+	if _, _, got := asked.Join("a", sha, start, queued); got != JoinFoundRun {
+		t.Errorf("the same commit again: got outcome %v", got)
+	}
+	if got, _, outcome := asked.Join("a", "rebased", start, queued); outcome != JoinWaiting || got.Changes[0].Asked {
+		t.Errorf("rebased: got outcome %v, %+v", outcome, got.Changes[0])
+	}
+	if _, _, outcome := answered.Join("a", "rebased", start, queued); outcome != JoinTaken {
+		t.Errorf("another commit while the approved one is about to land: got outcome %v", outcome)
+	}
+	if old := asked.Ask(1, "old", start+1).Answered(1, "old", start+1); !slices.Equal(old.Changes, asked.Changes) {
+		t.Errorf("an old run changed it: %+v", old.Changes)
 	}
 }

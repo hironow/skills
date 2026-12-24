@@ -119,5 +119,5 @@ func RefusalNotice(sha, subject, queueRef string) string {
 
 // Refuse records that the freeze stopped a submission that passed its checks. It stays in the queue.
 func (l Line) Refuse(number int, sha string, now int64) Line {
-	return l.write(number, sha, now, func(c *LineChange) { c.Refused = true })
+	return l.write(number, sha, func(c *LineChange) { c.Refused = true })
 }

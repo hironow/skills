@@ -16,8 +16,6 @@ const (
 	renewBelow       = 5 * secondsPerMinute
 	runLease         = 60 * secondsPerMinute
 	forgetAfter      = 30 * 24 * 60 * secondsPerMinute
-
-	untilAnswer = -1
 )
 
 // Line holds every change that has a number, in the order of the numbers. Its JSON is the message of a commit on LineRef.
@@ -38,12 +36,8 @@ type LineChange struct {
 	// SHA is the commit submitted last. It is empty while the change waits for its turn.
 	SHA   string `json:"sha,omitempty"`
 	Until int64  `json:"until"`
-	// AskedAt is when SHA first asked for an approval. That request decides HoldFor, the seconds that it may hold the line.
-	AskedAt       int64 `json:"askedAt,omitempty"`
-	HoldFor       int64 `json:"holdFor,omitempty"`
-	HoldUntil     int64 `json:"holdUntil,omitempty"`
-	LostApprovals int   `json:"lostApprovals,omitempty"`
-	ExpiredHolds  int   `json:"expiredHolds,omitempty"`
+	// Asked means that the run of SHA ended to ask for an approval. No terminal waits for the change since then.
+	Asked bool `json:"asked,omitempty"`
 	// Refused means that the freeze stopped SHA after its checks.
 	Refused bool `json:"refused,omitempty"`
 }
@@ -126,7 +120,7 @@ func (l Line) Join(patch, head string, now int64, queued []string) (Line, int, J
 			return l, c.Number, JoinTaken
 		}
 	}
-	return l.write(c.Number, c.SHA, now, func(c *LineChange) {
+	return l.write(c.Number, c.SHA, func(c *LineChange) {
 		if c.SHA != "" || c.Until-now < renewBelow {
 			c.Until = now + terminalLease
 		}
@@ -213,14 +207,14 @@ func joinNumbers(numbers []int) string {
 
 // Submit records the commit that goes to the queue. The caller checks Ahead on the same state.
 func (l Line) Submit(number int, sha string, now int64) Line {
-	return l.write(number, "", now, func(c *LineChange) { c.SHA, c.Until = sha, now+runLease })
+	return l.write(number, "", func(c *LineChange) { c.SHA, c.Until = sha, now+runLease })
 }
 
 // Renew keeps a change in the line while its run goes on and its queue branch is there. It revives nothing that already
 // let go of the line.
 func (l Line) Renew(number int, sha string, now int64, queued []string) Line {
-	return l.write(number, sha, now, func(c *LineChange) {
-		if c.queued(queued) && c.AskedAt == 0 && now < c.Until && c.Until-now < renewBelow {
+	return l.write(number, sha, func(c *LineChange) {
+		if c.queued(queued) && now < c.Until && c.Until-now < renewBelow {
 			c.Until = now + terminalLease
 		}
 	})
@@ -228,7 +222,22 @@ func (l Line) Renew(number int, sha string, now int64, queued []string) Line {
 
 // Release lets go of the line and keeps the number.
 func (l Line) Release(number int, sha string, now int64) Line {
-	return l.write(number, sha, now, func(c *LineChange) { c.Until, c.HoldUntil = now, 0 })
+	return l.write(number, sha, func(c *LineChange) { c.Until = now })
+}
+
+// Ask lets go of the line until somebody approves sha.
+func (l Line) Ask(number int, sha string, now int64) Line {
+	return l.write(number, sha, func(c *LineChange) { c.Until, c.Asked = now, true })
+}
+
+// AskedFor reports whether the run of sha ended to ask for an approval.
+func (l Line) AskedFor(number int, sha string) bool {
+	return slices.ContainsFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha && c.Asked })
+}
+
+// Answered puts an approved change back in the line while its run starts again.
+func (l Line) Answered(number int, sha string, now int64) Line {
+	return l.write(number, sha, func(c *LineChange) { c.Until = now + runLease })
 }
 
 // Abandon releases a commit that this terminal could not push, unless another terminal did.
@@ -239,14 +248,12 @@ func (l Line) Abandon(number int, sha string, now int64, queued []string) Line {
 	return l.Release(number, sha, now)
 }
 
-// Overtaken records that sha cannot land any more. A run that asked for an approval goes on only when it got one, and
-// nobody waits for it in a terminal.
-func (l Line) Overtaken(number int, sha string, approved bool, now int64) Line {
-	return l.write(number, sha, now, func(c *LineChange) {
+// Overtaken records that sha cannot land any more. The line waits a little for the terminal that submits the change again.
+func (l Line) Overtaken(number int, sha string, now int64) Line {
+	return l.write(number, sha, func(c *LineChange) {
 		c.Until = now + terminalLease
-		if approved || c.AskedAt != 0 {
+		if c.Asked {
 			c.Until = now
-			c.LostApprovals++
 		}
 		c.withdraw()
 	})
@@ -259,24 +266,19 @@ func (l Line) Leave(number int, sha string) Line {
 }
 
 // write changes a copy of the entry, and only while sha is still its submission: a late run must not touch a newer one.
-func (l Line) write(number int, sha string, now int64, change func(*LineChange)) Line {
+func (l Line) write(number int, sha string, change func(*LineChange)) Line {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
 	if i < 0 {
 		return l
 	}
 	l.Changes = slices.Clone(l.Changes)
-	c := &l.Changes[i]
-	if c.HoldUntil > 0 && now >= c.HoldUntil {
-		c.HoldUntil = 0
-		c.ExpiredHolds++
-	}
-	change(c)
+	change(&l.Changes[i])
 	return l
 }
 
 // withdraw forgets the submission and what happened to it.
 func (c *LineChange) withdraw() {
-	c.SHA, c.AskedAt, c.HoldFor, c.HoldUntil, c.Refused = "", 0, 0, 0, false
+	c.SHA, c.Asked, c.Refused = "", false, false
 }
 
 func (c LineChange) queued(queued []string) bool {
@@ -284,10 +286,7 @@ func (c LineChange) queued(queued []string) bool {
 }
 
 func (c LineChange) holdsLine(now int64, queued []string) bool {
-	if c.AskedAt != 0 && !c.queued(queued) {
-		return false
-	}
-	return now < c.Until || now < c.HoldUntil || c.HoldUntil == untilAnswer
+	return now < c.Until && (!c.Asked || c.queued(queued))
 }
 
 func (c LineChange) forgotten(now int64, queued []string) bool {

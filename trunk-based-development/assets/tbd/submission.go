@@ -173,15 +173,9 @@ func (s submission) renew(stderr io.Writer) {
 	}
 }
 
-// answered must be written before the run starts again: a hold without a deadline would last for good if that run died.
-func (s submission) answered() error {
-	return s.updateLine(func(line core.Line, now int64) core.Line { return line.Answered(s.number, s.sha, now) })
-}
-
 // overtaken gives the submission up because it cannot land any more. The terminal submits the change again only when the line
 // says so, and only the push that deletes the queue branch writes that. A change whose branch was gone before is withdrawn.
 func (s submission) overtaken(why string, gh *ghClient, slug string, stderr io.Writer) (withdrawn bool, err error) {
-	approved := s.approved(gh, slug, stderr)
 	var output string
 	for range lineWriteTries {
 		state, err := readLine(s.root, s.cfg.QueuePrefix)
@@ -195,11 +189,11 @@ func (s submission) overtaken(why string, gh *ghClient, slug string, stderr io.W
 		if !s.queuedIn(state) {
 			return false, nil
 		}
-		if output, err = s.pushAndDrop(state.commit, state.line.Overtaken(s.number, s.sha, approved, time.Now().Unix())); err != nil {
+		if output, err = s.pushAndDrop(state.commit, state.line.Overtaken(s.number, s.sha, time.Now().Unix())); err != nil {
 			continue
 		}
-		if approved {
-			_ = gh.createCommitComment(slug, s.sha, fmt.Sprintf("⚠ 承認されたが、このコミットは trunk に入れられない（%s）。`tbd land` をもう一度実行する（24 時間以内に出し直し、中身が同じなら、この承認がそのまま効く）", why))
+		if state.line.AskedFor(s.number, s.sha) {
+			_ = gh.createCommitComment(slug, s.sha, fmt.Sprintf("⚠ このコミットは trunk に入れられない（%s）。`tbd land` をもう一度実行する（中身が同じなら、承認は書いた時から 24 時間、そのまま効く）", why))
 		}
 		return false, nil
 	}
@@ -210,22 +204,4 @@ func (s submission) overtaken(why string, gh *ghClient, slug string, stderr io.W
 func (s submission) reportWithdrawn(stderr io.Writer) {
 	s.release(stderr)
 	fmt.Fprintf(stderr, "✗ TBD: %s は queue に無い（取り下げ済み）。反映しない\n", s.branch)
-}
-
-// approved reports whether a person approved a commit of the submission.
-func (s submission) approved(gh *ghClient, slug string, stderr io.Writer) bool {
-	shas, err := gitRevListReverse(s.root, []string{"origin/" + s.cfg.Trunk + ".." + s.sha})
-	if err != nil {
-		return false
-	}
-	for _, sha := range shas {
-		_, _, _, body, err := gitCommitMeta(s.root, sha)
-		if err != nil {
-			continue
-		}
-		if approverOf(s.root, gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != "" {
-			return true
-		}
-	}
-	return false
 }

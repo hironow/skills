@@ -70,6 +70,8 @@ cmd_approve_requeue.go	approveRequeueComment	!approvalCovers(root, cfg.Trunk, ap
 cmd_approve_requeue.go	approveRequeueComment	!found	branch	report: prints a notice when no queue entry has the approved content
 cmd_approve_requeue.go	approveRequeueComment	approved == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no approval in the comment
 cmd_approve_requeue.go	approveRequeueComment	if !approvalCovers(root, cfg.Trunk, approved, r.Object.SHA)	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	requeueIfReady	code != core.ExitOK	branch	orchestration: without a run the change waits again, and core.Line.Ask lets the others pass
+cmd_approve_requeue.go	requeueIfReady	if code != core.ExitOK	nesting	orchestration: without a run the change waits again, and core.Line.Ask lets the others pass
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
@@ -553,14 +555,12 @@ ordered_json.go	writeJSONValue	i > 0	branch	JSON adapter: writes a comma between
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the members of an object
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the items of an array
 settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template
-submission.go	submission.approved	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit; IssuesOf extracts the issues whose comments are read next
 submission.go	submission.land	gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	branch	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	nesting	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
 submission.go	submission.land	why != ""	branch	orchestration: stops when git or core.WhyNotLand gave a reason not to land
-submission.go	submission.overtaken	approved	branch	report: tells the author to land again only when an approval was lost; otherwise tbd land is still waiting
 submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
 submission.go	submission.whyStale	!gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk)	branch	git adapter: the commit is overtaken when neither it nor the trunk contains the other
 submission.go	submission.land	state.line.Obey(commands, now.Unix(), state.queued)	pingpong	pingpong: the freeze is what the line and the comments together say; the core applies the comments to the line that was read
@@ -574,8 +574,6 @@ submission.go	submission.land	if latest.commit == state.commit && s.queuedIn(lat
 submission.go	submission.land	latest.commit == state.commit	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
 submission.go	submission.overtaken	!s.queuedIn(state)	branch	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
 submission.go	submission.overtaken	if !s.queuedIn(state)	nesting	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
-submission.go	submission.overtaken	if approved	nesting	report: tells the author to land again only when an approval was lost; otherwise tbd land is still waiting
-submission.go	submission.overtaken	state.line.Overtaken(s.number, s.sha, approved, time.Now().Unix())	pingpong	git adapter: computes the state again from the line that was read, after somebody else wrote it
 submission.go	submission.land	if s.withdrawnIn(state)	nesting	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
 submission.go	submission.land	s.withdrawnIn(state)	branch	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
 submission.go	submission.overtaken	if s.withdrawnIn(state)	nesting	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
@@ -583,7 +581,7 @@ submission.go	submission.overtaken	s.withdrawnIn(state)	branch	report: core.Line
 submission.go	submission.withdrawnIn	!s.queuedIn(state) && (s.number == 0 || state.line.Submitted(s.number, s.sha))	branch	report: core.Line.Submitted says that no run gave the commit up, so somebody deleted its branch
 submission.go	submission.withdrawnIn	s.number == 0	branch	report: the line knows only numbered submissions
 submission.go	submission.withdrawnIn	s.number == 0 || state.line.Submitted(s.number, s.sha)	branch	report: the line knows only numbered submissions; without a number the missing branch is all there is to go by
-submission.go	submission.approved	approverOf(s.root, gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	branch	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
-submission.go	submission.approved	if approverOf(s.root, gh, slug, sha, core.IssuesOf(body), "", s.cfg.Policy.AgentLogins, stderr) != ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
+submission.go	submission.overtaken	state.line.AskedFor(s.number, s.sha)	pingpong	orchestration: core.Line.AskedFor says whether no terminal waits for the change, which is what the comment is for
+submission.go	submission.overtaken	state.line.Overtaken(s.number, s.sha, time.Now().Unix())	pingpong	orchestration: writes what core.Line.Overtaken returns into the line that was read
 cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
 cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name
