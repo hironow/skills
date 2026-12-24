@@ -38,7 +38,14 @@ func downloadRelease(lock core.Lock, dir string, assets []string) error {
 	return nil
 }
 
-// templatesOfRelease runs a release binary that the caller has compared with its lock.
+// runReleaseBinary runs a release binary that the caller has compared with its lock.
+func runReleaseBinary(bin, dir string, args ...string) (cmdResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
+	defer cancel()
+	return runExec(ctx, dir, withoutGitEnv(os.Environ()), nil, bin, args...)
+}
+
+// templatesOfRelease has a release binary that the caller has compared with its lock write its parts into dir.
 func templatesOfRelease(bin, dir string, s core.InitSettings) (map[string]core.TreeFile, error) {
 	if err := os.Chmod(bin, 0o755); err != nil { //nolint:gosec // G302: the release binary has to run
 		return nil, err
@@ -46,11 +53,8 @@ func templatesOfRelease(bin, dir string, s core.InitSettings) (map[string]core.T
 	if res, err := gitRun(defaultCmdTimeout, dir, "init", "--quiet"); err != nil {
 		return nil, gitFailure("init", res, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
-	defer cancel()
-	env := withoutGitEnv(os.Environ())
-	help, _ := runExec(ctx, dir, env, nil, bin, "init", "-h") // tbd prints its options and exits with an error
-	if res, err := runExec(ctx, dir, env, nil, bin, core.InitArgs(s, string(help.stderr))...); err != nil {
+	help, _ := runReleaseBinary(bin, dir, "init", "-h") // tbd prints its options and exits with an error
+	if res, err := runReleaseBinary(bin, dir, core.InitArgs(s, string(help.stderr))...); err != nil {
 		return nil, fmt.Errorf("前の版の雛形を作れない: tbd init: %w: %s", err, res.stderr)
 	}
 	return readFolder(dir)

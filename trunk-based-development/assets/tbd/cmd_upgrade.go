@@ -17,8 +17,8 @@ func runUpgrade(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	lockPath := fs.String("lock", "", "the tbd.lock of the release that this tbd belongs to")
-	if err := fs.Parse(args); err != nil || *lockPath == "" || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: tbd upgrade --lock <tbd.lock>")
+	if err := fs.Parse(args); err != nil || !core.UpgradeArgs(*lockPath, fs.Args()) {
+		fmt.Fprintln(stderr, "usage: tbd upgrade <version>（例: 0.1.0）\n       tbd upgrade --lock <tbd.lock>（この tbd と同じリリースの tbd.lock）")
 		return core.ExitConfigError
 	}
 	root, rootErr := currentRepoRoot()
@@ -29,7 +29,10 @@ func runUpgrade(args []string, stdout, stderr io.Writer) int {
 	}
 	u := upgrader{
 		goos: runtime.GOOS, goarch: runtime.GOARCH, program: program, stdout: stdout, stderr: stderr,
-		download: downloadRelease, templatesOf: templatesOfRelease,
+		download: downloadRelease, templatesOf: templatesOfRelease, run: runReleaseBinary,
+	}
+	if *lockPath == "" {
+		return u.toRelease(root, fs.Arg(0))
 	}
 	return u.toThisRelease(root, *lockPath)
 }
@@ -44,6 +47,63 @@ type upgrader struct {
 	download func(lock core.Lock, dir string, assets []string) error
 	// templatesOf has the release binary bin write its parts into the empty folder dir.
 	templatesOf func(bin, dir string, s core.InitSettings) (map[string]core.TreeFile, error)
+	// run runs a release binary in dir.
+	run func(bin, dir string, args ...string) (cmdResult, error)
+}
+
+// toRelease gets the wanted release and has its tbd upgrade the repository at root: the parts and the checks of a release
+// are its own, and this tbd may be older.
+func (u upgrader) toRelease(root, wanted string) int {
+	res, err := u.runNewer(root, wanted)
+	fmt.Fprintf(u.stdout, "%s", res.stdout)
+	fmt.Fprintf(u.stderr, "%s", res.stderr)
+	if err != nil {
+		fmt.Fprintf(u.stderr, "tbd upgrade: %v\n", err)
+		return core.ExitConfigError
+	}
+	return res.exitCode
+}
+
+func (u upgrader) runNewer(root, wanted string) (cmdResult, error) {
+	target, err := readUpgradeTarget(root)
+	if err != nil {
+		return cmdResult{}, err
+	}
+	current, err := core.LockInUse(target.files)
+	if err != nil {
+		return cmdResult{}, err
+	}
+	dir, err := os.MkdirTemp("", "tbd-upgrade")
+	if err != nil {
+		return cmdResult{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	asked := current
+	asked.Version = wanted
+	name := core.ReleaseBinaryName(u.goos, u.goarch)
+	if err := u.download(asked, dir, []string{"tbd.lock", name}); err != nil {
+		return cmdResult{}, err
+	}
+	lockPath, bin := filepath.Join(dir, "tbd.lock"), filepath.Join(dir, name)
+	text, err := os.ReadFile(lockPath) //nolint:gosec // G304: in a folder that tbd made
+	if err != nil {
+		return cmdResult{}, err
+	}
+	next, err := core.ParseLockOfAnyRelease(string(text))
+	if err != nil {
+		return cmdResult{}, err
+	}
+	if err := errors.Join(core.CheckNextLock(current, next, wanted), u.checkBinary(next, bin)); err != nil {
+		return cmdResult{}, err
+	}
+	if err := os.Chmod(bin, 0o755); err != nil { //nolint:gosec // G302: the release binary has to run
+		return cmdResult{}, err
+	}
+	res, err := u.run(bin, root, "upgrade", "--lock", lockPath)
+	if res.exitCode < 0 {
+		return res, fmt.Errorf("tbd %s を動かせない: %w", wanted, err)
+	}
+	return res, nil
 }
 
 // toThisRelease moves the repository at root to the release of this tbd, whose lock is the file at lockPath.

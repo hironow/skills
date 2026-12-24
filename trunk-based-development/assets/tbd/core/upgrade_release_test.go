@@ -136,3 +136,22 @@ func TestInitArgs(t *testing.T) {
 		t.Errorf("a release with a runner for light jobs: %q", got)
 	}
 }
+
+func TestUpgradeArgs(t *testing.T) {
+	for _, tt := range []struct {
+		lock string
+		args []string
+		want bool
+	}{
+		{"", []string{"1.0.0"}, true},
+		{"tbd.lock", nil, true},
+		{"", nil, false},
+		{"", []string{"v1.0.0"}, false},
+		{"", []string{"1.0.0", "2.0.0"}, false},
+		{"tbd.lock", []string{"1.0.0"}, false},
+	} {
+		if got := UpgradeArgs(tt.lock, tt.args); got != tt.want {
+			t.Errorf("UpgradeArgs(%q, %q) = %v", tt.lock, tt.args, got)
+		}
+	}
+}

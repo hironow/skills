@@ -227,3 +227,75 @@ func TestUpgradeStopsBeforeItWrites(t *testing.T) {
 		})
 	}
 }
+
+// nextRelease lets the world download release 2.0.0, whose lock has a key that this tbd does not know.
+func (w *upgradeWorld) nextRelease(lock core.Lock, binary string, code int) {
+	w.u.download = func(asked core.Lock, dir string, assets []string) error {
+		if asked.Version != "2.0.0" || asked.ReleaseRepo != "o/r" || asked.TagPrefix != "tbd/v" || !slices.Equal(assets, []string{"tbd.lock", "tbd-linux-amd64"}) {
+			return errors.New("no release " + asked.Version + " with " + strings.Join(assets, " "))
+		}
+		writeFile(w.t, filepath.Join(dir, "tbd.lock"), core.FormatLock(lock)+"later=1\n", 0o644)
+		writeFile(w.t, filepath.Join(dir, "tbd-linux-amd64"), binary, 0o644)
+		return nil
+	}
+	w.u.run = func(bin, dir string, args ...string) (cmdResult, error) {
+		data, err := os.ReadFile(bin)
+		info, statErr := os.Stat(bin)
+		if err := errors.Join(err, statErr); err != nil || string(data) != "linux/amd64 2.0.0" || info.Mode().Perm()&0o100 == 0 && os.PathSeparator == '/' {
+			w.t.Errorf("ran %q, %v", data, err)
+		}
+		if len(args) != 3 || args[0] != "upgrade" || args[1] != "--lock" || dir != w.repo {
+			w.t.Fatalf("ran it in %s with %q", dir, args)
+		}
+		if text, err := os.ReadFile(args[2]); err != nil || !strings.HasSuffix(string(text), "later=1\n") {
+			w.t.Errorf("handed over the lock %q, %v", text, err)
+		}
+		return cmdResult{stdout: []byte("the new tbd says\n"), stderr: []byte("and warns\n"), exitCode: code}, errors.New("exit status")
+	}
+}
+
+func TestUpgradeToAVersionRunsItsOwnTBD(t *testing.T) {
+	for _, code := range []int{core.ExitOK, core.ExitViolation, core.ExitConfigError} {
+		w := newUpgradeWorld(t)
+		w.nextRelease(upgradeLock("2.0.0"), "linux/amd64 2.0.0", code)
+		w.wants(code, w.u.toRelease(w.repo, "2.0.0"), "the new tbd says", "and warns")
+	}
+}
+
+func TestUpgradeToAVersionChecksWhatItRuns(t *testing.T) {
+	const program = "linux/amd64 2.0.0"
+	for name, prepare := range map[string]func(w *upgradeWorld){
+		"an unknown version": func(w *upgradeWorld) {
+			w.u.download = func(core.Lock, string, []string) error { return errors.New("none") }
+		},
+		"a lock of another version": func(w *upgradeWorld) {
+			lock := upgradeLock("2.0.0")
+			lock.Version = "3.0.0"
+			w.nextRelease(lock, program, 0)
+		},
+		"a binary that the lock does not pin": func(w *upgradeWorld) { w.nextRelease(upgradeLock("2.0.0"), "other", 0) },
+		"a new release that cannot run": func(w *upgradeWorld) {
+			w.nextRelease(upgradeLock("2.0.0"), program, 0)
+			w.u.run = func(string, string, ...string) (cmdResult, error) {
+				return cmdResult{exitCode: -1}, errors.New("no such file")
+			}
+		},
+		"uncommitted work": func(w *upgradeWorld) { w.nextRelease(upgradeLock("2.0.0"), program, 0); w.write("app.txt", "edited\n") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t)
+			prepare(w)
+			w.wants(core.ExitConfigError, w.u.toRelease(w.repo, "2.0.0"), "tbd upgrade: ")
+		})
+	}
+}
+
+func TestUpgradeArguments(t *testing.T) {
+	withCWD(t, newUpgradeTarget(t, map[string]string{"app.txt": "app\n"}))
+	for arg, want := range map[string]string{"v1.0.0": "usage: tbd upgrade", "1.0.0": core.LockPath + " がない", "--lock=missing.lock": "missing.lock"} {
+		var out bytes.Buffer
+		if code := runUpgrade([]string{arg}, &out, &out); code != core.ExitConfigError || !strings.Contains(out.String(), want) {
+			t.Errorf("tbd upgrade %s = %d:\n%s", arg, code, out.String())
+		}
+	}
+}

@@ -29,6 +29,14 @@ func ReleaseBinaryName(goos, goarch string) string {
 	return name
 }
 
+// UpgradeArgs says whether an upgrade was asked for in one of its two ways: by a version, or by a lock.
+func UpgradeArgs(lockPath string, args []string) bool {
+	if lockPath != "" {
+		return len(args) == 0
+	}
+	return len(args) == 1 && IsReleaseVersion(args[0])
+}
+
 // LockInUse reads the lock of a repository's files.
 func LockInUse(files map[string]TreeFile) (Lock, error) {
 	lock, ok := files[LockPath]
