@@ -18,8 +18,9 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("drift", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	runsOnFlag := fs.String("runs-on", core.DefaultRunsOn, "expected runs-on in workflow templates")
+	lightRunsOn := fs.String("light-runs-on", "", "expected runs-on of the jobs that only judge and push (default: --runs-on)")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: tbd drift [--runs-on <label>]")
+		fmt.Fprintln(stderr, "usage: tbd drift [--runs-on <label>] [--light-runs-on <label>]")
 		return core.ExitConfigError
 	}
 	root, err := currentRepoRoot()
@@ -52,7 +53,7 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 			return core.ExitConfigError
 		}
 		if strings.HasPrefix(mt.dst, ".github/workflows/") {
-			want = core.ApplyRunsOn(want, *runsOnFlag)
+			want = core.ApplyRunsOn(want, *runsOnFlag, *lightRunsOn)
 		}
 		p := filepath.Join(root, filepath.FromSlash(mt.dst))
 		info, err := os.Stat(p)

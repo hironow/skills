@@ -38,7 +38,7 @@ jobs:
     needs: build
     # always(): GitHub counts a required check that was skipped as passed.
     if: ${{ always() && !github.event.deleted }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # light job
     timeout-minutes: 5
     outputs:
       flaky: ${{ needs.build.outputs.flaky }}
@@ -69,7 +69,7 @@ jobs:
   land:
     needs: tbd-verify
     if: ${{ !cancelled() && needs.tbd-verify.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # light job
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,7 +91,7 @@ jobs:
   reject:
     needs: tbd-verify
     if: failure() && !cancelled() && needs.tbd-verify.result == 'failure'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # light job
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

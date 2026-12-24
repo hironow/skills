@@ -16,9 +16,10 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	modeFlag := fs.String("mode", os.Getenv("TBD_MODE"), "queue or direct (auto-detected if empty)")
 	runsOnFlag := fs.String("runs-on", os.Getenv("TBD_RUNS_ON"), "GitHub Actions runs-on value (default ubuntu-latest)")
+	lightRunsOn := fs.String("light-runs-on", os.Getenv("TBD_LIGHT_RUNS_ON"), "runs-on value of the jobs that only judge and push (default: --runs-on)")
 	lockPath := fs.String("lock", "", "optional path to tbd.lock to install")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: tbd init [--mode queue|direct] [--runs-on <label>] [--lock <path>]")
+		fmt.Fprintln(stderr, "usage: tbd init [--mode queue|direct] [--runs-on <label>] [--light-runs-on <label>] [--lock <path>]")
 		return core.ExitConfigError
 	}
 	root, err := currentRepoRoot()
@@ -53,7 +54,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		return core.ExitViolation
 	}
 
-	if err := installManagedTemplates(root, runsOn); err != nil {
+	if err := installManagedTemplates(root, runsOn, *lightRunsOn); err != nil {
 		fmt.Fprintf(stderr, "tbd init: %v\n", err)
 		return core.ExitConfigError
 	}
@@ -156,16 +157,14 @@ func loadOptionalLock(lockPath string) (core.Lock, bool, error) {
 	return lock, true, nil
 }
 
-func applyRunsOn(data []byte, runsOn string) []byte { return core.ApplyRunsOn(data, runsOn) }
-
-func installManagedTemplates(root, runsOn string) error {
+func installManagedTemplates(root, runsOn, lightRunsOn string) error {
 	for _, mt := range managedTemplates {
 		data, err := readTemplate(mt.src)
 		if err != nil {
 			return fmt.Errorf("read embedded %s: %w", mt.src, err)
 		}
 		if strings.HasPrefix(mt.dst, ".github/workflows/") {
-			data = applyRunsOn(data, runsOn)
+			data = core.ApplyRunsOn(data, runsOn, lightRunsOn)
 		}
 		perm := os.FileMode(0o644)
 		if mt.mustExec {

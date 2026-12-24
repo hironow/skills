@@ -17,7 +17,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' && startsWith(github.event.workflow_run.head_branch, 'queue/')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # light job
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

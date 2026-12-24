@@ -172,7 +172,7 @@ cmd_drift.go	collectExtraManagedPaths	e.IsDir() || !strings.HasPrefix(e.Name(), 
 cmd_drift.go	collectExtraManagedPaths	err != nil || d.IsDir()	branch	filesystem adapter: skips walk errors and directories while scanning .tbd/bin and .githooks for extra files
 cmd_drift.go	collectExtraManagedPaths	if !known[rel]	nesting	filesystem adapter: appends unknown .github/workflows/tbd-*.yaml path inside ReadDir loop
 cmd_drift.go	collectExtraManagedPaths	if e.IsDir() || !strings.HasPrefix(e.Name(), "tbd-") || !strings.HasSuffix(e.Name(), ".yaml")	nesting	filesystem adapter: filters .github/workflows entries to tbd-*.yaml files managed by tbd
-cmd_drift.go	runDrift	core.ApplyRunsOn(want, *runsOnFlag)	pingpong	pingpong: reads each embedded template and rewrites runs-on before comparing bytes against the file on disk
+cmd_drift.go	runDrift	core.ApplyRunsOn(want, *runsOnFlag, *lightRunsOn)	pingpong	pingpong: reads each embedded template and rewrites runs-on before comparing bytes against the file on disk
 cmd_drift.go	runDrift	core.EvalDrift(in)	pingpong	pingpong: evaluates collected DriftInput after per-template ApplyRunsOn and filesystem/settings reads complete
 cmd_drift.go	runDrift	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for drift
 cmd_drift.go	runDrift	err == nil && !info.IsDir()	branch	filesystem adapter: marks a managed template as existing and reads it only when stat succeeds and it is not a directory
@@ -235,6 +235,7 @@ cmd_guard_tool.go	writeGuardDecision	switch d.Kind	switch	CLI output: translates
 cmd_init.go	committedV1Files	core.UncommittedWork(string(res.stdout))	pingpong	I/O order: git status is asked only in a repository that has v1 files
 cmd_init.go	committedV1Files	len(v1) == 0	branch	I/O guard: a repository without v1 has nothing to replace, so its uncommitted files do not matter
 cmd_init.go	committedV1Files	len(work) > 0	branch	I/O guard: refuses to replace a file whose content git does not have yet
+cmd_init.go	installManagedTemplates	core.ApplyRunsOn(data, runsOn, lightRunsOn)	pingpong	pingpong: reads each embedded template and sets its runners before writing the file to disk
 cmd_init.go	installManagedTemplates	if mt.mustExec	nesting	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644
 cmd_init.go	installManagedTemplates	if strings.HasPrefix(mt.dst, ".github/workflows/")	nesting	template adapter: rewrites runs-on only on workflow templates under .github/workflows/
 cmd_init.go	installManagedTemplates	mt.mustExec	branch	filesystem adapter: writes executable managed templates (hooks/shim) with 0o755 instead of 0o644

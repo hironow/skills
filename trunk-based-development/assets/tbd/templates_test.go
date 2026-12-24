@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-json"
+	"github.com/goccy/go-yaml"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -126,17 +128,6 @@ func TestWorkflowTemplatesMatchConstants(t *testing.T) {
 				t.Errorf("%s interpolates github.event.comment.body inside run/env: %s", wf, trimmed)
 			}
 		}
-	}
-
-	sample := []byte("runs-on: ubuntu-latest\n")
-	if got := string(applyRunsOn(sample, "")); got != "runs-on: ubuntu-latest\n" {
-		t.Errorf("applyRunsOn empty = %q", got)
-	}
-	if got := string(applyRunsOn(sample, "ubuntu-latest")); got != "runs-on: ubuntu-latest\n" {
-		t.Errorf("applyRunsOn default = %q", got)
-	}
-	if got := string(applyRunsOn(sample, "[self-hosted, Linux, X64]")); got != "runs-on: [self-hosted, Linux, X64]\n" {
-		t.Errorf("applyRunsOn custom = %q", got)
 	}
 }
 
@@ -449,5 +440,56 @@ func TestEnsureGHPinnedDigests(t *testing.T) {
 	matches := re.FindAllStringSubmatch(text, -1)
 	if len(matches) != 2 {
 		t.Fatalf("expected 2 pinned 64-hex sha256 digests in ensure-gh, got %d", len(matches))
+	}
+}
+
+func TestInitPutsLightJobsOnTheirOwnRunner(t *testing.T) {
+	jobRunners := func(t *testing.T, args ...string) map[string]string {
+		t.Helper()
+		repo, lock := t.TempDir(), filepath.Join(t.TempDir(), "tbd.lock")
+		writeFile(t, lock, makeLockText(strings.Repeat("b", 64)), 0o644)
+		runGitOut(t, repo, "init", "-q", "-b", "main")
+		t.Chdir(repo)
+		var out, errOut bytes.Buffer
+		if rc := runInit(append([]string{"--mode", "queue", "--lock", lock}, args...), &out, &errOut); rc != 0 {
+			t.Fatalf("init rc=%d err=%s", rc, errOut.String())
+		}
+		if rc := runDrift(args, &out, &errOut); rc != 0 {
+			t.Errorf("drift %v rc=%d out=%s err=%s", args, rc, out.String(), errOut.String())
+		}
+		runners := map[string]string{}
+		for _, name := range []string{"tbd-queue", "tbd-approve"} {
+			raw, err := os.ReadFile(filepath.Join(repo, ".github", "workflows", name+".yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wf struct {
+				Jobs map[string]struct {
+					RunsOn string `yaml:"runs-on"`
+				} `yaml:"jobs"`
+			}
+			if err := yaml.Unmarshal(raw, &wf); err != nil {
+				t.Fatal(err)
+			}
+			for id, job := range wf.Jobs {
+				runners[id] = job.RunsOn
+			}
+		}
+		return runners
+	}
+	for _, tc := range []struct {
+		name         string
+		args         []string
+		build, light string
+	}{
+		{"one runner for every job", []string{"--runs-on", "pool"}, "pool", "pool"},
+		{"light jobs apart", []string{"--runs-on", "pool", "--light-runs-on", "ubuntu-slim"}, "pool", "ubuntu-slim"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := map[string]string{"build": tc.build, "tbd-verify": tc.light, "land": tc.light, "reject": tc.light, "requeue": tc.light}
+			if got := jobRunners(t, tc.args...); !maps.Equal(got, want) {
+				t.Errorf("runners = %v, want %v", got, want)
+			}
+		})
 	}
 }

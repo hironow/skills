@@ -176,9 +176,9 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
 2. **Open the adoption issue.** Create an issue and note its number `N`.
 3. **Place v2 files.** With the binary and the `tbd.lock` from "Start here", run from the target repository root:
    ```bash
-   tbd init --lock /path/to/tbd.lock [--mode queue|direct] [--runs-on '<label>']
+   tbd init --lock /path/to/tbd.lock [--mode queue|direct] [--runs-on '<label>'] [--light-runs-on '<label>']
    ```
-   Defaults: `mode` auto-detects `queue` when the rulesets API succeeds (else `direct`); `runs-on` defaults to `ubuntu-latest`. `tbd init` writes `.tbd/config.yaml`, `.tbd/tbd.lock`, `.tbd/bin/{tbd,ensure-gh}`, `.tbd/{flags,quarantine,checkpoints.txt,badge.svg}`, `.githooks/{commit-msg,pre-push}`, `.github/workflows/tbd-*.yaml`, merges `.claude/settings.json` (no `jq` needed), and runs `tbd setup`.
+   Defaults: `mode` auto-detects `queue` when the rulesets API succeeds (else `direct`); `runs-on` defaults to `ubuntu-latest`. `--light-runs-on` puts the jobs that only judge and push (`tbd-verify`, `land`, `reject` and the approval's re-run) on another runner: use it when a runner of `--runs-on` takes minutes to start, for example `ubuntu-slim`. `tbd init` writes `.tbd/config.yaml`, `.tbd/tbd.lock`, `.tbd/bin/{tbd,ensure-gh}`, `.tbd/{flags,quarantine,checkpoints.txt,badge.svg}`, `.githooks/{commit-msg,pre-push}`, `.github/workflows/tbd-*.yaml`, merges `.claude/settings.json` (no `jq` needed), and runs `tbd setup`.
 4. **Fit to the repository.**
    - Edit `.tbd/config.yaml` (strict YAML, schema v1, RE2 regex arrays; unknown keys, duplicate keys, and invalid regexes fail with exit `2`): set `build.cmd`, `build.local_cmd`, optional `build.local_check`, `build.postland_cmd`, `build.skip_paths`, `build.include_paths`, `policy.sensitive_paths`, `postland_workflows` (workflows that must run after fast-forward; each needs `workflow_dispatch`), and `repo_files` (repository-owned scripts inside `.tbd/bin/`).
    - Add toolchain setup at the `TODO(tbd-setup)` markers in `tbd-queue.yaml` and `tbd-trunk.yaml`. In `tbd-queue.yaml` change only the `build` job. To check in parallel, add jobs like it, and name each in the `needs`, the `Every check passed` step and the `flaky` and `judged` outputs of `tbd-verify`.
@@ -194,7 +194,7 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
 v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in one clean commit:
 
 1. Commit or discard any change in `.tbd/`, `.githooks/`, `.claude/settings.json` and the `tbd-*.yaml` workflows, so that git holds everything the next step replaces.
-2. Run `tbd init --lock /path/to/tbd.lock` with the repository's `--mode` and `--runs-on`. It removes the files only v1 installed (`.tbd/config`, `.tbd/version`, and the v1 scripts in `.tbd/bin/`), overwrites the hooks and the `tbd-*.yaml` workflows, and leaves the repository's own scripts alone.
+2. Run `tbd init --lock /path/to/tbd.lock` with the repository's `--mode`, `--runs-on` and `--light-runs-on`. It removes the files only v1 installed (`.tbd/config`, `.tbd/version`, and the v1 scripts in `.tbd/bin/`), overwrites the hooks and the `tbd-*.yaml` workflows, and leaves the repository's own scripts alone.
 3. Port existing settings (`build.cmd`, `sensitive_paths`, `postland_workflows`, `repo_files`, toolchain setup, custom `runs-on`, and any `workflow_call` / `external-check` wiring) from `git show HEAD:.tbd/config` and the old workflows into `.tbd/config.yaml` and `tbd-queue.yaml` / `tbd-trunk.yaml`. Keep the badge line in the root README, or add it as in "Installing", step 4.
 4. Land as a single human-approved commit, run `tbd apply-github` if rulesets changed, run `tbd setup` in each active clone, restart Claude Code, and confirm `tbd drift` exits `0`. Delete the old `last-green` tag from the remote only after every clone ran `tbd setup`: v1 clones fetch that tag by name, and `git fetch` fails there without it.
 
@@ -211,7 +211,7 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 Upgrade a v2 repository in one commit, because the `tbd-*.yaml` workflows and the binary rely on each other's version:
 
 1. Get the new release's binary and `tbd.lock` as in "Start here", and, into another directory, the binary of the release that `.tbd/tbd.lock` still names.
-2. Run `tbd init` of each binary, with the repository's `--mode` and `--runs-on`, in an empty scratch Git repository of its own. The difference between the two is what the release changed.
+2. Run `tbd init` of each binary, with the repository's `--mode`, `--runs-on` and `--light-runs-on`, in an empty scratch Git repository of its own. The difference between the two is what the release changed.
 3. Replace `.tbd/tbd.lock` with the new one and run `tbd drift`. Copy each `TBD-DRIFT-CHANGED` and `TBD-DRIFT-MISSING` file from the new scratch repository, except two that hold the repository's own settings: in `.claude/settings.json` add or correct only the entry that the line names (copy the file when it is missing altogether), and correct `.tbd/config.yaml` by hand.
 4. `drift` cannot tell a stale workflow from a fitted one (both print `TBD-DRIFT-FITTED`, which does not count as drift), so take over what the release changed in each such file, and keep the repository's own changes. Delete the managed files that the new release dropped.
 5. Run the repository's own checks, and land the commit with a person's approval. Then an admin runs `tbd apply-github` when the release changed the GitHub settings, every clone runs `tbd setup`, and every machine updates its installed copy of this skill.
@@ -219,7 +219,7 @@ Upgrade a v2 repository in one commit, because the `tbd-*.yaml` workflows and th
 Verify managed files at any time (read-only):
 
 ```bash
-bash .tbd/bin/tbd drift [--runs-on '<label>']
+bash .tbd/bin/tbd drift [--runs-on '<label>'] [--light-runs-on '<label>']
 ```
 
 - Exit `0`: matches embedded templates (`TBD-DRIFT-SET` and `TBD-DRIFT-FITTED` lines list allowed per-repo overrides).

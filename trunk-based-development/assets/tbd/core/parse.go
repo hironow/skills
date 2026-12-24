@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -265,11 +266,14 @@ func FindRemoteOnlyBranch(refsOut, name string) string {
 	return ""
 }
 
-func ApplyRunsOn(data []byte, runsOn string) []byte {
-	if runsOn == "" || runsOn == "ubuntu-latest" {
-		return data
-	}
-	return []byte(strings.ReplaceAll(string(data), "runs-on: ubuntu-latest", "runs-on: "+runsOn))
+// ApplyRunsOn sets the runners of a workflow template, which marks the jobs that only judge and push as light jobs.
+func ApplyRunsOn(data []byte, runsOn, lightRunsOn string) []byte {
+	const line = "runs-on: " + DefaultRunsOn
+	runsOn = cmp.Or(runsOn, DefaultRunsOn)
+	return []byte(strings.NewReplacer(
+		line+" # light job", "runs-on: "+cmp.Or(lightRunsOn, runsOn),
+		line, "runs-on: "+runsOn,
+	).Replace(string(data)))
 }
 
 func TailNonEmptyLines(s string, n int) []string {

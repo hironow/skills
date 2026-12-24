@@ -168,9 +168,6 @@ func TestParseGitAndLogHelpers(t *testing.T) {
 	if got := FindRemoteOnlyBranch("origin/dev\norigin/main\n", "main"); got != "origin/main" {
 		t.Errorf("FindRemoteOnlyBranch = %q", got)
 	}
-	if got := string(ApplyRunsOn([]byte("runs-on: ubuntu-latest"), "self-hosted")); got != "runs-on: self-hosted" {
-		t.Errorf("ApplyRunsOn = %q", got)
-	}
 	if got := TailNonEmptyLines("a\n\nb\nc\n", 2); !slices.Equal(got, []string{"b", "c"}) {
 		t.Errorf("TailNonEmptyLines = %v", got)
 	}
@@ -606,5 +603,21 @@ func TestPolicyExtractedHelpers(t *testing.T) {
 		ClassifyGuardRef("tag", "v1.0.0", "q/", "r/") != GuardRefReleaseTag ||
 		ClassifyGuardRef("tag", "foo", "q/", "r/") != GuardRefIgnore {
 		t.Error("ClassifyGuardRef mismatch")
+	}
+}
+
+func TestApplyRunsOn(t *testing.T) {
+	const template = "  build:\n    runs-on: ubuntu-latest\n  land:\n    runs-on: ubuntu-latest # light job\n"
+	for _, tc := range []struct{ runsOn, light, build, land string }{
+		{"", "", "ubuntu-latest", "ubuntu-latest"},
+		{"ubuntu-latest", "", "ubuntu-latest", "ubuntu-latest"},
+		{"[self-hosted, X64]", "", "[self-hosted, X64]", "[self-hosted, X64]"},
+		{"[self-hosted, X64]", "ubuntu-slim", "[self-hosted, X64]", "ubuntu-slim"},
+		{"", "ubuntu-slim", "ubuntu-latest", "ubuntu-slim"},
+	} {
+		want := "  build:\n    runs-on: " + tc.build + "\n  land:\n    runs-on: " + tc.land + "\n"
+		if got := string(ApplyRunsOn([]byte(template), tc.runsOn, tc.light)); got != want {
+			t.Errorf("ApplyRunsOn(%q, %q) = %q, want %q", tc.runsOn, tc.light, got, want)
+		}
 	}
 }
