@@ -238,7 +238,8 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 	for _, sha := range shas {
 		_, _, _, body, err := gitCommitMeta(s.root, sha)
 		if err != nil {
-			continue
+			fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
+			return core.ExitViolation
 		}
 		who := approverOf(s.root, s.gh, s.slug, sha, core.IssuesOf(body), att.RunStartedAt, s.cfg.Policy.AgentLogins, s.stdout)
 		if who == "" {

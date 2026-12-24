@@ -63,14 +63,15 @@ func gitRevListReverse(root string, revArgs []string) ([]string, error) {
 	return core.ParseNonEmptyLines(string(res.stdout)), nil
 }
 
+// gitCommitMeta reads the commit alone. `git show -s` also compares its files, which a clone without file contents lacks.
 func gitCommitMeta(root, sha string) (parents []string, authorEmail, subject, body string, err error) {
-	res, err := gitRun(defaultCmdTimeout, root, "show", "-s", "--format=%P%x00%ae%x00%s%x00%B", sha, "--")
+	res, err := gitRun(defaultCmdTimeout, root, "log", "-1", "--format=%P%x00%ae%x00%s%x00%B", sha, "--")
 	if err != nil {
-		return nil, "", "", "", fmt.Errorf("git show %s: %w", sha, err)
+		return nil, "", "", "", gitFailure("log "+sha, res, err)
 	}
 	parents, authorEmail, subject, body, err = core.ParseGitCommitMeta(res.stdout)
 	if err != nil {
-		return nil, "", "", "", fmt.Errorf("git show %s: %w", sha, err)
+		return nil, "", "", "", fmt.Errorf("git log %s: %w", sha, err)
 	}
 	return parents, authorEmail, subject, body, nil
 }
