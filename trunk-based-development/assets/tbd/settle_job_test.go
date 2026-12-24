@@ -58,6 +58,20 @@ func TestLandNumbered(t *testing.T) {
 		{name: "somebody deleted its branch", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.queueBranch(1))
 		}, wantErr: "取り下げ済み"},
+		{name: "somebody deletes its branch during the push", results: []core.Result{"", passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.duringThePush(t, "[ -e deleted ] && git update-ref -d refs/heads/"+r.queueBranch(1)+"\n: > deleted")
+		}, wantErr: "取り下げ済み"},
+		{name: "a freeze begins during the push", results: []core.Result{passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.writeLineDuringThePush(t, freezeLine)
+		}, left: []int{1}, says: "次を待つ: trunk は凍結中", notices: 1},
+		{name: "a newer commit of the change is in the queue", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			line := core.NewLine()
+			line, _, _ = line.JoinTrain("p1", "w", 0)
+			line = line.Stack(1, core.Submission{SHA: r.other, Base: r.base})
+			if out, err := pushWithLine(r.dir, r.state(t).Commit, line, ":heads/"+r.queueBranch(1), r.other+":refs/heads/queue/"+core.SubmissionName(1, r.other)); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+		}, left: []int{1}},
 		{name: "main moved", results: []core.Result{"*"}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.moveMain(t) }, says: "出し直しになる", comments: 1},
 		{name: "a rule refuses it", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.refuseMain(t) }, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1},
 		{name: "nobody can write the line", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
@@ -120,6 +134,12 @@ func TestLandUnnumbered(t *testing.T) {
 		{name: "somebody deleted its branch", arrange: func(t *testing.T, r *trainRepo, sha string) {
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/queue/"+sha[:12])
 		}, says: "取り下げ済み"},
+		{name: "somebody deletes its branch during the push", arrange: func(t *testing.T, r *trainRepo, sha string) {
+			r.duringThePush(t, "git update-ref -d refs/heads/queue/"+sha[:12])
+		}, says: "取り下げ済み"},
+		{name: "a freeze begins during the push", arrange: func(t *testing.T, r *trainRepo, _ string) {
+			r.writeLineDuringThePush(t, freezeLine)
+		}, kept: true, says: "⏸ trunk は凍結中", notices: 1},
 		{name: "the trunk is frozen", arrange: func(t *testing.T, r *trainRepo, _ string) { r.write(t, "freeze") }, kept: true, says: "⏸ trunk は凍結中", notices: 1},
 		{name: "it is designated", arrange: func(t *testing.T, r *trainRepo, sha string) { r.write(t, "freeze", "designate "+sha) }, landed: true},
 		{name: "the trunk is red", arrange: func(t *testing.T, r *trainRepo, _ string) { r.turnRed(t) }, kept: true, says: "trunk が赤い"},
