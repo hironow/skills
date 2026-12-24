@@ -125,7 +125,7 @@ func (l Line) Join(patch, wording string, now int64) (Line, LineChange, JoinOutc
 	}
 }
 
-// Stack records the submission of a change that waits, behind all others.
+// Stack records the submission of a change that waits, behind all others, and ends the lease.
 func (l Line) Stack(number int, s Submission) Line {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == "" })
 	if i < 0 {
@@ -133,7 +133,7 @@ func (l Line) Stack(number int, s Submission) Line {
 	}
 	c := LineChange{Number: number, Patch: l.Changes[i].Patch, Since: l.Changes[i].Since}
 	c.SHA, c.Base, c.Wording, c.Alone, c.Unwatched = s.SHA, s.Base, s.Wording, s.Alone, s.Unwatched
-	l.Changes = append(slices.Delete(slices.Clone(l.Changes), i, i+1), c)
+	l.Changes, l.Lease = append(slices.Delete(slices.Clone(l.Changes), i, i+1), c), nil
 	return l
 }
 

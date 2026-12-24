@@ -96,7 +96,8 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 		}
 	}
 	if move.Kind == "" {
-		return move, pushLine(s.root, s.cfg.QueuePrefix, state, line)
+		_, err := pushLine(s.root, s.cfg.QueuePrefix, state, line)
+		return move, err
 	}
 	refs := s.withoutBranches(move)
 	if move.Kind == core.MoveLand {

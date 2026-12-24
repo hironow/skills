@@ -48,3 +48,25 @@ func TestParseLineRefs(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestLease(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		line Line
+		want bool
+	}{
+		{"nobody has it", NewLine(), false},
+		{"another change has it", NewLine().Lend(1, 100), true},
+		{"the change itself has it", NewLine().Lend(2, 100), false},
+		{"it is over", NewLine().Lend(1, 100-leaseTime), false},
+		{"its clock is ahead", NewLine().Lend(1, 101), false},
+	} {
+		if got := tc.line.IsLeased(2, 100); got != tc.want {
+			t.Errorf("%s: leased = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	line, c, _ := NewLine().Join("p", "w", 100)
+	if got := line.Lend(c.Number, 100).Stack(c.Number, Submission{SHA: "c"}); got.Lease != nil {
+		t.Errorf("the lease stays after the submission: %+v", got.Lease)
+	}
+}

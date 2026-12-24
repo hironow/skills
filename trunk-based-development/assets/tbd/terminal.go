@@ -129,6 +129,10 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 		return entry, "", errLineMoved
 	}
 
+	if state.line.IsLeased(entry.Number, time.Now().Unix()) {
+		time.Sleep(time.Second)
+		return entry, "", errLineMoved
+	}
 	if err := gitFetchCommit(t.root, place.Onto); err != nil {
 		return entry, "", err
 	}
@@ -148,7 +152,16 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 	return entry, "", errLineMoved
 }
 
+// push takes the lease first. GitHub starts a run for a new branch also when it refuses the push because somebody else wrote the
+// line, so only one terminal at a time may push one.
 func (t terminal) push(state lineState, line core.Line, number int, s core.Submission) (sub core.LineChange, wait string, err error) {
+	lease, err := pushLine(t.root, t.cfg.QueuePrefix, state, line.Lend(number, time.Now().Unix()))
+	switch {
+	case errors.Is(err, errLineMoved):
+		return sub, "", err
+	case err == nil:
+		state.Commit = lease
+	}
 	line = line.Stack(number, s)
 	sub = line.Changes[len(line.Changes)-1]
 	output, err := pushMove(t.root, t.cfg.QueuePrefix, state, line, s.SHA+":refs/heads/"+t.branchOf(sub))

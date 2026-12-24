@@ -61,30 +61,31 @@ func updateLine(root, queuePrefix string, change func(line core.Line) core.Line)
 		if state, err = readLine(root, queuePrefix); err != nil {
 			return err
 		}
-		if err = pushLine(root, queuePrefix, state, change(state.line)); !errors.Is(err, errLineMoved) {
+		if _, err = pushLine(root, queuePrefix, state, change(state.line)); !errors.Is(err, errLineMoved) {
 			return err
 		}
 	}
 	return err
 }
 
-// pushLine writes the state that follows from; the error is errLineMoved when from is not the latest any more.
-func pushLine(root, queuePrefix string, from lineState, line core.Line) error {
+// pushLine writes the state that follows from, and returns its commit. The error is errLineMoved when from is not the latest any
+// more.
+func pushLine(root, queuePrefix string, from lineState, line core.Line) (commit string, err error) {
 	if reflect.DeepEqual(from.line, line) {
-		return nil
+		return from.Commit, nil
 	}
-	commit, err := commitLine(root, from.Commit, line)
+	commit, err = commitLine(root, from.Commit, line)
 	if err != nil {
-		return err
+		return "", err
 	}
 	res, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", commit+":"+core.LineRef)
 	if err == nil {
-		return nil
+		return commit, nil
 	}
 	if now, readErr := readLine(root, queuePrefix); readErr == nil && now.Commit != from.Commit {
-		return errLineMoved
+		return "", errLineMoved
 	}
-	return gitFailure("push "+core.LineRef, res, err)
+	return "", gitFailure("push "+core.LineRef, res, err)
 }
 
 // pushWithLine pushes refs and the line that follows from. Either all of them move, or none. It leaves out the pre-push hook,

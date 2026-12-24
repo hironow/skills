@@ -568,6 +568,8 @@ terminal.go	terminal.submit	wait == ""	branch	orchestration: core.Place decided
 terminal.go	terminal.enter	!slices.Contains(state.Queued, core.SubmissionName(entry.Number, entry.SHA))	branch	orchestration: a withdrawn submission is cleared away before the change comes again
 terminal.go	terminal.submit	if stuck.SHA != ""	nesting	an empty commit means that nothing is stuck
 terminal.go	terminal.submit	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
+terminal.go	terminal.enter	state.line.IsLeased(entry.Number, time.Now().Unix())	pingpong	core tells whether another change has the lease
+terminal.go	terminal.push	line.Stack(number, s)	pingpong	the lease is written in between and changes nothing that core decides
 terminal_follow.go	follower.endedSilently	!run.over()	branch	I/O result: the run goes on
 terminal_follow.go	follower.endedSilently	core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())	pingpong	orchestration: the run and the check's config are read one after the other
 terminal_follow.go	follower.endedSilently	run.ID == 0	branch	I/O result: GitHub has no run

@@ -12,6 +12,8 @@ const (
 	LineVersion = 2
 
 	forgetAfter = 30 * 24 * 60 * 60
+	// leaseTime is longer than a push takes, and short enough to wait for a terminal that died.
+	leaseTime = 20
 )
 
 // Line holds every change that has a number, the submitted ones in the order in which they were submitted. Its JSON is the message of a commit on LineRef.
@@ -21,7 +23,14 @@ type Line struct {
 	Changes []LineChange `json:"changes"`
 	Freeze  *Freeze      `json:"freeze,omitempty"`
 	// LastCommand is the newest FreezeCommand that the line knows.
-	LastCommand int64 `json:"lastCommand,omitempty"`
+	LastCommand int64  `json:"lastCommand,omitempty"`
+	Lease       *Lease `json:"lease,omitempty"`
+}
+
+// Lease lets one change be submitted while the others wait. It only saves runs: the push that writes the line decides who won.
+type Lease struct {
+	Number int   `json:"number"`
+	Since  int64 `json:"since"`
 }
 
 // LineChange is one change. Its time is in Unix seconds.
@@ -52,6 +61,16 @@ const (
 )
 
 func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
+
+func (l Line) Lend(number int, now int64) Line {
+	l.Lease = &Lease{Number: number, Since: now}
+	return l
+}
+
+// IsLeased reports whether a change other than number has the lease. A time in the future comes from a wrong clock.
+func (l Line) IsLeased(number int, now int64) bool {
+	return l.Lease != nil && l.Lease.Number != number && l.Lease.Since <= now && now < l.Lease.Since+leaseTime
+}
 
 func (l Line) CheckVersion() error {
 	if l.Version != LineVersion {

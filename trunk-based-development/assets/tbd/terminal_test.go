@@ -84,6 +84,42 @@ func (tt trainTerminal) enterOnce(t *testing.T) (core.LineChange, error) {
 	return tt.submit(&c)
 }
 
+func TestTheTerminalThatLosesPushesNoBranch(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", "")
+	before := tt.remoteRef(t, core.LineRef)
+	tt.updateLine(t, func(l core.Line) core.Line { return l.Report(1, tt.shas[0], core.ResultPassed) })
+	after := tt.remoteRef(t, core.LineRef)
+	runGitOut(t, tt.bare, "update-ref", core.LineRef, before)
+	tt.duringThePush(t, "cat >> pushed\n[ -e won ] || git update-ref "+core.LineRef+" "+after+"\n: > won")
+	if _, err := tt.enterOnce(t); err != nil {
+		t.Fatalf("%v\n%s", err, tt.errOut)
+	}
+	pushed, err := os.ReadFile(filepath.Join(tt.bare, "pushed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(pushed), "refs/heads/queue/"); got != 1 {
+		t.Errorf("pushed %d queue branches, want only the one that got a place:\n%s", got, pushed)
+	}
+}
+
+func TestSubmitWaitsForTheLeaseOfAnother(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	var line core.Line
+	tt.updateLine(t, func(l core.Line) core.Line {
+		line = l.Lend(99, time.Now().Add(-18*time.Second).Unix())
+		return line
+	})
+	if _, err := tt.enterOnce(t); err != nil {
+		t.Fatalf("%v\n%s", err, tt.errOut)
+	}
+	if line.IsLeased(1, time.Now().Unix()) {
+		t.Error("submitted while another change had the lease")
+	}
+}
+
 func TestSubmit(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
