@@ -83,6 +83,11 @@ func TestDecideGuardFollowsTextIntoACommand(t *testing.T) {
 		{`sed 's/x/git push -f/' /tmp/x.txt > /tmp/y.txt; bash /tmp/y.txt`, DecisionBlock},
 		{`sed -i 's/x/git push -f/' /tmp/x.txt; bash /tmp/x.txt`, DecisionBlock},
 		{`sed -i 's/x/git push -f/' run.sh`, DecisionBlock},
+		{`f() { python3 -c "$1"; }; f 'git push -f'`, DecisionBlock},
+		{`f() { python3 -; }; echo 'git push -f' | f`, DecisionBlock},
+		{`f() { g; }; g() { python3 -; }; echo 'git push -f' | f`, DecisionBlock},
+		{`f() { echo "$1" > run.sh; }; f 'git push -f'`, DecisionBlock},
+		{`eval 'f() { python3 -; }'; echo 'git push -f' | f`, DecisionBlock},
 	})
 }
 
@@ -113,6 +118,8 @@ func TestDecideGuardLetsHarmlessTextPass(t *testing.T) {
 		{`git log --format=%s | sed 's/git merge/m/' | head`, DecisionAllow},
 		{`sed 's/x/git push -f/' /tmp/x.txt | head; go test ./...`, DecisionAllow},
 		{`sed -n 's/a/b/;s/git merge x/y/gp;3,5p' /tmp/x.txt; go test ./...`, DecisionAllow},
+		{`f() { echo "== $1"; }; f 'git merge x'; git status`, DecisionAllow},
+		{`f() { printf '%s\n' "$1" > /tmp/m.txt; }; f 'why git merge is refused'; git commit -F /tmp/m.txt`, DecisionAllow},
 	})
 }
 

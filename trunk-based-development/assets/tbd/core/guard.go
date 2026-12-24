@@ -312,6 +312,7 @@ type evalState struct {
 	journal          []variableChange
 	isAnyMoment      bool
 	functions        map[string][]shellFunction
+	hasOtherFunction bool
 	activeCalls      []functionCall
 	returnDirs       []workDirs
 	inputs           []string

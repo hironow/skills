@@ -27,6 +27,7 @@ type functionCall struct {
 // defineFunction adds a body that a name can have. A definition that surely runs
 // takes the others away.
 func (s *evalState) defineFunction(name string, fn shellFunction, isCertain bool) {
+	s.hasOtherFunction = s.hasOtherFunction || s.codeDepth > 0 || fn.isAlias
 	if isCertain && s.codeDepth == 0 {
 		s.functions[name] = nil
 	}

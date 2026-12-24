@@ -17,8 +17,9 @@ const (
 // place tells where the output of a command goes when the command itself does
 // not say it: isHeld into a value or out of a function, isWritten into a file.
 type place struct {
-	isHeld    bool
-	isWritten bool
+	isHeld       bool
+	isWritten    bool
+	isInFunction bool
 }
 
 // spelledCommand is a command as it stands in the script.
@@ -31,6 +32,7 @@ type spelledCommand struct {
 	assigned []Word
 	pipeline int
 	isLoud   bool
+	isCall   bool
 }
 
 // scriptText tells which texts of a script can become a command or a file.
@@ -49,7 +51,10 @@ type scriptText struct {
 func (s *evalState) linesToSearch(sc ScriptFacts) []string {
 	t := scriptText{loudPipes: map[int]bool{}, writingPipes: map[int]bool{}, isDataOnly: !s.writesNonData && !s.cwdUnresolved && !s.targetUnresolved}
 	t.commands = s.spellCommands(sc.Events, place{})
-	for _, c := range t.commands {
+	loudFunctions := s.hasOtherFunction || slices.ContainsFunc(t.commands, func(c spelledCommand) bool { return c.isInFunction && c.isLoud })
+	for i := range t.commands {
+		c := &t.commands[i]
+		c.isLoud = c.isLoud || c.isCall && loudFunctions
 		t.hasLoud = t.hasLoud || c.isLoud
 		t.isRedirected = t.isRedirected || c.name == "exec"
 		if c.pipeline > 0 {
@@ -158,12 +163,12 @@ func (s *evalState) spellCommands(events []ScriptEvent, at place) []spelledComma
 	for i := 0; i < len(events); i++ {
 		switch ev := events[i]; ev.Kind {
 		case EventDefine:
-			commands = append(commands, s.spellCommands(ev.Body, place{true, at.isWritten})...)
+			commands = append(commands, s.spellCommands(ev.Body, place{true, at.isWritten, true})...)
 			i += len(ev.Body) + 2
 		case EventLoop:
 			commands = append(commands, s.spellCommands(ev.Body, at)...)
 		case EventSubstitution:
-			commands = append(commands, s.spellCommands(ev.Body, place{true, at.isWritten})...)
+			commands = append(commands, s.spellCommands(ev.Body, place{true, at.isWritten, at.isInFunction})...)
 		case EventPipeline:
 			outer = append(outer, at)
 		case EventInput:
@@ -202,8 +207,11 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	c.name = commandName(s.goos, ev.Words[idx].Value)
 	c.isWritten = c.isWritten || c.name == "tee" && len(operands(c.args)) > 0 || c.name == "sed" && anyFlagMatches(c.args, patSedInPlace)
 	switch {
-	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || len(s.functions[c.name]) > 0 || setsDefault(c.args):
+	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || setsDefault(c.args):
 		c.isLoud = true
+	case len(s.functions[c.name]) > 0:
+		c.isCall, c.isHeld = true, true
+		c.texts = quotedRanges(c.args)
 	case c.name == "set" || c.name == "printf" && len(c.args) > 0 && strings.HasPrefix(c.args[0].Value, "-v"):
 	case c.name == "git":
 		c.args, c.isLoud = gitArguments(c.args)
