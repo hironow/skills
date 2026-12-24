@@ -202,7 +202,8 @@
 | 用語 | ID | 文脈 | 定義 | 定義依存 | 関連 |
 |---|---|---|---|---|---|
 | リリース | `release` | version | tbd の 1 つの版。OS と CPU ごとの tbd と、それを固定する lock からなる。 |  |  |
-| lock | `lock` | version | リポジトリが使うリリースと、その tbd の sha256 を書いたファイル (.tbd/tbd.lock)。リリースが作り、人は直さない。 | リリース |  |
+| 外から取る物 | `external` | version | リポジトリで tbd が動くのに要るが、リリースには入っていない物。gh と actions/checkout。 | リリース |  |
+| lock | `lock` | version | リポジトリが使うリリースとその tbd の sha256、外から取る物の版とハッシュを書いたファイル (.tbd/tbd.lock)。リリースが作り、人は直さない。 | リリース, 外から取る物 |  |
 | 入口の script | `shim` | version | lock が示す tbd を取り、sha256 が合う時だけ動かす script (.tbd/bin/tbd)。 | lock |  |
 | 雛形 | `template` | version | リリースがリポジトリに置くファイルの元。tbd の中にある。 | リリース | 入口の script |
 | リポジトリ自身の変更 | `ownChange` | version | リポジトリのファイルが、使っているリリースの雛形と違うこと。 | 雛形 |  |
@@ -218,4 +219,9 @@
 | 証明済み | 使っているリリースの雛形、リポジトリのファイル、新しい雛形の 3 つを比べるなら、直していないファイルは新しい雛形になり、直したファイルは、そのまま残るか、両方の変更を合わせるか、競合になる | 版上げ, リポジトリ自身の変更, 雛形, 競合 | Lean: `Glossary.TbdRelease.keeps_own_change` |
 | 反例あり | 知らない項目がある lock を断る tbd でも、項目が増えたリリースへ版上げできる | 版上げ, lock, リリース | Lean (否定を証明): `Glossary.TbdRelease.refusing_others_stops_the_upgrade` |
 | 証明済み | 別のリリースの lock から、tbd を取って確かめるのに要る項目だけを読むなら、項目が増えたリリースの lock も読め、要る項目が欠けた lock は断る | 版上げ, lock, リリース | Lean: `Glossary.TbdRelease.reads_every_release` |
+| 反例あり | リポジトリの workflow だけを lock の SHA にそろえて比べ、雛形に変更が無いファイルは書かなくても、lock と違う SHA は残らない | 版上げ, 外から取る物, lock | Lean (否定を証明): `Glossary.TbdRelease.unwritten_file_keeps_another_pin` |
+| 反例あり | リポジトリの workflow だけを lock の SHA にそろえて比べても、リポジトリ自身の変更が無いファイルは、そのまま新しい雛形になる | 版上げ, 外から取る物, リポジトリ自身の変更, 雛形 | Lean (否定を証明): `Glossary.TbdRelease.aligning_ours_alone_looks_like_an_own_change` |
+| 証明済み | 使っているリリースの雛形とリポジトリの workflow の両方を lock の SHA にそろえて比べ、そろえた内容を書くなら、lock と違う SHA は残らず、直していないファイルは新しい雛形になり、直したファイルは、そのまま残るか、両方の変更を合わせるか、競合になる | 版上げ, 外から取る物, リポジトリ自身の変更, 雛形, lock, 競合 | Lean: `Glossary.TbdRelease.aligning_both_leaves_one_pin` |
+| 反例あり | lock の項目が増える版上げで、lock と入口の script を別の commit に分けても、順番を選べば、どの commit でも tbd は動く | 版上げ, lock, 入口の script | Lean (否定を証明): `Glossary.TbdRelease.no_order_keeps_every_commit_running` |
+| 証明済み | lock と入口の script を 1 つの commit で替えるなら、lock の項目が増えても、どの commit でも tbd は動く | 版上げ, lock, 入口の script | Lean: `Glossary.TbdRelease.one_commit_keeps_running` |
 

@@ -9,7 +9,7 @@ import Glossary.Tbd
 namespace Glossary.TbdRelease
 
 inductive Term where
-  | release | lock | shim | template | ownChange | drift | conflict | upgrade
+  | release | external | lock | shim | template | ownChange | drift | conflict | upgrade
   deriving DecidableEq, Repr
 
 inductive Ctx where
@@ -25,9 +25,12 @@ def terms : List (Entry Term Ctx) := [
   { id := release, label := "リリース", context := .version,
     gloss := "tbd の 1 つの版。OS と CPU ごとの tbd と、それを固定する lock からなる。",
     anchors := [tbd "core/lock.go" "ReleaseRepo "] },
+  { id := external, label := "外から取る物", context := .version,
+    gloss := "リポジトリで tbd が動くのに要るが、リリースには入っていない物。gh と actions/checkout。",
+    defDeps := [release], anchors := [tbd "templates/shim/ensure-gh" "sha256 mismatch"] },
   { id := lock, label := "lock", context := .version,
-    gloss := "リポジトリが使うリリースと、その tbd の sha256 を書いたファイル (.tbd/tbd.lock)。リリースが作り、人は直さない。",
-    defDeps := [release], anchors := [tbd "core/lock.go" "type Lock struct {"] },
+    gloss := "リポジトリが使うリリースとその tbd の sha256、外から取る物の版とハッシュを書いたファイル (.tbd/tbd.lock)。リリースが作り、人は直さない。",
+    defDeps := [release, external], anchors := [tbd "core/lock.go" "type Lock struct {"] },
   { id := shim, label := "入口の script", context := .version,
     gloss := "lock が示す tbd を取り、sha256 が合う時だけ動かす script (.tbd/bin/tbd)。",
     defDeps := [lock], anchors := [tbd "templates/shim/tbd" "missing $lock"] },
@@ -58,14 +61,14 @@ inductive Action where
   deriving DecidableEq, Repr
 
 /-- 使っているリリースの雛形 `base`、リポジトリのファイル `ours`、新しいリリースの雛形 `theirs` から、扱いを決める。 -/
-def decideAction (base ours theirs : File) : Action :=
+def decideAction {α} [DecidableEq α] (base ours theirs : Option α) : Action :=
   if base = theirs ∨ ours = theirs then .keep
   else if ours = base then (if theirs = none then .delete else .write)
   else if base = none ∨ ours = none ∨ theirs = none then .conflict
   else .merge
 
 /-- 版上げの後のファイル。両方の変更を合わせる時と、人が決める時は `none`。 -/
-def after (a : Action) (ours theirs : File) : Option File :=
+def after {α} (a : Action) (ours theirs : Option α) : Option (Option α) :=
   match a with
   | .keep => some ours
   | .write | .delete => some theirs
@@ -134,6 +137,90 @@ theorem reads_every_release : ReadsEveryRelease := by
     simp only [readsTbdKeys, List.all_eq_true, List.contains_iff_mem] at h
     exact missing (h key needed)
 
+/-- `actions/checkout` を使う workflow。`pin` はその SHA、`text` はほかの部分。 -/
+structure Workflow where
+  pin : Nat
+  text : String
+  deriving DecidableEq, Repr
+
+/-- `actions/checkout` の SHA を、新しい lock の `pin` にそろえる。 -/
+def Workflow.align (pin : Nat) (w : Workflow) : Workflow := { w with pin }
+
+/-- リポジトリの workflow だけをそろえて決め、そのままでよいファイルは書かない。 -/
+def alignOurs (base ours theirs : Workflow) : Option (Option Workflow) :=
+  after (decideAction (some base) (some (ours.align theirs.pin)) (some theirs)) (some ours) (some theirs)
+
+/-- 古い雛形とリポジトリの workflow の両方をそろえて決め、そろえた内容を書く。 -/
+def alignBoth (base ours theirs : Workflow) : Option (Option Workflow) :=
+  after (decideAction (some (base.align theirs.pin)) (some (ours.align theirs.pin)) (some theirs))
+    (some (ours.align theirs.pin)) (some theirs)
+
+theorem unwritten_file_keeps_another_pin :
+    ¬ ∀ base ours theirs w, alignOurs base ours theirs = some (some w) → w.pin = theirs.pin :=
+  fun h => absurd (h ⟨0, ""⟩ ⟨1, ""⟩ ⟨0, ""⟩ ⟨1, ""⟩ (by decide)) (by decide)
+
+theorem aligning_ours_alone_looks_like_an_own_change :
+    ¬ ∀ base theirs, alignOurs base base theirs = some (some theirs) :=
+  fun h => absurd (h ⟨0, "a"⟩ ⟨1, "b"⟩) (by decide)
+
+def AligningBothLeavesOnePin : Prop :=
+  ∀ base ours theirs : Workflow,
+    (∀ w, alignBoth base ours theirs = some (some w) → w.pin = theirs.pin) ∧
+    (ours.text = base.text → alignBoth base ours theirs = some (some theirs)) ∧
+    (ours.text ≠ base.text →
+      alignBoth base ours theirs = some (some (ours.align theirs.pin)) ∨ alignBoth base ours theirs = none)
+
+theorem aligning_both_leaves_one_pin : AligningBothLeavesOnePin := by
+  intro base ours theirs
+  refine ⟨?_, ?_, ?_⟩
+  · intro w
+    unfold alignBoth decideAction
+    split
+    · rintro ⟨⟩; rfl
+    · split
+      · simp only [reduceCtorEq, ite_false, after, Option.some.injEq]
+        rintro rfl; rfl
+      · simp [after]
+  · intro same
+    have aligned : ours.align theirs.pin = base.align theirs.pin := by simp [Workflow.align, same]
+    unfold alignBoth decideAction
+    rw [aligned]
+    split
+    · rename_i kept
+      have : base.align theirs.pin = theirs := by simpa using kept
+      simp [after, this]
+    · simp [after]
+  · intro changed
+    have own : ours.align theirs.pin ≠ base.align theirs.pin := by simp [Workflow.align, changed]
+    unfold alignBoth decideAction
+    split
+    · simp [after]
+    · simp [own, after]
+
+/-- ある commit の、lock にある項目と、入口の script が知っている項目。 -/
+structure Checkout where
+  lock : List Key
+  known : List Key
+
+/-- 入口の script は、知らない項目がある lock も、知っている項目が欠けた lock も断る。 -/
+def Checkout.starts (c : Checkout) : Bool := c.lock.all c.known.contains && c.known.all c.lock.contains
+
+/-- 版上げを commit に分けた時の、途中の状態。 -/
+def lockFirst (old new : List Key) : Checkout := { lock := new, known := old }
+def shimFirst (old new : List Key) : Checkout := { lock := old, known := new }
+
+theorem no_order_keeps_every_commit_running :
+    ¬ ∀ added, (lockFirst (releaseLock []) (releaseLock added)).starts = true ∨
+      (shimFirst (releaseLock []) (releaseLock added)).starts = true :=
+  fun h => absurd (h [0]) (by decide)
+
+/-- lock と入口の script を同時に替えると、途中の状態は無い。前も後も、両方が同じリリースのもの。 -/
+def OneCommitKeepsRunning : Prop := ∀ added, Checkout.starts { lock := releaseLock added, known := releaseLock added } = true
+
+theorem one_commit_keeps_running : OneCommitKeepsRunning := by
+  intro added
+  simp [Checkout.starts]
+
 def claims : List (Claim Term) := [
   -- リポジトリ自身の変更
   { about := [upgrade, ownChange, template],
@@ -150,7 +237,28 @@ def claims : List (Claim Term) := [
       (∀ added, refusesOthers (releaseLock added) = true) refusing_others_stops_the_upgrade },
   { about := [upgrade, lock, release],
     statement := "別のリリースの lock から、tbd を取って確かめるのに要る項目だけを読むなら、項目が増えたリリースの lock も読め、要る項目が欠けた lock は断る",
-    verdict := .proved, evidence := .lean "Glossary.TbdRelease.reads_every_release" ReadsEveryRelease reads_every_release }
+    verdict := .proved, evidence := .lean "Glossary.TbdRelease.reads_every_release" ReadsEveryRelease reads_every_release },
+  -- 外から取る物
+  { about := [upgrade, external, lock],
+    statement := "リポジトリの workflow だけを lock の SHA にそろえて比べ、雛形に変更が無いファイルは書かなくても、lock と違う SHA は残らない",
+    verdict := .counterexample, evidence := .leanRefutes "Glossary.TbdRelease.unwritten_file_keeps_another_pin"
+      (∀ base ours theirs w, alignOurs base ours theirs = some (some w) → w.pin = theirs.pin) unwritten_file_keeps_another_pin },
+  { about := [upgrade, external, ownChange, template],
+    statement := "リポジトリの workflow だけを lock の SHA にそろえて比べても、リポジトリ自身の変更が無いファイルは、そのまま新しい雛形になる",
+    verdict := .counterexample, evidence := .leanRefutes "Glossary.TbdRelease.aligning_ours_alone_looks_like_an_own_change"
+      (∀ base theirs, alignOurs base base theirs = some (some theirs)) aligning_ours_alone_looks_like_an_own_change },
+  { about := [upgrade, external, ownChange, template, lock, conflict],
+    statement := "使っているリリースの雛形とリポジトリの workflow の両方を lock の SHA にそろえて比べ、そろえた内容を書くなら、lock と違う SHA は残らず、直していないファイルは新しい雛形になり、直したファイルは、そのまま残るか、両方の変更を合わせるか、競合になる",
+    verdict := .proved, evidence := .lean "Glossary.TbdRelease.aligning_both_leaves_one_pin" AligningBothLeavesOnePin aligning_both_leaves_one_pin },
+  -- lock と入口の script
+  { about := [upgrade, lock, shim],
+    statement := "lock の項目が増える版上げで、lock と入口の script を別の commit に分けても、順番を選べば、どの commit でも tbd は動く",
+    verdict := .counterexample, evidence := .leanRefutes "Glossary.TbdRelease.no_order_keeps_every_commit_running"
+      (∀ added, (lockFirst (releaseLock []) (releaseLock added)).starts = true ∨
+        (shimFirst (releaseLock []) (releaseLock added)).starts = true) no_order_keeps_every_commit_running },
+  { about := [upgrade, lock, shim],
+    statement := "lock と入口の script を 1 つの commit で替えるなら、lock の項目が増えても、どの commit でも tbd は動く",
+    verdict := .proved, evidence := .lean "Glossary.TbdRelease.one_commit_keeps_running" OneCommitKeepsRunning one_commit_keeps_running }
 ]
 
 def book : Book Term Ctx :=
