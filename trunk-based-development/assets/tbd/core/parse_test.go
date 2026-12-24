@@ -711,3 +711,13 @@ func TestParseGitBatch(t *testing.T) {
 		}
 	}
 }
+
+func TestFunctionBodyEndsBeforeTheNextCommand(t *testing.T) {
+	for _, src := range []string{"f() { a; } && b", "f() { a; } | b", "f() { a; } && b || c", "f() { a; }; b"} {
+		for _, ev := range ParseBashScript(src).Events {
+			if ev.Kind == EventDefine && len(ev.Body) != 1 {
+				t.Errorf("%s: the body has %d commands, want 1", src, len(ev.Body))
+			}
+		}
+	}
+}

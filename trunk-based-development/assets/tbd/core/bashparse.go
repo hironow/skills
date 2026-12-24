@@ -244,7 +244,8 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		}
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: name}}, Redirects: redirs, Assignments: assignments})
 	case *syntax.FuncDecl:
-		body := b.walkStmt(cmd.Body)
+		first, rest := splitFunctionBody(cmd.Body)
+		body := b.walkStmt(first)
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
 		if cmd.Name != nil {
 			out = append(out, ScriptEvent{Kind: EventDefine, Words: []Word{{Value: cmd.Name.Value}}, Body: body})
@@ -252,6 +253,7 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
 		out = append(out, body...)
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
+		out = append(out, b.walkStmts(rest)...)
 	case *syntax.CoprocClause:
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "coproc"}}})
 		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
@@ -262,6 +264,21 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		b.scanNode(cmd)
 	}
 	return out
+}
+
+// splitFunctionBody parts the body of a function from the commands behind it:
+// the parser takes `f() { a; } && b` as a function with the body `{ a; } && b`.
+func splitFunctionBody(body *syntax.Stmt) (first *syntax.Stmt, rest []*syntax.Stmt) {
+	for body != nil {
+		list, ok := body.Cmd.(*syntax.BinaryCmd)
+		if !ok {
+			break
+		}
+		rest = append(rest, list.Y)
+		body = list.X
+	}
+	slices.Reverse(rest)
+	return body, rest
 }
 
 // walkLoop puts the assignments of a loop in front of it, because each pass

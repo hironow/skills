@@ -249,6 +249,8 @@ func TestDecideGuardFollowsFunctionCalls(t *testing.T) {
 		{`g() { git "$@"; }; g status --short`, DecisionAllow},
 		{`p() { git push origin "$1"; }; p HEAD:refs/heads/queue/x`, DecisionAllow},
 		{`say() { echo "$@"; }; say -n x; git commit -m "x"`, DecisionAllow},
+		{`f() { cd .githooks; } && rm pre-push`, DecisionAsk},
+		{`f() { cd /tmp; } || rm .githooks/pre-push`, DecisionAsk},
 		{`f() { git commit -m "$1"; }; f "say -n"`, DecisionAllow},
 	})
 }
