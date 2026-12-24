@@ -81,3 +81,25 @@ func TestDecideGuardKnowsWhereReturnEndsNothing(t *testing.T) {
 		{`if true; then cd .githooks; exit; fi; rm pre-push`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardJudgesSubstitutionsInEveryPlace(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`a[$(rm .githooks/pre-push)]=1`, DecisionAsk},
+		{`a=([$(rm .githooks/pre-push)]=1)`, DecisionAsk},
+		{`a[$(git push origin "x" --force)]=1`, DecisionBlock},
+		{`case x in $(git push origin "x" --force)) ;; esac`, DecisionBlock},
+		{`case x in "$(rm .githooks/pre-push)") ;; esac`, DecisionAsk},
+		{`[[ -n $(git push origin "x" --force) ]]`, DecisionBlock},
+		{`echo "${a[$(git push origin "x" --force)]}"`, DecisionBlock},
+		{`echo "${x:$(git push origin "x" --force):1}"`, DecisionBlock},
+		{`echo "${x/$(git push origin "x" --force)/b}"`, DecisionBlock},
+		{`for ((i=$(git push origin "x" --force); i<1; i++)); do :; done`, DecisionBlock},
+		{`(( $(git push origin "x" --force) ))`, DecisionBlock},
+		{`let "x=$(git push origin "x" --force)"`, DecisionBlock},
+		{`select x in $(git push origin "x" --force); do break; done`, DecisionBlock},
+		{`cat < "$(git push origin "x" --force)"`, DecisionBlock},
+
+		{`a[$(git rev-parse --short HEAD)]=1`, DecisionAllow},
+		{`case $x in $(cat .githooks/pre-push)) ;; esac`, DecisionAllow},
+	})
+}

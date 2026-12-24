@@ -364,6 +364,9 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 	case *syntax.CaseClause:
 		b.scanNode(cmd.Word)
 		for _, item := range cmd.Items {
+			for _, pattern := range item.Patterns {
+				b.scanNode(pattern)
+			}
 			out = append(out, ScriptEvent{Kind: EventBranchEnter})
 			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(item.Stmts) })...)
 			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: b.areFinal(item.Stmts)})
@@ -465,11 +468,13 @@ func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {
 		switch {
 		case a.Array != nil:
 			for _, elem := range a.Array.Elems {
+				b.scanIndex(elem.Index)
 				words = append(words, b.convertWords([]*syntax.Word{elem.Value})...)
 			}
 		case a.Value != nil:
 			words = append(words, b.convertWord(a.Value))
 		}
+		b.scanIndex(a.Index)
 		if a.Append || a.Index != nil {
 			b.unknownNames = append(b.unknownNames, a.Name.Value)
 		}
@@ -479,6 +484,13 @@ func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {
 		})
 	}
 	return out
+}
+
+// scanIndex reads the substitutions in the index of an array.
+func (b *astBuilder) scanIndex(index syntax.ArithmExpr) {
+	if index != nil {
+		b.scanNode(index)
+	}
 }
 
 // isComputed reports whether a program or an operator makes a part of a word.
