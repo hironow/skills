@@ -57,7 +57,7 @@ func (t terminal) readChange() (change, error) {
 	if err != nil {
 		return change{}, err
 	}
-	messages, err := gitRun(defaultCmdTimeout, t.root, "log", "--no-show-signature", "--format=%B%x00", base+".."+head)
+	messages, err := gitRun(defaultCmdTimeout, t.root, "log", "--no-show-signature", "--format=%B%x00", base+".."+head, "--")
 	if err != nil {
 		return change{}, gitFailure("log", messages, err)
 	}

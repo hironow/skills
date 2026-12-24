@@ -85,8 +85,8 @@ func runOnRed(args []string, stderr io.Writer) int {
 		return core.ExitOK
 	}
 
-	alreadyRes, _ := gitRun(defaultCmdTimeout, root, "log", "--format=%B", redSHA+"..HEAD")
-	candRes, err := gitRun(defaultCmdTimeout, root, "rev-list", "--no-merges", base+".."+redSHA)
+	alreadyRes, _ := gitRun(defaultCmdTimeout, root, "log", "--format=%B", redSHA+"..HEAD", "--")
+	candRes, err := gitRun(defaultCmdTimeout, root, "rev-list", "--no-merges", base+".."+redSHA, "--")
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd on-red: rev-list failed\n")
 		return core.ExitViolation

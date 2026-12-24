@@ -51,9 +51,10 @@ func gitRevListReverse(root string, revArgs []string) ([]string, error) {
 	if len(revArgs) == 0 {
 		return nil, errors.New("rev-list arguments are required")
 	}
-	args := make([]string, 0, len(revArgs)+2)
+	args := make([]string, 0, len(revArgs)+3)
 	args = append(args, "rev-list", "--reverse")
 	args = append(args, revArgs...)
+	args = append(args, "--")
 	// gitRun returns a cmdResult value struct, never a nil pointer; stderr is safe to read on error
 	// nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable
 	res, err := gitRun(defaultCmdTimeout, root, args...)
