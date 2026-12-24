@@ -35,7 +35,7 @@ func sendsTexts(name string) bool {
 }
 
 // judgeTexts judges the arguments of a program that can be code for a shell. In
-// a program that is not known to run them, a text counts when it starts with a
+// a program that is not known to run them, a text counts when it starts with cd or a
 // command that changes files and names a guard rail.
 func (s *evalState) judgeTexts(name string, args []Word) {
 	switch {
@@ -56,7 +56,7 @@ func (s *evalState) judgeTexts(name string, args []Word) {
 		}
 		code := s.compiled(patBeforeCode).ReplaceAllString(strings.ReplaceAll(a.Value, "=exec=", "="), "")
 		first, _, _ := strings.Cut(code, " ")
-		isCode := runsTexts(name) || (isJudgedOperand(first) || isWriter(first)) && s.mentionsGuardPath(code)
+		isCode := runsTexts(name) || (first == "cd" || isJudgedOperand(first) || isWriter(first)) && s.mentionsGuardPath(code)
 		if !isCode {
 			continue
 		}

@@ -1,24 +1,37 @@
 package core
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
 )
 
 const (
+	quotes = "\"'`"
+
 	patAwkCommands    = `\bsystem *\(([^;}\n]*)|\|&? *("[^;}\n]*)|("[^;}\n|]*)\|&? *getline`
 	patAwkOutputs     = `\bprintf?\b[^;}\n]*?>>? *("[^;}\n]*)`
 	patAwkNamedOutput = `\{[^}]*\bprintf?\b[^;}\n"()]*>>? *[A-Za-z_]`
 	patAwkText        = `"((?:[^"\\]|\\.)*)"|[^" \t()]+`
-	patChangesFiles   = `(?i)write|appendFile|unlink|\bos\.(remove|replace|exec)|\.?remove(Sync|_file|_dir|-Item)?\b *\(?["']|\bDeno\.remove|(Remove|Move|Copy|New|Rename|Set|Clear)-(Item|Content)|Add-Content|Out-File|delete *[( ]*["']|rename|rmtree|rmdir|\brm(Sync)?\b|shutil\.(move|copy|rmtree|chown|unpack|make)|copyFile|\bcp(Sync)?\(|chmod|\.touch|mkdir|makedirs|truncate|symlink|system *\(|spawn\w* *\(|subprocess(\.| import)|exec(Sync|File)\w* *\(|popen *\(|file_put|FileUtils|\b(del|erase|ren|rd|move|copy)\s|open\w* *\([^)]*, *(mode *= *)?["'] *\+?[wax>]`
+	patChangesFiles   = `(?i)write|appendFile|unlink|\bos\.(remove|replace|exec)|\b(os|shutil) import [^\n;]*\b(remove|replace|exec|system|popen|move|copy|chown|unpack|make)|getattr\( *(os|shutil|subprocess)\b|__import__|importlib|\.?remove(Sync|_file|_dir|-Item)?\b *\(?["']|\bDeno\.remove|(Remove|Move|Copy|New|Rename|Set|Clear)-(Item|Content)|Add-Content|Out-File|delete *[( ]*["']|rename|rmtree|rmdir|\brm(Sync)?\b|shutil\.(move|copy|rmtree|chown|unpack|make)|copyFile|\bcp(Sync)?\(|chmod|\.touch|mkdir|makedirs|truncate|symlink|file_put|FileUtils|\b(del|erase|ren|rd|move|copy)\s|open\w* *\([^)]*, *(mode *= *)?["'] *\+?[wax>]`
 	patPrints         = `(?i)std(out|err)\.(buffer\.)?write`
 	patText           = `[rbfuRBFU]{0,2}(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')`
 	patOnlyReads      = `(?:\b(?:open|readFile(?:Sync)?|readdir(?:Sync)?|File\.read|file_get_contents|listdir|exists(?:Sync)?|isfile|isdir|stat(?:Sync)?|getmtime|getsize) *\( *` +
 		patText + ` *(?:, *(?:encoding *= *)?["'](?:rb?|rt|(?i:utf-?8))["'] *)*\)|\b(?:Path|Bun\.file)\( *` + patText + ` *\)\.(?:read_text|read_bytes|exists|is_file|is_dir|stat|text|json)\b)`
-	patProgramCall = `(?:\bsubprocess\.\w+|\bos\.(?:system|popen|exec\w*)|(?:child_process["')]*|\bcp|\bBun)\.(?:exec|spawn)\w*|(?:^|[^-.\w])(?:run|call|check_call|check_output|system|popen|Popen|shell_exec|passthru|exec|execSync|execFile|execFileSync|spawn|spawnSync))` +
-		`[\s(]*((?:` + patText + `\s*,\s*)?\[\s*` + patText + `(?:\s*,\s*(?:` + patText + `|[A-Za-z_][\w.]*))*|` + patText + `(?:\s*,\s*` + patText + `)*)`
-	patCallItem = patText + `|[A-Za-z_][\w.]*`
+	patCallText    = "(?:" + patText + "|`(?:[^`\\\\]|\\\\.)*`)"
+	patProgramCall = `(?:\bsubprocess\.\w+|\bos\.(?:system|popen|exec\w*)|(?:^|[^-\w])(?:run|call|check_call|check_output|create_subprocess_exec|create_subprocess_shell|system|popen|Popen|shell_exec|passthru|exec|execSync|execFile|execFileSync|spawn|spawnSync|chdir))` +
+		`[\s(]*((?:` + patCallText + `\s*,\s*)?\[\s*` + patCallText + `(?:\s*,\s*(?:` + patCallText + `|[A-Za-z_][\w.]*))*|` + patCallText + `(?:\s*,\s*` + patCallText + `)*)`
+	patCallItem     = patCallText + `|[A-Za-z_][\w.]*`
+	patCallEnd      = `^\s*(?:(\)|\]\s*[,)]|,\s*(?:\w+\s*=|[{()]|function\b|async\b))|[;\n}]|$)`
+	patCallDir      = `^[^()]{0,500}?\bcwd["']?\s*[=:]\s*(` + patCallText + `|[A-Za-z_][\w.]*)`
+	patCommandList  = `\[\s*(` + patCallText + `(?:\s*,\s*(?:` + patCallText + `|[A-Za-z_][\w.]*))+)`
+	patRunsPrograms = `(?i)subprocess(\.(run|call|check_|popen|get)|_| import)|child_process["')]*\.(exec|spawn|fork)|exec(Sync|File)\w* *\(|(^|[^.\w])exec *\(|spawn\w* *\(|system *\(|popen *\(|\bDeno\.(run|Command)`
+	patReadHandle   = `\bfileno\b|\.(name|fd)\b`
+	patNodeNames    = `\{[^{}]*\} *= *(?:await +)?(?:require|import)\b`
+	patOtherNames   = `\b(\w+) +as +([A-Za-z_]\w*)|\b([A-Za-z_]\w*) *(?:=|\bfrom\b) *(?:await +)?(?:(?:require|import) *\( *)?["'](?:node:)?(child_process)["']|\b([A-Za-z_]\w*) *= *((?:subprocess|os)\.\w+) *(?:[;\n]|$)`
+	patProgramNames = `^(subprocess|os|shutil|child_process|run|call|check_call|check_output|system|popen|Popen|exec\w*|spawn\w*|(subprocess|os)\.\w+)$`
+	patCalledName   = `[A-Za-z_]\w*[.(]`
 )
 
 // judgeAwk judges the commands that an awk program runs and the files that it
@@ -92,12 +105,19 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 	if !s.spend(len(code)) {
 		return
 	}
-	code = s.judgeProgramCalls(name, code)
+	code, hasUnread := s.judgeProgramCalls(name, s.withRealNames(code))
+	runsPrograms := hasUnread || s.compiled(patRunsPrograms).MatchString(withoutLongTexts(code))
+	if runsPrograms {
+		s.judgeHeldCommands(code)
+	}
 	if !namesGuardDir(code) {
 		return
 	}
-	code = s.compiled(patOnlyReads).ReplaceAllString(s.compiled(patPrints).ReplaceAllString(code, ""), "")
-	if !s.compiled(patChangesFiles).MatchString(code) {
+	code = s.compiled(patPrints).ReplaceAllString(code, "")
+	if !s.compiled(patReadHandle).MatchString(code) {
+		code = s.compiled(patOnlyReads).ReplaceAllString(code, "")
+	}
+	if !runsPrograms && !s.compiled(patChangesFiles).MatchString(code) {
 		return
 	}
 	switch strings.TrimSuffix(name, ".exe") {
@@ -105,6 +125,20 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 		s.writeNamedRails(strings.FieldsFunc(slashPath("windows", code), func(r rune) bool { return strings.ContainsRune("\"'`<>;,() \n", r) }))
 	default:
 		s.writeNamedRails(append(quotedTexts(code), wordValues(args)...))
+	}
+}
+
+// judgeHeldCommands judges the texts and the lists of a code that can be the
+// commands of its calls.
+func (s *evalState) judgeHeldCommands(code string) {
+	var texts []Word
+	for _, text := range quotedTexts(code) {
+		texts = append(texts, Word{Value: text})
+	}
+	s.judgeTexts("", texts)
+	for _, m := range outsideTexts(s.compiled(patCommandList).FindAllStringSubmatchIndex(code, -1), textSpans(code)) {
+		command, _ := commandOfCall(s.compiled(patCallItem).FindAllString(code[m[2]:m[3]], -1))
+		s.judgeShellCode([]Word{{Value: command}})
 	}
 }
 
@@ -118,9 +152,37 @@ func (s *evalState) writeNamedRails(texts []string) {
 	}
 }
 
+// withRealNames undoes the other names that a code gives to the modules and the
+// functions that run programs or change files.
+func (s *evalState) withRealNames(code string) string {
+	code = s.compiled(patNodeNames).ReplaceAllStringFunc(code, func(names string) string { return strings.ReplaceAll(names, ":", " as ") })
+	realNames := map[string]string{}
+	for _, m := range s.compiled(patOtherNames).FindAllStringSubmatch(code, -1) {
+		if realName := m[1] + m[4] + m[6]; s.compiled(patProgramNames).MatchString(realName) {
+			realNames[m[2]+m[3]+m[5]] = realName
+		}
+	}
+	if len(realNames) == 0 {
+		return code
+	}
+	rename := func(called string) string {
+		at := len(called) - 1
+		return cmp.Or(realNames[called[:at]], called[:at]) + called[at:]
+	}
+	var renamed strings.Builder
+	last := 0
+	for _, span := range append(textSpans(code), textSpan{len(code), len(code)}) {
+		renamed.WriteString(s.compiled(patCalledName).ReplaceAllStringFunc(code[last:span.start], rename))
+		renamed.WriteString(code[span.start:span.end])
+		last = span.end
+	}
+	return renamed.String()
+}
+
 // judgeProgramCalls judges the commands that a code in another language runs, and
-// returns the code without those that it could read as a whole.
-func (s *evalState) judgeProgramCalls(name, code string) string {
+// returns the code without those that it could read as a whole. hasUnread reports
+// whether there are others.
+func (s *evalState) judgeProgramCalls(name, code string) (rest string, hasUnread bool) {
 	spans := textSpans(code)
 	for _, span := range spans {
 		isShell := span.start > 1 && code[span.start-2] == '$' || name == "perl" || name == "ruby" || name == "php"
@@ -128,23 +190,39 @@ func (s *evalState) judgeProgramCalls(name, code string) string {
 			s.judgeShellCode([]Word{{Value: code[span.start:span.end]}})
 		}
 	}
-	var rest strings.Builder
-	last := 0
-	for _, m := range s.compiled(patProgramCall).FindAllStringSubmatchIndex(code, -1) {
-		for len(spans) > 0 && spans[0].end <= m[2] {
-			spans = spans[1:]
-		}
-		if len(spans) > 0 && spans[0].start <= m[0] {
+	var kept strings.Builder
+	last, changesDir := 0, ""
+	for _, m := range outsideTexts(s.compiled(patProgramCall).FindAllStringSubmatchIndex(code, -1), spans) {
+		opening, call, after := code[m[0]:m[2]], code[m[2]:m[3]], code[m[3]:]
+		items := s.compiled(patCallItem).FindAllString(call, -1)
+		if strings.Contains(opening, "chdir") {
+			dir, _ := wordOfItem(items[0])
+			changesDir = "cd " + dir + " && "
 			continue
 		}
-		command, isWhole := commandOfCall(s.compiled(patCallItem).FindAllString(code[m[2]:m[3]], -1))
-		s.judgeShellCode([]Word{{Value: command}})
-		if isWhole {
-			rest.WriteString(code[last:m[0]])
-			last = m[1]
+		command, isWhole := commandOfCall(items)
+		end := s.compiled(patCallEnd).FindStringSubmatchIndex(after)
+		if end == nil || end[2] < 0 && strings.HasSuffix(strings.TrimSpace(opening), "(") {
+			isWhole = false
+			if call[0] == '[' || strings.HasPrefix(strings.TrimLeft(after, " \t\n"), ",") {
+				command += " "
+			}
+			command += "$argument"
 		}
+		before := changesDir
+		if in := s.compiled(patCallDir).FindStringSubmatch(after); in != nil {
+			dir, _ := wordOfItem(in[1])
+			before += "cd " + dir + " && "
+		}
+		s.judgeShellCode([]Word{{Value: before + command}})
+		if !isWhole {
+			hasUnread = true
+			continue
+		}
+		kept.WriteString(code[last:m[0]])
+		last = m[1]
 	}
-	return rest.String() + code[last:]
+	return kept.String() + code[last:], hasUnread
 }
 
 // commandOfCall returns the shell command for the arguments of a call: one text is
@@ -154,25 +232,60 @@ func commandOfCall(items []string) (command string, isWhole bool) {
 	isWhole = true
 	words := make([]string, len(items))
 	for i, item := range items {
-		start := strings.IndexAny(item, `"'`)
-		if start < 0 {
-			words[i], isWhole = `"$argument"`, false
-			continue
-		}
-		text := unescape(item[start+1 : len(item)-1])
-		isWhole = isWhole && !strings.ContainsAny(text, "{$%#")
-		words[i] = quoteWord(text)
-		if len(items) == 1 {
-			words[i] = text
-		}
+		word, isKnown := wordOfItem(item)
+		words[i], isWhole = word, isWhole && isKnown
+	}
+	if start := strings.IndexAny(items[0], quotes); len(items) == 1 && start >= 0 {
+		return unescape(items[0][start+1 : len(items[0])-1]), isWhole
 	}
 	return strings.Join(words, " "), isWhole
+}
+
+// wordOfItem returns the shell word for an item of a call. isKnown is false when
+// only the run knows a part of it.
+func wordOfItem(item string) (word string, isKnown bool) {
+	start := strings.IndexAny(item, quotes)
+	if start < 0 {
+		return `"$argument"`, false
+	}
+	text := unescape(item[start+1 : len(item)-1])
+	hasValues := strings.ContainsAny(item[:start], "fF") && strings.Contains(text, "{") || strings.Contains(text, "$") || strings.Contains(text, "#{")
+	return quoteWord(text), !hasValues
 }
 
 // textSpan is where a text stands in a code, without its quotes.
 type textSpan struct{ start, end int }
 
+// outsideTexts returns the matches whose first group stands outside the texts.
+func outsideTexts(matches [][]int, texts []textSpan) [][]int {
+	var outside [][]int
+	for _, m := range matches {
+		for len(texts) > 0 && texts[0].end <= m[2] {
+			texts = texts[1:]
+		}
+		if len(texts) == 0 || texts[0].start > m[2] {
+			outside = append(outside, m)
+		}
+	}
+	return outside
+}
+
+// withoutLongTexts returns a code without its texts of several words and those
+// that hold code.
+func withoutLongTexts(code string) string {
+	var short strings.Builder
+	last := 0
+	for _, span := range textSpans(code) {
+		if strings.ContainsAny(code[span.start:span.end], " (\n") {
+			short.WriteString(code[last:span.start])
+			last = span.end
+		}
+	}
+	return short.String() + code[last:]
+}
+
 // quotedTexts returns the texts in quotes that a code in a common language holds.
+
 func quotedTexts(code string) []string {
 	spans := textSpans(code)
 	texts := make([]string, len(spans))
@@ -187,7 +300,7 @@ func quotedTexts(code string) []string {
 func textSpans(code string) []textSpan {
 	var spans []textSpan
 	for i := 0; i < len(code); i++ {
-		if strings.IndexByte("\"'`", code[i]) < 0 {
+		if strings.IndexByte(quotes, code[i]) < 0 {
 			continue
 		}
 		quote, long := code[i:i+1], strings.Repeat(code[i:i+1], 3)

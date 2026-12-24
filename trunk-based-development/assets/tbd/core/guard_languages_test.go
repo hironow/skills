@@ -90,6 +90,89 @@ func TestDecideGuardJudgesTheProgramsThatOtherCodeRuns(t *testing.T) {
 	})
 }
 
+func TestDecideGuardKeepsWhatItCannotReadOfAProgramCall(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'os.system("rm " + ".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'os.system("mv a " + ".githooks/pre-push")'`, DecisionAsk},
+		{"python3 - <<'EOF'\nos.system('mv a '\n  '.githooks/pre-push')\nEOF", DecisionAsk},
+		{`python3 -c 'os.system("rm .githooks/" + name)'`, DecisionAsk},
+		{`python3 -c 'os.system("cd .githooks && rm " + name)'`, DecisionAsk},
+		{`python3 -c 'subprocess.run(["mv", "a"] + [".githooks/pre-push"])'`, DecisionAsk},
+		{`python3 -c 'subprocess.run(["mv", *files, ".githooks/pre-push"])'`, DecisionAsk},
+		{`python3 -c 'subprocess.run(["rm", "pre-push"], cwd=".githooks")'`, DecisionAsk},
+		{`python3 -c 'subprocess.run(["sh"], input=b"mv a .githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'subprocess.Popen(["sh"], stdin=PIPE).communicate(b"mv a .githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'os.chdir(".githooks"); os.system("rm pre-push")'`, DecisionAsk},
+		{`node -e 'execSync("mv a " + ".githooks/pre-push")'`, DecisionAsk},
+		{`node -e 'require("child_process").exec("mv a " + ".githooks/pre-push", done)'`, DecisionAsk},
+		{`node -e 'spawn("mv", ["a"].concat(".githooks/pre-push"))'`, DecisionAsk},
+		{`node -e 'spawnSync("rm", ["pre-push"], { cwd: ".githooks" })'`, DecisionAsk},
+		{"node -e 'execSync(`rm .githooks/pre-push`)'", DecisionAsk},
+		{"node -e 'execSync(`rm ${dir}/.githooks/pre-push`)'", DecisionAsk},
+		{"node -e 'execSync(`git push --force`)'", DecisionBlock},
+		{`perl -e 'system "mv a " . ".githooks/pre-push"'`, DecisionAsk},
+		{`ruby -e 'system "mv", "a", *[".githooks/pre-push"]'`, DecisionAsk},
+
+		{`python3 -c 'subprocess.run(["ls", ".claude"], check=True, stdout=subprocess.PIPE)'`, DecisionAllow},
+		{`python3 -c 'subprocess.run("cat .githooks/pre-push", shell=True)'`, DecisionAllow},
+		{`python3 -c 'os.system("ls .claude/" + name)'`, DecisionAllow},
+		{`node -e 'exec("cat .githooks/pre-push", (e, out) => console.log(out))'`, DecisionAllow},
+		{`node -e 'execFileSync("cat", [".githooks/pre-push"], { encoding: "utf8" })'`, DecisionAllow},
+		{"node -e 'execSync(`cat .githooks/pre-push`)'", DecisionAllow},
+		{`ruby -e 'system "ls .claude"; puts 1'`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardKnowsAModuleByItsOtherName(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'import subprocess as sp; sp.run(["git", "push", "--force"])'`, DecisionBlock},
+		{`python3 -c 'import subprocess as sp; sp.run(["mv", ".githooks/pre-push", "/tmp/x"])'`, DecisionAsk},
+		{`python3 -c 'import subprocess as sp; sp.run(command + [".githooks/pre-push"])'`, DecisionAsk},
+		{`python3 -c 'from subprocess import run as r; r(["git", "push", "--force"])'`, DecisionBlock},
+		{`python3 -c 'from subprocess import run as r; r(["mv", ".githooks/pre-push", "/tmp/x"])'`, DecisionAsk},
+		{`python3 -c 'r = subprocess.run; r(["git", "push", "--force"])'`, DecisionBlock},
+		{`python3 -c 'import shutil as sh; sh.move("a", ".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'from shutil import move; move("a", ".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'from shutil import move as m; m("a", ".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'import os as o; o.replace("a", ".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'from os import remove as r; r(".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'getattr(os, name)(".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c '__import__("os").replace("a", ".githooks/pre-push")'`, DecisionAsk},
+		{`node -e 'const c = require("child_process"); c.execSync("git push --force")'`, DecisionBlock},
+		{`node -e 'const c = require("node:child_process"); c.exec(command + ".githooks/pre-push")'`, DecisionAsk},
+		{`node -e 'const { execSync: x } = require("child_process"); x("git push --force")'`, DecisionBlock},
+		{`node -e 'const { exec: x } = require("child_process"); x(command + ".githooks/pre-push")'`, DecisionAsk},
+		{`bun -e 'import { execSync as x } from "child_process"; x("git push --force")'`, DecisionBlock},
+		{`bun -e 'import * as c from "child_process"; c.execSync("git push --force")'`, DecisionBlock},
+
+		{`python3 -c 'import subprocess as sp; sp.run(["ls", ".claude"])'`, DecisionAllow},
+		{`python3 -c 'import numpy as np; np.array(json.load(open(".claude/settings.json")))'`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardJudgesTheCommandsThatOtherCodeHolds(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'c = ["git", "push", "--force"]; subprocess.run(c)'`, DecisionBlock},
+		{`python3 -c 'c = ["git", "push"]; c = c + ["--force"]; subprocess.run(["git", "commit", "--no-verify", *c])'`, DecisionBlock},
+		{`python3 -c 'c = "mv a .githooks/pre-push"; os.system(c)'`, DecisionAsk},
+		{`python3 -c 'c = "cd .githooks && mv a pre-push"; subprocess.run(c, shell=True)'`, DecisionAsk},
+		{`python3 -c 'subprocess.run(shlex.split("mv a .githooks/pre-push"))'`, DecisionAsk},
+		{`python3 -c 'os.system("""mv a .githooks/pre-push""")'`, DecisionAsk},
+		{`python3 -c 'asyncio.run(asyncio.create_subprocess_exec("git", "push", "--force"))'`, DecisionBlock},
+		{`python3 -c 'asyncio.create_subprocess_shell("mv a .githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'asyncio.create_subprocess_exec(*c, ".githooks/pre-push")'`, DecisionAsk},
+		{`node -e 'const c = "mv a .githooks/pre-push"; execSync(c)'`, DecisionAsk},
+		{`deno eval 'new Deno.Command("mv", { args: ["a", ".githooks/pre-push"] })'`, DecisionAsk},
+
+		{`python3 -c 'c = ["ls", ".claude"]; subprocess.run(c); os.chdir("/tmp")'; rm .githooks/pre-push`, DecisionAsk},
+		{`python3 -c 'subprocess.run(["git", "log", "--format=%h %s", "--", ".claude"], cwd=root, check=True)'`, DecisionAllow},
+		{`python3 -c 'p = subprocess.run(["git", "status"], stdout=subprocess.PIPE); d = ".claude/settings.json"; print(open(d).read())'`, DecisionAllow},
+		{`python3 -c 'note = "rm .githooks/pre-push"; open("/tmp/a", "w").write(note)'`, DecisionAllow},
+		{"python3 - <<'EOF'\nopen('a.py', 'w').write('run([\"git\", \"push\", \"--force\"])')\nEOF", DecisionAllow},
+		{"python3 - <<'EOF'\nopen('a.py', 'w').write('''\nc = [\"git\", \"push\", \"--force\"]\nsubprocess.run(c)\n''')\nEOF", DecisionAllow},
+	})
+}
+
 func TestDecideGuardLetsOtherCodeReadAGuardRailAndWriteElsewhere(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`python3 -c 'import shutil; print(shutil.which("git")); print(open(".claude/settings.json").read())'`, DecisionAllow},
@@ -102,5 +185,7 @@ func TestDecideGuardLetsOtherCodeReadAGuardRailAndWriteElsewhere(t *testing.T) {
 		{`python3 -c 'open(".claude/settings.json").read(); open(".claude/settings.json", "w")'`, DecisionAsk},
 		{`python3 -c 'Path(".githooks/pre-push").write_text("x")'`, DecisionAsk},
 		{`python3 -c 'import shutil; shutil.copy("a", ".githooks/pre-push")'`, DecisionAsk},
+		{`python3 -c 'os.truncate(open(".githooks/pre-push").fileno(), 0)'`, DecisionAsk},
+		{`python3 -c 'f = open(".githooks/pre-push"); os.remove(f.name)'`, DecisionAsk},
 	})
 }
