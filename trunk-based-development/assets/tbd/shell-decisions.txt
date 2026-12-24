@@ -483,17 +483,6 @@ git.go	gitContents	if len(res.stdout) >= maxStdoutBytes	nesting	process adapter:
 git.go	gitContents	len(res.stdout) >= maxStdoutBytes	branch	process adapter: the output is cut at this length, and a part of it proves nothing
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
-lander.go	lander.enter	if l.noWait	nesting	orchestration: --no-wait returns instead of waiting for the turn or for the run
-lander.go	lander.enter	joined.number == 0	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again
-lander.go	lander.enter	l.noWait	branch	orchestration: --no-wait returns instead of waiting for the turn or for the run
-lander.go	lander.enter	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
-lander.go	lander.enter	switch entry.Outcome	nesting	orchestration: does what core.Line.Enter decided: watch the run, stop, push, or wait
-lander.go	lander.enter	switch entry.Outcome	switch	orchestration: does what core.Line.Enter decided: watch the run, stop, push, or wait
-lander.go	lander.land	sub == nil	branch	orchestration: nothing is in the queue, so there is no run to watch
-lander.go	lander.enter	failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
-lander.go	lander.enter	joined.number == 0 || failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
-lander.go	lander.enter	entry.Why != told	branch	report: prints what the change waits for only when that changed
-lander.go	lander.enter	if entry.Why != told	nesting	report: prints what the change waits for only when that changed
 stack.go	gitRebaseOn	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; CheckVersion judges what was read from it
@@ -548,7 +537,6 @@ stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of 
 stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error
 stack.go	gitCopyCommit	strings.TrimSpace(string(signs.stdout)) == "true"	branch	adapter: git commit-tree does not read commit.gpgSign, so the shell passes -S as git rebase would sign
 stack.go	gitStack	onto == base	branch	adapter: the commits already are where they should be
-submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
 cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
 cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name
 terminal.go	terminal.build	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started

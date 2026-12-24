@@ -11,6 +11,9 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
+// commandMemory is how long a command counts that nobody could write into the line. After that the line alone knows.
+const commandMemory = 7 * 24 * time.Hour
+
 // settler clears the line one move after the other: it lands what passed and takes out what cannot land.
 type settler struct {
 	root, slug string
