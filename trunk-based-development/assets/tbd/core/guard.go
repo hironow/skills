@@ -845,12 +845,11 @@ func (s *evalState) judgeWorktree(args []Word) {
 	}
 }
 
-// splitFlags separates the flags before -- from the operands. The word after a
-// flag that matches takesValue is neither.
 // splitFlags parts the flags of a command from its other words. A flag that
 // matches takesValue takes the next word.
 func splitFlags(args []Word, takesValue string) (flags []string, rest []Word) {
 	var reTakesValue *regexp.Regexp
+	rest = make([]Word, 0, len(args))
 	valueNext := false
 	for i, a := range args {
 		switch {

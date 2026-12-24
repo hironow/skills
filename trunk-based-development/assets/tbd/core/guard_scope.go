@@ -29,6 +29,9 @@ func (s *evalState) setCurrent(name string, values [][]string, isLost bool) {
 
 // keepValue adds a value to those that a variable can have.
 func (s *evalState) keepValue(name string, value []string) {
+	if !s.spend(len(s.values[name]) / 4) {
+		return
+	}
 	s.values[name] = s.withValue(name, s.values[name], value)
 	if n := len(s.current[name]); n == 0 || !slices.Equal(s.current[name][n-1], value) {
 		s.setCurrent(name, s.withValue(name, s.current[name], value), false)

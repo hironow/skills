@@ -67,12 +67,12 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 	for _, r := range ev.Redirects {
 		words = append(words, r.Target)
 	}
-	start := s.workDirs
+	start, printed := s.workDirs, len(s.printed)
 	if s.judgeKnownForms(ev, words) {
 		return
 	}
 	after := s.workDirs
-	s.workDirs = start
+	s.workDirs, s.printed = start, s.printed[:printed]
 	s.judgeForms(ev, newValueForms(words, s.valuesOf))
 	s.workDirs = after.or(s.workDirs)
 }
@@ -390,7 +390,7 @@ func (f valueForms) sizeOf(words []Word, round int) int {
 		size += len(w.Value) + 1
 		for _, e := range w.Expansions {
 			for _, field := range f.pick(e, round) {
-				size += len(field) + wordCost
+				size += len(field) + wordCost*(1+strings.Count(field, " "))
 			}
 		}
 	}
@@ -442,6 +442,7 @@ func fillWord(w Word, valueOf func(Expansion) []string) []Word {
 		case !e.EachField:
 			value = []string{strings.Join(value, " ")}
 		}
+		words = slices.Grow(words, len(value))
 		for i, field := range value {
 			if i > 0 {
 				end()

@@ -1,10 +1,10 @@
 package core
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 type guardCase struct {
@@ -125,15 +125,13 @@ func TestDecideGuardBoundsNestedCode(t *testing.T) {
 			break
 		}
 	}
-	start := time.Now()
-	checkGuardCases(t, []guardCase{
-		{strings.Repeat("bash -c 'echo a; echo b'; ", 600), DecisionAllow},
-		{strings.Repeat("echo 'echo a';\n", 4000) + "echo b | sh", DecisionAllow},
+	checkWork(t, "nested code", func() {
+		checkGuardCases(t, []guardCase{
+			{strings.Repeat("bash -c 'echo a; echo b'; ", 600), DecisionAllow},
+			{strings.Repeat("echo 'echo a';\n", 4000) + "echo b | sh", DecisionAllow},
+		})
+		DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: code, Script: ParseBashScript(code)})
 	})
-	DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: code, Script: ParseBashScript(code)})
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("nested code took %v", took)
-	}
 }
 
 func TestDecideGuardReadsCommandsBehindCommands(t *testing.T) {
@@ -229,6 +227,24 @@ func numberedWords(n int) string {
 	return words.String()
 }
 
+// maxWorkBytes is about what the guard allocates in half a second.
+const maxWorkBytes = 300 << 20
+
+// checkWork reports a function that does too much work for one command. What it
+// allocates tells that whatever else the computer does.
+func checkWork(t *testing.T, name string, work func()) {
+	t.Helper()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	work()
+	runtime.ReadMemStats(&after)
+	size := after.TotalAlloc - before.TotalAlloc
+	t.Logf("%s: %d MB", name, size>>20)
+	if size > maxWorkBytes {
+		t.Errorf("%s: %d MB of work", name, size>>20)
+	}
+}
+
 func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 	manyValues := "for a in" + numberedWords(256)
 	for name, command := range map[string]string{
@@ -248,13 +264,11 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"many removed files":      strings.Repeat("rm"+strings.Repeat(" a", 7000)+"\n", 4),
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
-		start := time.Now()
-		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
-		ResolveGuardLookups(in)
-		DecideGuard(in)
-		if took := time.Since(start); took > time.Second {
-			t.Errorf("%s: %d bytes took %v", name, len(command), took)
-		}
+		checkWork(t, name, func() {
+			in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
+			ResolveGuardLookups(in)
+			DecideGuard(in)
+		})
 	}
 }
 
@@ -365,14 +379,12 @@ git -C "$S/new/skills" cat-file -e "$h" 2>/dev/null || a="unknown-tree"
 printf '%-28s %-9s %-9s %-14s %s\\n' "$n" "${h:0:7}" "${u:0:7}" "$a" "$b"; done`,
 		"pipes": repeat(`f=N; git show "$f" | while read -r l; do echo "$l $f"; done`),
 	} {
-		start := time.Now()
-		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
-		if got := DecideGuard(in); got.Kind != DecisionAllow {
-			t.Errorf("%s: %d bytes: DecideGuard = %s, want allow", name, len(command), got.Kind)
-		}
-		if took := time.Since(start); took > time.Second {
-			t.Errorf("%s: %d bytes took %v", name, len(command), took)
-		}
+		checkWork(t, name, func() {
+			in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
+			if got := DecideGuard(in); got.Kind != DecisionAllow {
+				t.Errorf("%s: %d bytes: DecideGuard = %s, want allow", name, len(command), got.Kind)
+			}
+		})
 	}
 }
 
@@ -462,16 +474,14 @@ func TestDecideGuardFollowsFunctionCalls(t *testing.T) {
 }
 
 func TestDecideGuardBoundsFunctionCalls(t *testing.T) {
-	start := time.Now()
-	for _, command := range []string{
+	for i, command := range []string{
 		"f() { f \"$@\"; f \"$@\"; }; f a b",
 		"f() {\n" + strings.Repeat("f $1; f $2;\n", 2000) + "}\nf a b",
 		strings.Repeat("f() { g \"$@\"; }; g() { f x \"$@\"; }; f 1 2; g 3\n", 600),
 	} {
-		DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)})
-	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Errorf("function calls took %v", took)
+		checkWork(t, "function calls "+strconv.Itoa(i), func() {
+			DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)})
+		})
 	}
 }
 
