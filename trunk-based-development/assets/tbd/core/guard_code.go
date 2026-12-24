@@ -139,7 +139,7 @@ func (s *evalState) judgeShellCode(words []Word, args ...Word) {
 	}
 	outer := s.workDirs
 	traps, changes := len(s.traps), len(s.journal)
-	s.replaceArguments([][]string{wordValues(args)}, true)
+	s.replaceArguments(argumentLists(args), true)
 	s.ownProcess++
 	s.judgeCode(code)
 	s.judgeTraps(traps)

@@ -89,7 +89,7 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 		return
 	}
 	call := functionCall{name, s.workDirs, outerCalls == maxRecursion}
-	arguments := [][]string{wordValues(args)}
+	arguments := argumentLists(args)
 	if call.isLast {
 		arguments = rotations(arguments[0])
 	}
@@ -108,6 +108,16 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 		s.workDirs = s.or(dirs)
 	}
 	s.returnDirs = s.returnDirs[:returns]
+}
+
+// argumentLists returns the arguments with all words in their places, and
+// without the words of which nothing may be left.
+func argumentLists(args []Word) [][]string {
+	kept := slices.DeleteFunc(slices.Clone(args), func(w Word) bool { return w.wasSplit && w.HasExpansion && knownText(w) == "" })
+	if len(kept) == len(args) {
+		return [][]string{wordValues(args)}
+	}
+	return [][]string{wordValues(args), wordValues(kept)}
 }
 
 func rotations(args []string) [][]string {
@@ -153,14 +163,14 @@ func (s *evalState) setArguments(args []Word, isCertain bool) {
 	for i := 0; i < len(args); i++ {
 		switch v := args[i].Value; {
 		case v == "--":
-			s.replaceArguments([][]string{wordValues(args[i+1:])}, isCertain)
+			s.replaceArguments(argumentLists(args[i+1:]), isCertain)
 			return
 		case strings.HasPrefix(v, "-") || strings.HasPrefix(v, "+"):
 			if strings.HasSuffix(v, "o") {
 				i++
 			}
 		default:
-			s.replaceArguments([][]string{wordValues(args[i:])}, isCertain)
+			s.replaceArguments(argumentLists(args[i:]), isCertain)
 			return
 		}
 	}

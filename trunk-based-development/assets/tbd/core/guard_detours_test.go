@@ -297,3 +297,19 @@ func TestDecideGuardReadsTheCodeThatAShellGetsAsItsInput(t *testing.T) {
 		{"bash < .claude/list", DecisionAsk},
 	})
 }
+
+func TestDecideGuardKnowsThatAnArgumentCanVanish(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`r() { rm "$1/x"; }; r $F .gith?oks`, DecisionAsk},
+		{`D='.gith?oks'; r() { x=$(rm "$1/x"); }; r $F $D`, DecisionAsk},
+		{`p() { git push origin "$1"; }; p $F --force`, DecisionBlock},
+		{`p() { git push origin "$1"; }; p $(cat x) --force`, DecisionBlock},
+		{`set -- $F --force; git push origin "$1"`, DecisionBlock},
+		{`set $F --force; git push origin "$1"`, DecisionBlock},
+		{`bash -c 'git push origin "$1"' _ $F --force`, DecisionBlock},
+
+		{`p() { git push origin "$1"; }; p "$F" --force`, DecisionAllow},
+		{`p() { git push origin "$1"; }; p x$F --force`, DecisionAllow},
+		{`p() { git push origin "$1"; }; p $F main`, DecisionAllow},
+	})
+}

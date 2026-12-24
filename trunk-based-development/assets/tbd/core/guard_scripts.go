@@ -109,7 +109,7 @@ func (s *evalState) runFile(file Word, args []Word, isSameShell bool) {
 			s.judgeCode(text)
 		default:
 			outer := s.current[argumentList]
-			s.replaceArguments([][]string{wordValues(args)}, true)
+			s.replaceArguments(argumentLists(args), true)
 			s.judgeCode(text)
 			s.setCurrent(argumentList, outer, false)
 		}

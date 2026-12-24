@@ -529,6 +529,7 @@ func fillWord(w Word, valueOf func(Expansion) []string) []Word {
 		v := &words[i]
 		v.Source = quoteWord(v.Value)
 		v.HasExpansion = unknown
+		v.wasSplit = w.wasSplit
 		v.HasCmdSubst = w.HasCmdSubst && strings.Contains(v.Value, "$()")
 		v.wasFilled = true
 	}
