@@ -238,9 +238,6 @@ func (s *evalState) canBeSeveral(w Word) bool {
 }
 
 func (s *evalState) writeTarget(w Word) {
-	if s.runsOnOtherHost {
-		return
-	}
 	target := slashPath(s.goos, w.Value)
 	s.targetUnresolved = s.targetUnresolved || s.cwdUnresolved && !isAbsOrTilde(s.goos, target)
 	isUnknown := w.HasExpansion && !hasPattern(w.Value) || strings.ContainsAny(w.Value, "${")

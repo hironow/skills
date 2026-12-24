@@ -312,6 +312,7 @@ type evalState struct {
 	railFiles        map[string][]string
 	searched         []string
 	railsFound       map[string][]foundFile
+	patterns         map[string]*regexp.Regexp
 	runsUnseenCode   bool
 	otherCommands    int
 	exceedsLimit     bool
@@ -357,7 +358,6 @@ type evalState struct {
 	loopDepth        int
 	hasUnknownBody   bool
 	hasUnseenCalls   bool
-	runsOnOtherHost  bool
 	aliases          map[string]string
 	unknownNames     map[string]bool
 	ownProcess       int
@@ -377,6 +377,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		remoteBranches: in.RemoteBranches,
 		railFiles:      in.RailFiles,
 		railsFound:     make(map[string][]foundFile),
+		patterns:       make(map[string]*regexp.Regexp),
 		collectOnly:    collectOnly,
 		seenDirs:       make(map[string]bool),
 		seenRemotes:    make(map[RemoteBranchKey]bool),
@@ -394,6 +395,17 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		s.values[name], s.current[name] = values, values
 	}
 	return s
+}
+
+// compiled returns a pattern that many commands of a script need, and compiles it
+// only once.
+func (s *evalState) compiled(pattern string) *regexp.Regexp {
+	re, isKnown := s.patterns[pattern]
+	if !isKnown {
+		re = regexp.MustCompile(pattern)
+		s.patterns[pattern] = re
+	}
+	return re
 }
 
 func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
@@ -496,6 +508,10 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.judgeFd(args)
 	case "xargs":
 		s.judgeXargs(args)
+	case "parallel":
+		s.judgeParallel(args)
+	case "at", "batch", "crontab":
+		s.judgeShell(nil)
 	case "cd", "pushd", "popd":
 		if movesShell(cmd, wrappers) {
 			s.moveShell(cmd.Value, args)
@@ -505,6 +521,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	default:
 		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args, ev.isCertain) {
 			s.judgeWriter(name, args)
+			s.judgeTexts(name, args)
 			s.judgeOperandCommand(name, args)
 		}
 	}
@@ -882,6 +899,9 @@ func (s *evalState) judgeGitSetting(setting string) {
 		s.changesHooksPath = true
 	}
 	s.defineAlias(name, value)
+	if s.compiled(patGitTool).MatchString(name) {
+		s.judgeTool(value)
+	}
 }
 
 // canRunHooks reports whether a subcommand of git, or an alias, may run a hook
@@ -910,6 +930,7 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 	if showsHelp(sub, args) {
 		return
 	}
+	s.judgeGitTools(sub, args)
 	switch sub {
 	case "config":
 		s.judgeGitConfig(args, xargsAppends)
@@ -971,6 +992,9 @@ func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
 	flags, operands := configArguments(args)
 	if len(operands) > 1 {
 		s.defineAlias(operands[0].Value, operands[1].Value)
+		if s.compiled(patGitTool).MatchString(operands[0].Value) {
+			s.judgeTool(operands[1].Value)
+		}
 		s.changesHooksPath = s.changesHooksPath || regexp.MustCompile(patConfigInclude).MatchString(operands[0].Value) && !anyLineMatches(flags, patConfigElsewhere)
 	}
 	if len(operands) > 0 && strings.EqualFold(operands[0].Value, "core") && anyLineMatches(flags, patConfigSections) {

@@ -248,6 +248,9 @@ func (s *evalState) addValue(name string, fields []string) {
 		fields = []string{""}
 	}
 	s.noteHooksSwitch(name + "=" + strings.Join(fields, " "))
+	if holdsShellCode(name) {
+		s.judgeTool(strings.Join(fields, " "))
+	}
 	s.releases = s.releases || (name == "TBD_ADMIN_LAND" || name == "TBD_RELEASE_MANAGER") && strings.Join(fields, "") != ""
 	s.keepValue(name, fields)
 }

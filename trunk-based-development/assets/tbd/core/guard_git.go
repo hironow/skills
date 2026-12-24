@@ -181,6 +181,26 @@ func (s *evalState) judgeGitFiles(sub string, args []Word) {
 	}
 }
 
+// judgeGitTools judges the programs that the flags of a subcommand name.
+func (s *evalState) judgeGitTools(sub string, args []Word) {
+	short, long := "", []string{"--upload-pack", "--receive-pack", "--extcmd", "--open-files-in-pager"}
+	switch sub {
+	case "difftool":
+		short = "x"
+	case "clone":
+		short = "u"
+	case "grep":
+		short = "O"
+	case "filter-branch":
+		for _, a := range args {
+			s.judgeTool(a.Value)
+		}
+	}
+	for _, tool := range flagValues(args, short, long...) {
+		s.judgeTool(tool.Value)
+	}
+}
+
 // restorePaths judges the files that pathspecs of git name or select.
 func (s *evalState) restorePaths(specs []Word) {
 	s.writeAllOperands(specs)

@@ -188,11 +188,13 @@ func (s *evalState) judgeOperandCommand(name string, args []Word) {
 			return
 		}
 	}
-	outer, outerHost := s.mayRunElsewhere, s.runsOnOtherHost
+	outer, writes, isUnresolved := s.mayRunElsewhere, s.writesGuardrail, s.targetUnresolved
 	s.mayRunElsewhere = true
-	s.runsOnOtherHost = outerHost || name == "ssh"
 	s.judgeRunCommand(words)
-	s.mayRunElsewhere, s.runsOnOtherHost = outer, outerHost
+	s.mayRunElsewhere = outer
+	if name == "ssh" {
+		s.writesGuardrail, s.targetUnresolved = writes, isUnresolved
+	}
 }
 
 // judgeCode judges a text that a command runs in the same shell. Code inside
