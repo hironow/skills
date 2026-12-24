@@ -24,6 +24,7 @@ const (
 	patUniqValue      = `^-([a-zA-Z]*[fsw]|-(skip-fields|skip-chars|check-chars))$`
 	patXxdValue       = `^-(c|cols|g|groupsize|l|len|n|name|o|s|seek)$`
 	patSedWrites      = `(?:^|[;{}\n0-9$/|,!][gpiI]*)[ \t]*[wW][ \t]+([^\n;}]+)`
+	patEditorWrites   = `^\+?[%0-9,$. ]*(?:w|write|wq|x|xit|sav|saveas|up|update)!? +([^ |]+)`
 	patSedRuns        = `(?:^|[;{\n0-9$/])[ \t]*e[ \t]+([^\n]+)`
 )
 
@@ -73,6 +74,7 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 		s.readsPatch = true
 	case "ed", "ex", "vi", "vim", "nvim", "nano", "emacs", "sponge", "dos2unix", "unix2dos", "rename":
 		s.writeAllOperands(args)
+		s.judgeEditorCommands(args)
 	case "split":
 		_, files = splitFlags(args, patSplitValue)
 		prefix := append(files[min(1, len(files)):], Word{Value: "x"})[0]
@@ -85,6 +87,9 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 	default:
 		if changesInPlace(name, flags, files) {
 			s.writeAllOperands(editedFiles(name, args))
+		}
+		if name == "awk" || name == "gawk" || name == "mawk" {
+			s.judgeAwk(args)
 		}
 	}
 }
@@ -134,6 +139,16 @@ func changesInPlace(name string, flags []string, files []Word) bool {
 		return anyLineMatches(flags, `^--?w`)
 	default:
 		return anyLineMatches(flags, `^--(write|fix|in-?place)$`)
+	}
+}
+
+// judgeEditorCommands judges the files that the commands of vim write.
+func (s *evalState) judgeEditorCommands(args []Word) {
+	reWrites := s.compiled(patEditorWrites)
+	for _, a := range args {
+		if m := reWrites.FindStringSubmatch(a.Value); m != nil {
+			s.writeTarget(Word{Value: m[1], HasExpansion: a.HasExpansion})
+		}
 	}
 }
 

@@ -492,6 +492,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	s.noteRead(name, args, ev.Redirects)
 	s.passFilesOn(name, args, ev.Redirects)
 	s.printResult(name, args)
+	s.judgeForeignCode(name, args)
 	if strings.Contains(cmd.Value, "/") {
 		s.runFile(cmd, args, false)
 	}

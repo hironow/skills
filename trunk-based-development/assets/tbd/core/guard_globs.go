@@ -52,6 +52,12 @@ func guardDirs() []string {
 	return []string{".githooks", ".claude", ".tbd", ".github", ".git"}
 }
 
+// namesGuardDir reports whether a text holds the name of a directory of guard rails.
+func namesGuardDir(text string) bool {
+	text = strings.ToLower(text)
+	return slices.ContainsFunc(guardDirs(), func(dir string) bool { return strings.Contains(text, dir) })
+}
+
 // guardedNames returns the guarded names in a directory, or nil when all are.
 func guardedNames(dir string) []string {
 	switch dir {

@@ -28,6 +28,8 @@ func runsTexts(name string) bool {
 // command that changes files and names a guard rail.
 func (s *evalState) judgeTexts(name string, args []Word) {
 	switch {
+	case isInterpreter(name):
+		return
 	case name == "man":
 		args = flagValues(args, "P", "--pager")
 	case name == "rg":
