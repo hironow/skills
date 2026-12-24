@@ -34,6 +34,23 @@ func TestParseLockOfAnyRelease(t *testing.T) {
 	}
 }
 
+func TestLockOfRelease(t *testing.T) {
+	want := someRelease("2.0.0")
+	checksums := want.SHA256LinuxAMD64 + "  tbd-linux-amd64\n" + want.SHA256LinuxARM64 + " *tbd-linux-arm64\r\n" +
+		want.SHA256DarwinARM64 + "  tbd-darwin-arm64\n" + want.SHA256WindowsAMD64 + "  tbd-windows-amd64.exe\n"
+	if got, err := LockOfRelease("2.0.0", "o/r", checksums); err != nil || got.Release != want {
+		t.Errorf("LockOfRelease = %+v, %v", got, err)
+	}
+	for name, text := range map[string]string{
+		"no checksum for one system": strings.Replace(checksums, "tbd-darwin-arm64", "tbd-darwin-amd64", 1),
+		"a cut checksum":             checksums[1:],
+	} {
+		if _, err := LockOfRelease("2.0.0", "o/r", text); err == nil {
+			t.Errorf("made a lock from %s", name)
+		}
+	}
+}
+
 func TestCheckNextLock(t *testing.T) {
 	current := someRelease("1.0.0")
 	if err := CheckNextLock(current, someRelease("2.0.0"), "2.0.0"); err != nil {

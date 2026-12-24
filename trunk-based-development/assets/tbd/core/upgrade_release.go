@@ -29,6 +29,23 @@ func ReleaseBinaryName(goos, goarch string) string {
 	return name
 }
 
+// LockOfRelease makes the lock of a release from the checksums of its binaries, in the lines that sha256sum prints.
+func LockOfRelease(version, repo, checksums string) (Lock, error) {
+	digests := map[string]string{}
+	for line := range strings.Lines(checksums) {
+		digest, name, _ := strings.Cut(strings.TrimSpace(line), " ")
+		digests[strings.TrimLeft(name, " *")] = digest
+	}
+	lock := Lock{Release: Release{
+		Version: version, ReleaseRepo: repo, TagPrefix: ReleaseTagPrefix,
+		SHA256LinuxAMD64:   digests[ReleaseBinaryName("linux", "amd64")],
+		SHA256LinuxARM64:   digests[ReleaseBinaryName("linux", "arm64")],
+		SHA256DarwinARM64:  digests[ReleaseBinaryName("darwin", "arm64")],
+		SHA256WindowsAMD64: digests[ReleaseBinaryName("windows", "amd64")],
+	}}
+	return lock, lock.Validate()
+}
+
 // UpgradeArgs says whether an upgrade was asked for in one of its two ways: by a version, or by a lock.
 func UpgradeArgs(lockPath string, args []string) bool {
 	if lockPath != "" {

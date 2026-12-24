@@ -15,6 +15,7 @@ const (
 	ConfigPath         = ".tbd/config.yaml"
 	LockPath           = ".tbd/tbd.lock"
 	WorkflowsDir       = ".github/workflows/"
+	ReleaseTagPrefix   = "tbd/v"
 )
 
 type LabelSpec struct {

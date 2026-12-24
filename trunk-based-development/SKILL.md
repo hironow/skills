@@ -242,7 +242,7 @@ bash .tbd/bin/tbd drift [--runs-on '<label>'] [--light-runs-on '<label>']
 
 - **Local / hooks:** `version`, `guard-tool`, `commit-msg`, `pre-push`, `check-commits`, `red-gate`, `build`, `land`, `release`.
 - **CI:** `build-needed`, `called-checks`, `external-check`, `queue-verify`, `queue-land`, `queue-reject`, `ask-approval`, `approve-requeue`, `trunk-policy`, `on-red`, `on-green`, `report-flaky`, `guard`, `audit`.
-- **Setup / maintenance:** `detect`, `init`, `setup`, `drift`, `upgrade`, `apply-github`, `badge`.
+- **Setup / maintenance:** `detect`, `init`, `setup`, `drift`, `upgrade`, `apply-github`, `badge`, `lock` (prints the lock of a release of `tbd` itself; its publisher runs it).
 
 Workflow templates stay minimal: `tbd-queue.yaml`, `tbd-approve.yaml`, `tbd-trunk.yaml`, `tbd-guard.yaml`, and `tbd-audit.yaml` read `GITHUB_EVENT_PATH` directly inside `tbd` instead of interpolating untrusted fields such as `github.event.comment.body` into shell `run:` or `env:` blocks. Each job runs `.tbd/bin/ensure-gh` (pinned version and `sha256`, fail-closed exit `2`).
 

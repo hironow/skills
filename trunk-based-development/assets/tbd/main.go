@@ -52,6 +52,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runDrift(rest, stdout, stderr)
 	case "upgrade":
 		return runUpgrade(rest, stdout, stderr)
+	case "lock":
+		return runLock(rest, stdout, stderr)
 	case "apply-github":
 		return runApplyGitHub(rest, stdout, stderr)
 	case "badge":
@@ -109,5 +111,5 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  build-needed, called-checks, external-check, queue-verify, queue-land, queue-reject,")
 	fmt.Fprintln(w, "  ask-approval, approve-requeue, trunk-policy, on-red, on-green, report-flaky, guard, audit")
 	fmt.Fprintln(w, "setup / maintenance commands:")
-	fmt.Fprintln(w, "  detect, init, setup, drift, upgrade, apply-github, badge")
+	fmt.Fprintln(w, "  detect, init, setup, drift, upgrade, apply-github, badge, lock")
 }

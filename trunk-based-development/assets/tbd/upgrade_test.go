@@ -318,3 +318,23 @@ func TestUpgradeArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestLockOfARelease(t *testing.T) {
+	release := upgradeRelease(version)
+	checksums := filepath.Join(t.TempDir(), "checksums.txt")
+	writeFile(t, checksums, release.SHA256LinuxAMD64+"  tbd-linux-amd64\n"+release.SHA256LinuxARM64+"  tbd-linux-arm64\n"+
+		release.SHA256DarwinARM64+"  tbd-darwin-arm64\n"+release.SHA256WindowsAMD64+"  tbd-windows-amd64.exe\n", 0o644)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"lock", "--release-repo", "o/r", checksums}, nil, &out, &errOut); code != core.ExitOK || out.String() != lockText(release) {
+		t.Errorf("exit %d, %s\n%s", code, errOut.String(), out.String())
+	}
+	for name, args := range map[string][]string{
+		"no checksums": {"lock", "--release-repo", "o/r"}, "no repository": {"lock", checksums},
+		"a missing file": {"lock", "--release-repo", "o/r", checksums + ".none"},
+	} {
+		out.Reset()
+		if code := run(args, nil, &out, &errOut); code != core.ExitConfigError || out.Len() != 0 {
+			t.Errorf("%s: exit %d, %s", name, code, out.String())
+		}
+	}
+}

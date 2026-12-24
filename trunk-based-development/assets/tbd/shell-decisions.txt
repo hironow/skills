@@ -285,6 +285,8 @@ cmd_land.go	runLand	err != nil || fs.NArg() != 0	branch	CLI usage: rejects inval
 cmd_land.go	runLand	fs.NArg() != 0	branch	CLI usage: land accepts only --no-wait and no positional arguments
 cmd_land.go	printFailedSteps	core.FailedStepLines(l.Text, 40)	pingpong	report: prints a header per failed job, then the lines FailedStepLines picks from its log
 cmd_land.go	printFailedSteps	range core.FailedStepLines(l.Text, 40)	nesting	report: prints the picked lines of each failed job
+cmd_lock.go	runLock	err != nil || fs.NArg() != 1	branch	CLI usage: exactly one checksums file
+cmd_lock.go	runLock	fs.NArg() != 1	branch	CLI usage: exactly one checksums file
 cmd_on_green.go	runOnGreen	core.ExtractLastRedSHA(texts)	pingpong	pingpong: fetches comments per open trunk-red issue and extracts the last red SHA to gate git ancestry verification
 cmd_on_green.go	runOnGreen	err == nil && gitIsAncestor(root, red, greenSHA)	branch	git adapter: closes a trunk-red issue only when its marked red commit exists and is an ancestor of greenSHA
 cmd_on_green.go	runOnGreen	greenSHA == ""	branch	env/event: falls back to GITHUB_SHA when GREEN_SHA env var is empty (line 27)
