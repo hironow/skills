@@ -23,7 +23,7 @@ func initTestRepo(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fmt.Fprintf(config, "[user]\n\tname = Test User\n\temail = test@example.com\n[remote \"origin\"]\n\turl = \"%s\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n", filepath.ToSlash(bare))
+	_, err = fmt.Fprintf(config, "[user]\n\tname = Test User\n\temail = test@example.com\n[commit]\n\tgpgSign = false\n[remote \"origin\"]\n\turl = \"%s\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n", filepath.ToSlash(bare))
 	if err := errors.Join(err, config.Close()); err != nil {
 		t.Fatal(err)
 	}

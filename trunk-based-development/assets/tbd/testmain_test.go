@@ -24,8 +24,8 @@ type process struct {
 // sharedDir lasts as long as the test program. What several tests only read or copy is made there once.
 var sharedDir string
 
-// TestMain tells git to leave out the upkeep of repositories that live for seconds: starting a git process takes about a
-// tenth of a second on Windows, and the tests start thousands.
+// TestMain tells git to leave out the sample hooks and the upkeep of repositories that live for seconds: starting a git process
+// takes about a tenth of a second on Windows, and the tests start thousands.
 func TestMain(m *testing.M) {
 	if os.Getenv(actAsTBD) != "" {
 		main()
@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		sharedDir = dir
-		config := "[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n"
+		config := "[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[init]\n\ttemplateDir =\n"
 		if err := os.MkdirAll(filepath.Join(dir, "git"), 0o700); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1

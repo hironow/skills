@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,12 +22,25 @@ type trainRepo struct {
 	out, errOut *lockedBuffer
 }
 
+// madeTrains has a madeTrain for each row of results.
+var madeTrains sync.Map
+
+type madeTrain struct {
+	sync.Once
+	queueLandRepo
+	shas []string
+}
+
 // newTrainRepo reports a result for each commit. A star after it means that no terminal waits for that change.
 func newTrainRepo(t *testing.T, gh submissionGH, results ...core.Result) *trainRepo {
 	t.Helper()
-	r := &trainRepo{submittedRepo: newSubmittedRepo(t, gh, "%s"), out: &lockedBuffer{}, errOut: &lockedBuffer{}}
-	runGitOut(t, r.bare, "branch", "--delete", "--force", r.branch, "queue/other")
-	runGitOut(t, r.bare, "update-ref", "-d", core.LineRef)
+	found, _ := madeTrains.LoadOrStore(fmt.Sprintf("%q", results), &madeTrain{})
+	made, _ := found.(*madeTrain)
+	made.Do(func() { made.shas = made.queue(t, gh.made, results) })
+	if len(made.shas) != len(results) {
+		t.Fatal("another test could not make the repository")
+	}
+	r := &trainRepo{submittedRepo: submissionGH{made: made.queueLandRepo, bin: gh.bin}.repo(t, "%s"), shas: slices.Clone(made.shas), out: &lockedBuffer{}, errOut: &lockedBuffer{}}
 	cfg, err := loadConfig(r.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -35,26 +49,37 @@ func newTrainRepo(t *testing.T, gh submissionGH, results ...core.Result) *trainR
 	client.bin = filepath.Join(filepath.Dir(r.calls), filepath.Base(gh.bin))
 	r.settler = settler{root: r.dir, slug: "owner/repo", cfg: cfg, gh: client, job: 1, stdout: r.out, stderr: r.errOut}
 	r.setRun(t, "in_progress", "")
-	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
-	for i := range results {
-		runGitOut(t, r.dir, "commit", "--allow-empty", "-m", fmt.Sprintf("feat: change %d #2", i+1))
-		r.shas = append(r.shas, runGitOut(t, r.dir, "rev-parse", "HEAD"))
-	}
-	refs := []string{"push", "--quiet", "origin"}
-	r.updateLine(t, func(l core.Line) core.Line {
-		for i, result := range results {
-			result, unwatched := strings.CutSuffix(string(result), "*")
-			n := i + 1
-			l, _, _ = l.Join("p"+strconv.Itoa(n), "w", time.Now().Unix())
-			l = l.Stack(n, core.Submission{SHA: r.shas[i], Base: l.Tail(r.base), Wording: "w", Unwatched: unwatched}).Report(n, r.shas[i], core.Result(result))
-			refs = append(refs, r.shas[i]+":refs/heads/queue/"+core.SubmissionName(n, r.shas[i]))
-		}
-		return l
-	})
-	if len(results) > 0 {
-		runGitOut(t, r.dir, refs...)
-	}
 	return r
+}
+
+// queue makes the repository of newTrainRepo, and returns the commits.
+func (m *madeTrain) queue(t *testing.T, from queueLandRepo, results []core.Result) (shas []string) {
+	t.Helper()
+	dir, err := os.MkdirTemp(sharedDir, "train")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := from.copyTo(t, filepath.Join(dir, "work"), filepath.Join(dir, "remote.git"))
+	runGitOut(t, r.bare, "branch", "--delete", "--force", "queue/x", "queue/other")
+	runGitOut(t, r.bare, "update-ref", "-d", core.LineRef)
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
+	line, refs := core.NewLine(), []string(nil)
+	for i, result := range results {
+		n := i + 1
+		runGitOut(t, r.dir, "commit", "--allow-empty", "-m", fmt.Sprintf("feat: change %d #2", n))
+		sha := runGitOut(t, r.dir, "rev-parse", "HEAD")
+		result, unwatched := strings.CutSuffix(string(result), "*")
+		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", time.Now().Unix())
+		line = line.Stack(n, core.Submission{SHA: sha, Base: line.Tail(r.base), Wording: "w", Unwatched: unwatched}).Report(n, sha, core.Result(result))
+		shas, refs = append(shas, sha), append(refs, sha+":refs/heads/queue/"+core.SubmissionName(n, sha))
+	}
+	if len(results) > 0 {
+		if out, err := pushWithLine(r.dir, "", line, refs...); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	m.queueLandRepo = r
+	return shas
 }
 
 func (r *trainRepo) state(t *testing.T) lineState {

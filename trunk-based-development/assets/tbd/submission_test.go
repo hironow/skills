@@ -32,6 +32,14 @@ type submissionFiles struct{ calls, approvals, comments, role, run, jobs, checkR
 
 func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
 	t.Helper()
+	r := gh.repo(t, branchFormat)
+	runGitOut(t, r.bare, "branch", "--move", "queue/x", r.branch)
+	return r
+}
+
+// repo gives a test its own repository and its own fake gh.
+func (gh submissionGH) repo(t *testing.T, branchFormat string) submittedRepo {
+	t.Helper()
 	dir := t.TempDir()
 	file := func(name string) string { return filepath.Join(dir, name) }
 	r := submittedRepo{queueLandRepo: gh.made.copy(t), submissionFiles: submissionFiles{
@@ -43,7 +51,6 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 		t.Fatal(err)
 	}
 	r.branch = "queue/" + fmt.Sprintf(branchFormat, r.verified[:12])
-	runGitOut(t, r.bare, "branch", "--move", "queue/x", r.branch)
 	writeFile(t, r.calls, "", 0o600)
 	writeFile(t, r.approvals, "[]", 0o600)
 	writeFile(t, r.comments, "[]", 0o600)
@@ -247,13 +254,6 @@ func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Lin
 	after := r.remoteRef(t, core.LineRef)
 	runGitOut(t, r.bare, "update-ref", core.LineRef, before)
 	r.duringThePush(t, "[ -e won ] || git update-ref "+core.LineRef+" "+after+"\n: > won")
-}
-
-func (r submittedRepo) updateLine(t *testing.T, change func(core.Line) core.Line) {
-	t.Helper()
-	if err := updateLine(r.dir, "queue/", change); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestAnApprovalOfTheCommitBeforeTheRebaseStartsTheRunAgain(t *testing.T) {

@@ -16,8 +16,8 @@ import (
 func (tt trainTerminal) clone(t *testing.T, name, message string) terminal {
 	t.Helper()
 	c := tt.terminal
-	c.root, c.stdout, c.stderr, c.poll = filepath.Join(t.TempDir(), name), &lockedBuffer{}, &lockedBuffer{}, 20*time.Millisecond
-	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", tt.bare, c.root)
+	c.root, c.stdout, c.stderr, c.poll = filepath.Join(t.TempDir(), name), &lockedBuffer{}, &lockedBuffer{}, 250*time.Millisecond
+	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", "--config", "commit.gpgSign=false", tt.bare, c.root)
 	writeFile(t, filepath.Join(c.root, name+".txt"), name+"\n", 0o644)
 	runGitOut(t, c.root, "add", ".")
 	runGitOut(t, c.root, "commit", "--quiet", "-m", message)
@@ -35,7 +35,7 @@ func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 		select {
 		case <-stop:
 			return most
-		case <-time.After(20 * time.Millisecond):
+		case <-time.After(100 * time.Millisecond):
 		}
 		unchecked := slices.DeleteFunc(tt.state(t).line.Changes, func(c core.LineChange) bool { return c.SHA == "" || c.Result != "" })
 		most = max(most, len(unchecked))

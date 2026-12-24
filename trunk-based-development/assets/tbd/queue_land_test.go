@@ -3,7 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/goccy/go-json"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
 type queueLandRepo struct {
@@ -50,6 +55,42 @@ func (r queueLandRepo) copyTo(t *testing.T, dir, bare string) queueLandRepo {
 func (r queueLandRepo) remoteRef(t *testing.T, ref string) string {
 	t.Helper()
 	return runGitOut(t, r.bare, "for-each-ref", "--format=%(objectname)", ref)
+}
+
+// readLine reads the line where it is, without the questions to the remote that the tool asks.
+func (r queueLandRepo) readLine(t *testing.T) (commit string, line core.Line) {
+	t.Helper()
+	line = core.NewLine()
+	commit, message, found := strings.Cut(runGitOut(t, r.bare, "for-each-ref", "--format=%(objectname) %(contents)", core.LineRef), " ")
+	if found {
+		if err := json.Unmarshal([]byte(message), &line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return commit, line
+}
+
+// updateLine writes the line on the remote as somebody else would, and tries again when a job or a terminal was faster. The
+// working repository gets the commit too: no git process has to fetch it.
+func (r queueLandRepo) updateLine(t *testing.T, change func(core.Line) core.Line) {
+	t.Helper()
+	for range lineWriteTries {
+		before, line := r.readLine(t)
+		after, err := commitLine(r.bare, before, change(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		object := filepath.Join("objects", after[:2], after[2:])
+		data, err := os.ReadFile(filepath.Join(r.bare, object))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(r.dir, ".git", object), string(data), 0o600)
+		if _, err := gitRun(defaultCmdTimeout, r.bare, "update-ref", core.LineRef, after, before); err == nil {
+			return
+		}
+	}
+	t.Fatal("somebody else always writes the line first")
 }
 
 // duringThePush runs a script when the remote has the commits of a push and has not moved a ref yet. git forbids a hook to
