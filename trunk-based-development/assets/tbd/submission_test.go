@@ -20,7 +20,7 @@ type submittedRepo struct {
 }
 
 // submissionGH is a fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
-type submissionGH struct{ calls, approvals, run string }
+type submissionGH struct{ calls, approvals, run, jobs, checkRuns, refs string }
 
 func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
 	t.Helper()
@@ -37,7 +37,11 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	}
 	writeFile(t, r.calls, "", 0o600)
 	writeFile(t, r.approvals, "[]", 0o600)
-	writeFile(t, r.run, fmt.Sprintf(`{"id":7,"status":"completed","conclusion":"failure","run_attempt":1,"head_sha":%q,"head_branch":%q}`, r.verified, r.branch), 0o600)
+	writeFile(t, r.jobs, landJobs(rejectAsked), 0o600)
+	if err := os.RemoveAll(r.checkRuns); err != nil {
+		t.Fatal(err)
+	}
+	r.setRun(t, "completed", "failure")
 	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
 	t.Setenv("GITHUB_REF_NAME", r.branch)
 	t.Setenv("GITHUB_SHA", r.verified)
@@ -45,10 +49,16 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	return r
 }
 
+func (r submittedRepo) setRun(t *testing.T, status, conclusion string) {
+	t.Helper()
+	writeFile(t, r.run, fmt.Sprintf(`{"id":7,"status":%q,"conclusion":%q,"run_attempt":1,"head_sha":%q,"head_branch":%q}`, status, conclusion, r.verified, r.branch), 0o600)
+	writeFile(t, r.refs, fmt.Sprintf(`[{"ref":"refs/heads/%s","object":{"sha":%q}}]`, r.branch, r.verified), 0o600)
+}
+
 func newSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
 	dir := t.TempDir()
-	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), run: filepath.Join(dir, "run")}
+	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), run: filepath.Join(dir, "run"), jobs: filepath.Join(dir, "jobs"), checkRuns: filepath.Join(dir, "check-runs"), refs: filepath.Join(dir, "refs")}
 	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
 
 import (
@@ -76,7 +86,20 @@ func main() {
 	case strings.Contains(endpoint, "/permission"):
 		fmt.Print("{\"permission\":\"admin\"}")
 	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
-		fmt.Print(%q)
+		data, _ := os.ReadFile(%q)
+		fmt.Print(string(data))
+	case strings.Contains(endpoint, "/check-runs?"):
+		data, err := os.ReadFile(%q)
+		if err != nil {
+			os.Exit(1)
+		}
+		fmt.Print(string(data))
+	case strings.Contains(endpoint, "/matching-refs/"):
+		data, _ := os.ReadFile(%q)
+		fmt.Print(string(data))
+	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
+		data, _ := os.ReadFile(%q)
+		fmt.Printf("{\"workflow_runs\":[%%s]}", data)
 	case strings.Contains(endpoint, "/runs/7") && !strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
 		data, _ := os.ReadFile(%q)
 		fmt.Print(string(data))
@@ -84,7 +107,7 @@ func main() {
 		fmt.Print("{}")
 	}
 }
-`, gh.calls, gh.approvals, landJobs(rejectAsked), gh.run))+string(os.PathListSeparator)+os.Getenv("PATH"))
+`, gh.calls, gh.approvals, gh.jobs, gh.checkRuns, gh.refs, gh.run, gh.run))+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return gh
 }
 

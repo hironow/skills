@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
-	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,6 +34,9 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 			return core.ExitConfigError
+		}
+		if os.Getenv("GITHUB_EVENT_NAME") == "status" {
+			return requeueAnnounced(root, cfg, gh, slug, ev.SHA, stdout, stderr)
 		}
 		if os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil {
 			return approveRequeueCompleted(root, cfg, gh, slug, ev.WorkflowRun.ID, ev.WorkflowRun.RunAttempt, stdout, stderr)
@@ -102,16 +105,12 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 		return core.ExitOK
 	}
 	branch := strings.TrimPrefix(matchRef, "refs/heads/")
-	q := url.Values{}
-	q.Set("branch", branch)
-	q.Set("head_sha", matchHead)
-	q.Set("per_page", "1")
-	runs, err := gh.listWorkflowRuns(slug, "tbd-queue.yaml", q)
+	r, err := gh.newestQueueRun(slug, branch, matchHead)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
-	if len(runs) == 0 {
+	if r.ID == 0 {
 		fmt.Fprintf(stdout, "▶ %s の検証を起動する\n", branch)
 		if err := gh.dispatchWorkflow(slug, "tbd-queue.yaml", branch); err != nil {
 			fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
@@ -119,14 +118,9 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 		}
 		return core.ExitOK
 	}
-	r, err := gh.getWorkflowRun(slug, runs[0].ID)
-	if err != nil {
-		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
-		return core.ExitViolation
-	}
 	switch core.ClassifyApproveRun(r.Status, r.Conclusion) {
 	case core.ApproveRunRequeue:
-		return requeueIfApproved(newSubmission(root, cfg, branch, matchHead), gh, slug, r.ID, r.RunAttempt, stdout, stderr)
+		return requeueIfReady(newSubmission(root, cfg, branch, matchHead), gh, slug, r.ID, r.RunAttempt, stdout, stderr)
 	case core.ApproveRunSucceeded:
 		fmt.Fprintf(stdout, "::notice::run %d は承認を見て通っている（やり直し不要）\n", r.ID)
 		return core.ExitOK
@@ -146,22 +140,53 @@ func approveRequeueCompleted(root string, cfg *core.Config, gh *ghClient, slug s
 		fmt.Fprintf(stdout, "::notice::run %d はもう次の試行に進んでいる（試行 %d、%s）\n", runID, r.RunAttempt, r.Status)
 		return core.ExitOK
 	}
-	return requeueIfApproved(newSubmission(root, cfg, r.HeadBranch, r.HeadSHA), gh, slug, runID, attempt, stdout, stderr)
+	return requeueIfReady(newSubmission(root, cfg, r.HeadBranch, r.HeadSHA), gh, slug, runID, attempt, stdout, stderr)
 }
 
-func requeueIfApproved(sub submission, gh *ghClient, slug string, runID int64, attempt int, stdout, stderr io.Writer) int {
+// requeueAnnounced handles a commit status, which only announces that the external check has ended. Anyone who can push
+// can write one, so the check itself is read again.
+func requeueAnnounced(root string, cfg *core.Config, gh *ghClient, slug, sha string, stdout, stderr io.Writer) int {
+	refs, err := gh.matchingHeadRefs(slug, cfg.QueuePrefix)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
+		return core.ExitViolation
+	}
+	i := slices.IndexFunc(refs, func(r ghMatchingRef) bool { return r.Object.SHA == sha })
+	if i < 0 {
+		fmt.Fprintf(stdout, "::notice::%s は queue に無い\n", sha)
+		return core.ExitOK
+	}
+	branch := strings.TrimPrefix(refs[i].Ref, "refs/heads/")
+	r, err := gh.newestQueueRun(slug, branch, sha)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
+		return core.ExitViolation
+	}
+	if core.ClassifyApproveRun(r.Status, r.Conclusion) != core.ApproveRunRequeue {
+		fmt.Fprintf(stdout, "::notice::%s の run は待っていない（まだ検証しているなら、終わった時に結果を読み直す）\n", branch)
+		return core.ExitOK
+	}
+	return requeueIfReady(newSubmission(root, cfg, branch, sha), gh, slug, r.ID, r.RunAttempt, stdout, stderr)
+}
+
+// requeueIfReady runs the failed jobs again when what the run waits for has come.
+func requeueIfReady(sub submission, gh *ghClient, slug string, runID int64, attempt int, stdout, stderr io.Writer) int {
 	jobs, err := gh.listAttemptJobs(slug, runID, attempt)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
-	if core.ReasonToWait(jobs) != core.WaitsForApproval {
-		fmt.Fprintf(stdout, "::notice::run %d は人の承認待ちではない理由で落ちた。自動ではやり直さない\n", runID)
+	reason := core.ReasonToWait(jobs)
+	if reason == core.WaitsForNothing {
+		fmt.Fprintf(stdout, "::notice::run %d は何かを待っているのではなく落ちた。自動ではやり直さない\n", runID)
 		return core.ExitOK
 	}
 	if _, err := gitRevParse(sub.root, sub.sha+"^{commit}"); err != nil {
 		fmt.Fprintf(stdout, "::notice::queue の head %s が無い（取り下げ済み）\n", sub.sha)
 		return core.ExitOK
+	}
+	if reason == core.WaitsForResult {
+		return requeueIfExternalCheckEnded(sub, gh, slug, runID, stdout, stderr)
 	}
 	att, err := gh.getWorkflowRunAttempt(slug, runID, attempt)
 	if err != nil {
@@ -187,15 +212,51 @@ func requeueIfApproved(sub submission, gh *ghClient, slug string, runID int64, a
 			fmt.Fprintf(stderr, "✗ TBD: 列に書けないので、やり直さない（tbd-approve.yaml の contents: write と checkout の認証を確かめる）: %v\n", err)
 			return core.ExitViolation
 		}
-		if err := gh.rerunFailedJobs(slug, runID); err == nil {
-			return core.ExitOK
-		}
-		if cur, err := gh.getWorkflowRun(slug, runID); err == nil && cur.Status != "completed" {
-			fmt.Fprintf(stdout, "::notice::run %d はもうやり直している\n", runID)
-			return core.ExitOK
-		}
-		return core.ExitViolation
+		return rerunOnce(gh, slug, runID, stdout, stderr)
 	}
 	fmt.Fprintf(stdout, "::notice::run %d の試行 %d が始まった後の承認は無い。承認が来たらやり直す\n", runID, attempt)
 	return core.ExitOK
+}
+
+// externalCheckAt reads the setting from the commit in the queue: that commit can be the one that adds it.
+func externalCheckAt(root, sha string) core.ExternalCheckConfig {
+	cfg, _ := loadConfigAtRev(root, sha)
+	if cfg == nil {
+		return core.ExternalCheckConfig{}
+	}
+	return cfg.ExternalCheck
+}
+
+func requeueIfExternalCheckEnded(sub submission, gh *ghClient, slug string, runID int64, stdout, stderr io.Writer) int {
+	check := externalCheckAt(sub.root, sub.sha)
+	if check.AppID == 0 {
+		fmt.Fprintf(stderr, "✗ TBD: %s の .tbd/config.yaml から external_check を読めない。人が確かめて gh run rerun %d --failed でやり直す\n", sub.sha, runID)
+		return core.ExitViolation
+	}
+	runs, err := gh.listCheckRuns(slug, sub.sha, check.Name, check.AppID)
+	if err != nil {
+		fmt.Fprintf(stderr, "✗ TBD: %s の検査 %q を読めない。人が確かめて gh run rerun %d --failed でやり直す: %v\n", sub.sha, check.Name, runID, err)
+		return core.ExitViolation
+	}
+	res := core.EvalExternalCheck(check.AppID, check.Name, runs)
+	if !res.Done {
+		fmt.Fprintf(stdout, "::notice::%s はまだ終わっていない（%s）。終わったらやり直す\n", check.Name, res.State)
+		return core.ExitOK
+	}
+	fmt.Fprintf(stdout, "▶ %s が終わった（%s）ので、run %d をやり直す\n", check.Name, res.State, runID)
+	return rerunOnce(gh, slug, runID, stdout, stderr)
+}
+
+// rerunOnce accepts that another event started the run first.
+func rerunOnce(gh *ghClient, slug string, runID int64, stdout, stderr io.Writer) int {
+	err := gh.rerunFailedJobs(slug, runID)
+	if err == nil {
+		return core.ExitOK
+	}
+	if cur, curErr := gh.getWorkflowRun(slug, runID); curErr == nil && cur.Status != "completed" {
+		fmt.Fprintf(stdout, "::notice::run %d はもうやり直している\n", runID)
+		return core.ExitOK
+	}
+	fmt.Fprintf(stderr, "✗ TBD: run %d をやり直せない: %v\n", runID, err)
+	return core.ExitViolation
 }

@@ -8,6 +8,7 @@ import (
 )
 
 type githubEvent struct {
+	SHA     string `json:"sha"`
 	Before  string `json:"before"`
 	After   string `json:"after"`
 	Forced  bool   `json:"forced"`

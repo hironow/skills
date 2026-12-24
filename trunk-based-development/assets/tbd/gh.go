@@ -530,6 +530,19 @@ func (c *ghClient) greenRunsCount(slug, sha string) int {
 	return core.CountSuccessRuns(conclusions)
 }
 
+// newestQueueRun returns the newest tbd-queue run of one commit in the queue. Without a run its ID is 0.
+func (c *ghClient) newestQueueRun(slug, branch, sha string) (ghWorkflowRun, error) {
+	q := url.Values{}
+	q.Set("branch", branch)
+	q.Set("head_sha", sha)
+	q.Set("per_page", "1")
+	runs, err := c.listWorkflowRuns(slug, "tbd-queue.yaml", q)
+	if err != nil || len(runs) == 0 {
+		return ghWorkflowRun{}, err
+	}
+	return c.getWorkflowRun(slug, runs[0].ID)
+}
+
 func (c *ghClient) getWorkflowRun(slug string, runID int64) (ghWorkflowRun, error) {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {

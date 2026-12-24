@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,6 +87,57 @@ func main() {
 			}
 			if code != tc.wantCode || got.String() != tc.wantOutput {
 				t.Errorf("exit %d, output %q, want exit %d, output %q", code, got.String(), tc.wantCode, tc.wantOutput)
+			}
+		})
+	}
+}
+
+func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name, config, checkRuns, run string
+		status                       string // the commit of a commit status. Without it, the event is the end of the run.
+		wantCode                     int
+		wantRerun                    bool
+	}{
+		{name: "passed before the run ended", checkRuns: checkRun("completed", "success"), wantRerun: true},
+		{name: "running when the run ended", checkRuns: checkRun("in_progress", "")},
+		{name: "passed after the run ended", checkRuns: checkRun("completed", "success"), status: "SHA", wantRerun: true},
+		{name: "failed after the run ended", checkRuns: checkRun("completed", "failure"), status: "SHA", wantRerun: true},
+		{name: "a status that announces nothing", checkRuns: checkRun("in_progress", ""), status: "SHA"},
+		{name: "passed while the run goes on", checkRuns: checkRun("completed", "success"), run: "in_progress", status: "SHA"},
+		{name: "a status on a commit that is not in the queue", checkRuns: checkRun("completed", "success"), status: strings.Repeat("1", 40)},
+		{name: "cannot be read", status: "SHA", wantCode: core.ExitViolation},
+		{name: "the commit names no external check", config: "schema_version: 1\n", checkRuns: checkRun("completed", "success"), status: "SHA", wantCode: core.ExitViolation},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The working tree is the default branch. It does not know the check that the commit in the queue brings.
+			r := newSubmittedRepo(t, gh, "1-%s")
+			main := runGitOut(t, r.dir, "rev-parse", "HEAD")
+			writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), core.FirstNonEmpty(tc.config, externalCheckConfig), 0o644)
+			runGitOut(t, r.dir, "commit", "-am", "ci: an external check #2")
+			r.verified = runGitOut(t, r.dir, "rev-parse", "HEAD")
+			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
+			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", main)
+			r.setRun(t, core.FirstNonEmpty(tc.run, "completed"), "failure")
+			writeFile(t, r.jobs, landJobs(rejectWaits), 0o600)
+			if tc.checkRuns != "" {
+				writeFile(t, r.checkRuns, tc.checkRuns, 0o600)
+			}
+			name, event := "workflow_run", `{"workflow_run":{"id":7,"run_attempt":1}}`
+			if tc.status != "" {
+				name, event = "status", fmt.Sprintf(`{"sha":%q}`, strings.ReplaceAll(tc.status, "SHA", r.verified))
+			}
+			payload := filepath.Join(t.TempDir(), "event.json")
+			writeFile(t, payload, event, 0o600)
+			t.Setenv("GITHUB_EVENT_NAME", name)
+			t.Setenv("GITHUB_EVENT_PATH", payload)
+			var out, errBuf bytes.Buffer
+			if code := run([]string{"approve-requeue"}, nil, &out, &errBuf); code != tc.wantCode {
+				t.Errorf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())
+			}
+			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
+				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out.String())
 			}
 		})
 	}

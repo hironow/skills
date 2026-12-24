@@ -1,23 +1,26 @@
 name: tbd-approve
-# Re-runs failed awaiting-only queue runs when an approval comment arrives.
+# Re-runs a queue run that waits for an approval, or for the external check, when that has come.
 on:
   issue_comment:
     types: [created]
   workflow_run:
     workflows: [tbd-queue]
     types: [completed]
+  # status: # with external_check in .tbd/config.yaml: its GitHub App writes the status tbd/external after the check run
 
 permissions:
   # An approved change goes back in the line of the queue, which is a ref.
   contents: write
   actions: write
   issues: read
+  checks: read
 
 jobs:
   requeue:
     if: >-
       ${{ (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' && startsWith(github.event.workflow_run.head_branch, 'queue/')) }}
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' && startsWith(github.event.workflow_run.head_branch, 'queue/')) ||
+      (github.event_name == 'status' && github.event.context == 'tbd/external' && github.event.state != 'pending') }}
     runs-on: ubuntu-latest # light job
     timeout-minutes: 5
     steps:
@@ -27,7 +30,7 @@ jobs:
           sparse-checkout: .tbd
       - name: Ensure gh
         run: bash .tbd/bin/ensure-gh
-      - name: Re-run the queue entry whose check waits only for an approval that has come
+      - name: Re-run the queue entry when what it waits for has come
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .tbd/bin/tbd approve-requeue

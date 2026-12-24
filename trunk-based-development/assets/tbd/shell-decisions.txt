@@ -17,16 +17,8 @@ cmd_apply_github.go	runApplyGitHub	range manual	nesting	report: prints each coll
 cmd_approve_requeue.go	approveRequeueComment	core.ClassifyApproveRun(r.Status, r.Conclusion)	pingpong	pingpong: core.ApprovalSHA and core.MatchQueueRefByPrefix choose the ref whose run is fetched before ClassifyApproveRun decides the action
 cmd_approve_requeue.go	approveRequeueComment	gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	branch	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
 cmd_approve_requeue.go	approveRequeueComment	if gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	nesting	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
-cmd_approve_requeue.go	approveRequeueComment	len(runs) == 0	branch	orchestration: dispatches tbd-queue.yaml when no workflow run exists yet for the matched queue head SHA
 cmd_approve_requeue.go	approveRequeueComment	matchRef == ""	branch	report: exits cleanly with a ::notice:: when no matching queue ref remains on GitHub
 cmd_approve_requeue.go	approveRequeueComment	short == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no /tbd approve token in the comment
-cmd_approve_requeue.go	requeueIfApproved	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit in origin/<trunk>..head; IssuesOf extracts issue numbers needed to query GitHub approvals for that SHA
-cmd_approve_requeue.go	requeueIfApproved	cur.Status != "completed"	branch	GitHub API race check: treats rerun-failed-jobs error as benign when the run is already in progress
-cmd_approve_requeue.go	requeueIfApproved	err != nil || who == ""	branch	orchestration: skips commit when approval lookup fails or returns no approver
-cmd_approve_requeue.go	requeueIfApproved	err == nil && cur.Status != "completed"	branch	GitHub API race check: re-fetches the run after rerun failure and returns ExitOK if it is already non-completed
-cmd_approve_requeue.go	requeueIfApproved	if err != nil || who == ""	nesting	orchestration: skips commit when approval lookup fails or returns no approver
-cmd_approve_requeue.go	requeueIfApproved	if err == nil && cur.Status != "completed"	nesting	GitHub API race check: re-fetches the run after rerun failure and returns ExitOK if it is already non-completed
-cmd_approve_requeue.go	requeueIfApproved	who == ""	branch	orchestration: continues scanning commits when gh.isApproved returns no approving human login
 cmd_approve_requeue.go	runApproveRequeue	body == ""	branch	env/event: loads the Actions event file only when BODY env var is empty in comment mode
 cmd_approve_requeue.go	runApproveRequeue	err == nil && ev.Comment != nil	branch	env/event: reads comment.body only when loading the fallback event file succeeded and comment is non-nil
 cmd_approve_requeue.go	runApproveRequeue	ev.Comment != nil	branch	env/event: extracts comment.body from the default Actions event payload when present (line 42)
@@ -42,6 +34,19 @@ cmd_approve_requeue.go	runApproveRequeue	len(args) == 0	branch	CLI dispatch: rea
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run"	branch	env/event: routes workflow_run events to approveRequeueCompleted and others to approveRequeueComment
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil	branch	env/event: dispatches to approveRequeueCompleted only when GITHUB_EVENT_NAME is workflow_run with a payload
 cmd_approve_requeue.go	runApproveRequeue	switch args[0]	switch	CLI dispatch: selects between comment and completed subcommands
+cmd_approve_requeue.go	approveRequeueComment	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
+cmd_approve_requeue.go	requeueAnnounced	i < 0	branch	I/O guard: the status is on a commit that is not in the queue
+cmd_approve_requeue.go	requeueAnnounced	r.Object.SHA == sha	branch	git adapter: finds the queue ref of the commit that the status is on
+cmd_approve_requeue.go	requeueIfReady	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit in origin/<trunk>..head; IssuesOf extracts issue numbers needed to query GitHub approvals for that SHA
+cmd_approve_requeue.go	requeueIfReady	err != nil || who == ""	branch	orchestration: skips commit when approval lookup fails or returns no approver
+cmd_approve_requeue.go	requeueIfReady	if err != nil || who == ""	nesting	orchestration: skips commit when approval lookup fails or returns no approver
+cmd_approve_requeue.go	requeueIfReady	who == ""	branch	orchestration: continues scanning commits when gh.isApproved returns no approving human login
+cmd_approve_requeue.go	rerunOnce	cur.Status != "completed"	branch	GitHub API race check: treats rerun-failed-jobs error as benign when the run is already in progress
+cmd_approve_requeue.go	rerunOnce	curErr == nil && cur.Status != "completed"	branch	idempotency: another event started the run first
+cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "status"	nesting	env/event: routes a commit status to requeueAnnounced
+cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "status"	branch	env/event: routes a commit status to requeueAnnounced
+cmd_approve_requeue.go	externalCheckAt	cfg == nil	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
+cmd_approve_requeue.go	requeueIfExternalCheckEnded	check.AppID == 0	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
 cmd_ask_approval.go	runAskApproval	commentID != 0	branch	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)	pingpong	pingpong: os.Getenv("JUDGED") runs between core.FirstNonEmpty(GITHUB_SERVER_URL) and FormatApprovalNextHint
@@ -452,6 +457,8 @@ gh.go	resolveRepoSlug	slug != ""	branch	git adapter: returns the parsed origin r
 gh.go	writeGitHubOutput	len(pairs) == 0	branch	I/O guard: skips opening GITHUB_OUTPUT when there are no key/value pairs to emit
 gh.go	writeGitHubOutput	path == ""	branch	env/event: skips writing outputs when GITHUB_OUTPUT is unset
 gh.go	writeGitHubOutput	path == "" || len(pairs) == 0	branch	I/O guard: no-op when GITHUB_OUTPUT is unset or pairs is empty
+gh.go	ghClient.newestQueueRun	err != nil || len(runs) == 0	branch	gh adapter: no run yet
+gh.go	ghClient.newestQueueRun	len(runs) == 0	branch	orchestration: dispatches tbd-queue.yaml when no workflow run exists yet for the matched queue head SHA
 git.go	gitCheckAncestor	res.exitCode == 1	branch	git adapter: merge-base --is-ancestor exits 1 for no and 128 when it cannot answer
 git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
 git.go	gitGenuineRevert	err != nil || !ok	branch	git adapter: a target that is not an ancestor of the parent undoes nothing in this history; a git failure goes to the caller
