@@ -91,16 +91,24 @@ func commandFailure(what string, res cmdResult, err error) error {
 }
 
 func writeGitHubStepSummary(text string) error {
-	path := os.Getenv("GITHUB_STEP_SUMMARY")
-	if path == "" || text == "" {
+	if text == "" {
 		return nil
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // G304: GITHUB_STEP_SUMMARY is set by GitHub Actions runner
+	return appendToRunnerFile("GITHUB_STEP_SUMMARY", text+"\n")
+}
+
+// appendToRunnerFile adds text to the file that GitHub Actions names in an environment variable. Elsewhere there is none.
+func appendToRunnerFile(variable, text string) error {
+	path := os.Getenv(variable)
+	if path == "" {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // G304: the runner sets it
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	_, err = fmt.Fprintln(f, text)
+	_, err = io.WriteString(f, text)
 	return err
 }
 

@@ -466,9 +466,8 @@ exec.go	limitedBuffer.Write	if len(p) > rem	nesting	I/O guard: truncates the sli
 exec.go	limitedBuffer.Write	len(p) > rem	branch	I/O guard: truncates the slice written into the buffer to the remaining capacity
 exec.go	limitedBuffer.Write	rem > 0	branch	I/O guard: drops bytes once the captured output buffer reaches its max byte cap while still reporting full write
 exec.go	runExec	dir != ""	branch	process adapter: sets cmd.Dir only when caller specified a working directory
-exec.go	writeGitHubStepSummary	path == ""	branch	env/event: skips writing step summary when GITHUB_STEP_SUMMARY is unset
-exec.go	writeGitHubStepSummary	path == "" || text == ""	branch	I/O guard: no-op when GITHUB_STEP_SUMMARY is unset or summary text is empty
 exec.go	writeGitHubStepSummary	text == ""	branch	I/O guard: skips opening GITHUB_STEP_SUMMARY when summary text is empty
+exec.go	appendToRunnerFile	path == ""	branch	runner adapter: outside GitHub Actions there is no such file
 gh.go	ghAPIError.Error	e.reason != ""	branch	report: appends the reason core.GHFailureReason recognised in gh's stderr, if any
 gh.go	ghClient.api	body != nil	branch	gh adapter: marshals JSON request body and passes --input - only when a body is provided
 gh.go	ghClient.api	paginate	branch	gh adapter: passes --paginate to gh api only when caller requested all pages
@@ -482,9 +481,6 @@ gh.go	ghClient.listIssues	label != ""	branch	gh adapter: omits the labels query 
 gh.go	ghClient.listWorkflowRuns	len(params) > 0	branch	gh adapter: appends encoded query string only when caller passed query parameters
 gh.go	resolveRepoSlug	env != ""	branch	env/event: prefers GITHUB_REPOSITORY over parsing the local origin remote URL
 gh.go	resolveRepoSlug	slug != ""	branch	git adapter: returns the parsed origin remote slug when non-empty
-gh.go	writeGitHubOutput	len(pairs) == 0	branch	I/O guard: skips opening GITHUB_OUTPUT when there are no key/value pairs to emit
-gh.go	writeGitHubOutput	path == ""	branch	env/event: skips writing outputs when GITHUB_OUTPUT is unset
-gh.go	writeGitHubOutput	path == "" || len(pairs) == 0	branch	I/O guard: no-op when GITHUB_OUTPUT is unset or pairs is empty
 gh.go	ghClient.newestQueueRun	err != nil || len(runs) == 0	branch	gh adapter: no run yet
 gh.go	ghClient.newestQueueRun	len(runs) == 0	branch	orchestration: dispatches tbd-queue.yaml when no workflow run exists yet for the matched queue head SHA
 gh.go	ghClient.freezeCommands	core.CanApprovePermission(role)	pingpong	pingpong: reads the role only of a person whose comment core.FreezeCommandOf took for a command

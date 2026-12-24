@@ -786,15 +786,5 @@ func (c *ghClient) listOpenPRs(slug string) ([]ghPullRequest, error) {
 }
 
 func writeGitHubOutput(pairs map[string]string) error {
-	path := os.Getenv("GITHUB_OUTPUT")
-	if path == "" || len(pairs) == 0 {
-		return nil
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // GITHUB_OUTPUT is set by the Actions runner
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	_, err = io.WriteString(f, core.FormatGitHubOutput(pairs))
-	return err
+	return appendToRunnerFile("GITHUB_OUTPUT", core.FormatGitHubOutput(pairs))
 }
