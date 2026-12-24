@@ -316,6 +316,7 @@ type evalState struct {
 	commands         []string
 	commandLines     []string
 	readsCode        bool
+	readsTool        bool
 	readsPatch       bool
 	texts            []string
 	printed          []string

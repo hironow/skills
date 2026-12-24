@@ -9,7 +9,10 @@ import (
 
 const (
 	patToolVariable = `^(GIT_|GH_|LD_|DYLD_|SSH_|BASH|LESS|RIPGREP_|(ENV|PATH|SHELL|VISUAL|BROWSER)$)|(PAGER|EDITOR)$`
-	patNoProgram    = `^(GIT_(AUTHOR|COMMITTER)_|GIT_(INDEX_FILE|TERMINAL_PROMPT|OPTIONAL_LOCKS)$|GH_(TOKEN|REPO|HOST|PROMPT_DISABLED|NO_UPDATE_NOTIFIER)$)`
+	patNoProgram    = `^(GIT_(AUTHOR|COMMITTER)_|GIT_TRACE|GIT_(DIR|WORK_TREE|CEILING_DIRECTORIES|INDEX_FILE|TERMINAL_PROMPT|OPTIONAL_LOCKS|MERGE_AUTOEDIT)$|GH_(TOKEN|REPO|HOST|DEBUG|FORCE_TTY|PROMPT_DISABLED|NO_UPDATE_NOTIFIER)$|LESSCHARSET$)`
+	patEditor       = `^(vim?|nvim|nano|emacs|code)$`
+	patEditorWaits  = `^(-w|--wait|-f|-n|-nw)$`
+	patFixedPlace   = `^(/|~|[A-Za-z]:[/\\]|\$\{?(PATH|HOME|GOPATH|GOROOT|CARGO_HOME|BUN_INSTALL)\b)`
 	patGitRuns      = `^(-O|--(ou|op|ext|exe|te|up|rece))`
 	patTextFlag     = `^(-[a-zA-Z]*[mF]|--(message|file|author|date))$`
 	patTextValue    = `^(-[a-zA-Z]*[mF].|--(message|file|author|date)=)`
@@ -501,16 +504,45 @@ func isJudgedGh(args []Word) bool {
 // changesTools reports whether the script sets a variable that names a program,
 // or a setting of git, gh or a shell.
 func (s *evalState) changesTools() bool {
-	reTool, reNoProgram := regexp.MustCompile(patToolVariable), regexp.MustCompile(patNoProgram)
-	for name := range s.values {
-		if reTool.MatchString(name) && !reNoProgram.MatchString(name) {
+	for name, values := range s.values {
+		if namesTool(name) && slices.ContainsFunc(values, func(v []string) bool { return !s.isUsualTool(name, strings.Join(v, " ")) }) {
 			return true
 		}
 	}
 	for name := range s.unknownNames {
-		if reTool.MatchString(name) && !reNoProgram.MatchString(name) {
+		if namesTool(name) && len(s.values[name]) == 0 {
 			return true
 		}
 	}
-	return false
+	return s.readsTool
+}
+
+func namesTool(variable string) bool {
+	return regexp.MustCompile(patToolVariable).MatchString(variable) && !regexp.MustCompile(patNoProgram).MatchString(variable)
+}
+
+// isUsualTool reports whether the value of a variable that names a program names
+// one that runs no text: a pager, an editor, or for PATH the directories of
+// programs that the script does not write itself.
+func (s *evalState) isUsualTool(variable, value string) bool {
+	words := strings.Fields(value)
+	switch {
+	case len(words) == 0:
+		return variable != "PATH"
+	case variable == "PATH":
+		reFixed := regexp.MustCompile(patFixedPlace)
+		return !s.writesNonData && !s.targetUnresolved && !slices.ContainsFunc(strings.Split(value, ":"), func(dir string) bool { return !reFixed.MatchString(dir) })
+	case variable == "LESS":
+		words = slices.Insert(words, 0, "less")
+	case !regexp.MustCompile(`(PAGER|EDITOR|VISUAL|BROWSER)$`).MatchString(variable):
+		return false
+	}
+	var args []Word
+	for _, w := range words[1:] {
+		args = append(args, Word{Value: w})
+	}
+	if regexp.MustCompile(patEditor).MatchString(words[0]) {
+		return !slices.ContainsFunc(args, func(w Word) bool { return !regexp.MustCompile(patEditorWaits).MatchString(w.Value) })
+	}
+	return isReadOnly(words[0], args)
 }

@@ -88,6 +88,10 @@ func (s *evalState) noteSetNames(command string, args []Word) {
 		if !a.HasExpansion {
 			name = regexp.MustCompile(`^(-v)?([A-Za-z_]\w*).*$`).ReplaceAllString(a.Value, "$2")
 		}
+		if namesTool(name) {
+			s.readsTool = s.readsTool || command != "unset"
+			continue
+		}
 		s.unknownNames[name] = true
 	}
 }
