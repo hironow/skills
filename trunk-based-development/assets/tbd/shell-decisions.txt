@@ -640,3 +640,6 @@ upgrade_files.go	writeUpgrade	c.Action == core.UpgradeDelete	branch	filesystem a
 upgrade_files.go	writeUpgrade	c.Action == core.UpgradeWrite	branch	filesystem adapter: writes or removes a file as core.PlanUpgrade decided
 upgrade_files.go	writeUpgrade	c.Merged != nil	branch	filesystem adapter: writes or removes a file as core.PlanUpgrade decided
 upgrade_files.go	writeUpgrade	switch	nesting	filesystem adapter: writes or removes a file as core.PlanUpgrade decided
+upgrade_release.go	readFolder	d.IsDir()	branch	filesystem adapter: walks the files under a folder and leaves out git's own
+upgrade_release.go	readFolder	d.Name() == ".git"	branch	filesystem adapter: walks the files under a folder and leaves out git's own
+upgrade_release.go	readFolder	if d.Name() == ".git"	nesting	filesystem adapter: walks the files under a folder and leaves out git's own
