@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -335,6 +336,7 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 		left                []int
 		comments, postlands int
 		checked             bool // the check of the trunk was started before
+		code                int
 	}{
 		{name: "before it wrote a result", results: []core.Result{"", ""}, left: []int{1}, comments: 1},
 		{name: "before it cleared the line", results: []core.Result{passed, passed}, landed: 2, postlands: 1},
@@ -356,6 +358,14 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
 			writeFile(t, r.trunkRuns, "tbd-trunk.yaml "+r.shas[0], 0o600)
 		}, landed: 1, postlands: 1, checked: true},
+		{name: "after the landing, and GitHub does not tell which workflows started", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
+			runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.shas[0])
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
+			if err := os.Remove(r.trunkRuns); err != nil {
+				t.Fatal(err)
+			}
+		}, landed: 1, code: core.ExitViolation},
 		{name: "after it landed another change", results: []core.Result{""}, arrange: func(t *testing.T, r *trainRepo) {
 			r.moveMain(t)
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
@@ -377,8 +387,8 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 			}
 			r.setRun(t, "completed", "failure")
 			writeFile(t, r.jobs, core.FirstNonEmpty(tc.jobs, landJobs(failedBuild)), 0o600)
-			if code, out, errOut := r.tbd(t, "approve-requeue", "completed", "7", "1"); code != core.ExitOK {
-				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
+			if code, out, errOut := r.tbd(t, "approve-requeue", "completed", "7", "1"); code != tc.code {
+				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.code, out, errOut)
 			}
 			want := r.base
 			if tc.landed > 0 {

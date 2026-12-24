@@ -111,6 +111,7 @@ func makeSubmissionGH(t *testing.T) submissionGH {
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -163,7 +164,11 @@ func main() {
 	case strings.Contains(endpoint, "/runs?head_sha="):
 		path, query, _ := strings.Cut(endpoint, "/runs?head_sha=")
 		sha, _, _ := strings.Cut(query, "&")
-		if started, _ := os.ReadFile(file("trunk-runs")); strings.Contains(string(started), path[strings.LastIndex(path, "/")+1:]) && strings.Contains(string(started), sha) {
+		started, err := os.ReadFile(file("trunk-runs"))
+		if err != nil {
+			os.Exit(1)
+		}
+		if strings.Contains(string(started), path[strings.LastIndex(path, "/")+1:]) && strings.Contains(string(started), sha) {
 			fmt.Print("{\"workflow_runs\":[{\"id\":8}]}")
 			return
 		}
@@ -173,7 +178,8 @@ func main() {
 			os.Exit(1)
 		}
 	case strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
-		if _, err := os.Stat(file("no-rerun")); err == nil {
+		if remote, err := os.ReadFile(file("no-rerun")); err == nil {
+			_ = exec.Command("git", "--git-dir", string(remote), "update-ref", "refs/tbd/line", "refs/tbd/meanwhile").Run()
 			os.Exit(1)
 		}
 		fmt.Print("{}")

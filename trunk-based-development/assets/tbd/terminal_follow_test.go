@@ -228,6 +228,29 @@ func TestAnApprovalComesWhileTheTerminalLooks(t *testing.T) {
 	}
 }
 
+func TestChangedSince(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "guarded/x")
+	c, err := tt.readChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := tt.submit(&c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.Result = core.ResultAsked
+	for _, tc := range []struct {
+		now  core.Result
+		want bool
+	}{{core.ResultAsked, false}, {core.ResultNone, true}, {core.ResultPassed, true}} {
+		tt.reports(t, sub, tc.now)
+		if got := tt.changedSince(sub); got != tc.want {
+			t.Errorf("now the result is %q: changed %t, want %t", tc.now, got, tc.want)
+		}
+	}
+}
+
 func TestTheOwnRunLandsWhatIsBelow(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", core.ResultPassed)

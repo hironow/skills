@@ -105,6 +105,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 		status                       string // the commit of a commit status. Without it, the event is the end of the run.
 		noRerun                      bool
 		verdict                      core.Result // of a newer attempt that another event started
+		meanwhile                    core.Result // the same, but it comes when the command starts the run
 		wantCode                     int
 		wantRerun                    bool
 		wantResult                   core.Result
@@ -116,6 +117,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 		{name: "failed after the run ended", checkRuns: checkRun("completed", "failure"), status: "SHA", wantRerun: true},
 		{name: "passed, and the run does not start", checkRuns: checkRun("completed", "success"), noRerun: true, wantCode: core.ExitViolation, wantRerun: true, wantResult: core.ResultNone},
 		{name: "passed, and a newer attempt passed too", checkRuns: checkRun("completed", "success"), noRerun: true, verdict: core.ResultPassed, wantResult: core.ResultPassed},
+		{name: "passed, and a newer attempt passes meanwhile", checkRuns: checkRun("completed", "success"), noRerun: true, meanwhile: core.ResultPassed, wantRerun: true, wantResult: core.ResultPassed},
 		{name: "a status that announces nothing", checkRuns: checkRun("in_progress", ""), status: "SHA"},
 		{name: "passed while the run goes on", checkRuns: checkRun("completed", "success"), run: "in_progress", status: "SHA"},
 		{name: "a status on a commit that is not in the queue", checkRuns: checkRun("completed", "success"), status: strings.Repeat("1", 40)},
@@ -149,7 +151,13 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			r.setRun(t, core.FirstNonEmpty(tc.run, "completed"), "failure")
 			writeFile(t, r.jobs, landJobs(rejectWaits), 0o600)
 			if tc.noRerun {
-				writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-rerun"), "", 0o600)
+				writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-rerun"), r.bare, 0o600)
+			}
+			if tc.meanwhile != "" {
+				before := r.remoteRef(t, core.LineRef)
+				r.updateLine(t, func(l core.Line) core.Line { return l.Report(1, r.verified, tc.meanwhile) })
+				runGitOut(t, r.bare, "update-ref", "refs/tbd/meanwhile", core.LineRef)
+				runGitOut(t, r.bare, "update-ref", core.LineRef, before)
 			}
 			if tc.checkRuns != "" {
 				writeFile(t, r.checkRuns, tc.checkRuns, 0o600)
