@@ -90,7 +90,7 @@ func (l Line) WhyFrozen(sha string) string {
 // FreezeStatus answers a command.
 func (l Line) FreezeStatus() string {
 	if l.Freeze == nil {
-		return "▶ 凍結していない。待っている変更は、番号の順に進む。"
+		return "▶ 凍結していない。待っている変更は、出した順に進む。"
 	}
 	lands := "まだ何も指定していないので、何も入らない"
 	if l.Freeze.Designated != nil {
