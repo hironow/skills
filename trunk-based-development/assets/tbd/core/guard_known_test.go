@@ -67,3 +67,21 @@ func TestDecideGuardKnowsWhatACommandPrints(t *testing.T) {
 		{`rm "$(echo -e 'a\x2fb' "$x")"; ls .githooks`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardKnowsThatACalculationGivesANumber(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`i=0; for c in a b; do i=$((i+1)); echo "$c" > "../review/$i.diff"; done; ls .githooks`, DecisionAllow},
+		{`rm "a$((1+2))" "b$#" "c$?" "d$$" "e${#x}"; ls .githooks`, DecisionAllow},
+
+		{`rm "a$(($(rm .githooks/pre-push; echo 1)+1))"`, DecisionAsk},
+		{`rm ".githooks/$((1+2))"`, DecisionAsk},
+		{`set -- a b --force; shift $((1+1)); git push origin "x" $1`, DecisionBlock},
+		{`n=$((1+1)); set -- a b --force; shift $n; git push origin "x" $1`, DecisionBlock},
+		{`n=$((1+1)); ((x=n)); rm "$x$y"; ls .githooks`, DecisionAsk},
+		{`f=--force; g=${f:$((0))}; git push origin "x" $g`, DecisionBlock},
+		{`f=--force; n=$((0)); git push origin "x" ${f:n}`, DecisionBlock},
+		{`f=.githooks; n=$((0)); rm "${f:$n}/pre-push"`, DecisionAsk},
+		{`f=.githoo; n=$((9)); rm "${f%$n}ks/pre-push"`, DecisionAsk},
+		{`set -- a --force; git push origin "x" "${@:$#}"`, DecisionBlock},
+	})
+}

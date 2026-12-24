@@ -36,6 +36,9 @@ func (s *evalState) changeValues(e Expansion, values [][]string) [][]string {
 				return values
 			}
 			operands[i] = joinWords(filled, wordValue)
+			if strings.Contains(operands[i], calculated) && !e.operator.givesOperand() {
+				return values
+			}
 		}
 		if e.operator.givesOperand() {
 			changed = append(changed, operands)

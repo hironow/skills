@@ -944,6 +944,9 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		b.recordStmts(p.Stmts)
 	case *syntax.ParamExp:
 		b.appendParameter(p, inDbl, buf, res)
+	case *syntax.ArithmExp:
+		appendNumber(inDbl, buf, res)
+		b.scanNode(p)
 	default:
 		res.HasExpansion = true
 		res.HasOtherExpansion = true
@@ -953,7 +956,31 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 	}
 }
 
+// calculated stands for each number that only the run knows.
+const calculated = "1000003"
+
+func appendNumber(inDbl bool, buf *strings.Builder, res *Word) {
+	res.HasExpansion = true
+	start := buf.Len()
+	buf.WriteString(calculated)
+	res.Expansions = append(res.Expansions, Expansion{Start: start, End: buf.Len(), Fallbacks: [][]string{{calculated}}, Quoted: inDbl, IsPlain: true})
+}
+
+// isNumber reports whether an expansion gives a number: ${#x}, $#, $?, $$ or $!.
+func isNumber(p *syntax.ParamExp) bool {
+	if p.Param == nil || p.Excl {
+		return false
+	}
+	isPlain := p.Exp == nil && p.Slice == nil && p.Repl == nil
+	return p.Length || isPlain && slices.Contains([]string{"#", "?", "$", "!"}, p.Param.Value)
+}
+
 func (b *astBuilder) appendParameter(p *syntax.ParamExp, inDbl bool, buf *strings.Builder, res *Word) {
+	if isNumber(p) {
+		appendNumber(inDbl, buf, res)
+		b.scanNode(p)
+		return
+	}
 	res.HasExpansion = true
 	start := buf.Len()
 	buf.WriteByte('$')

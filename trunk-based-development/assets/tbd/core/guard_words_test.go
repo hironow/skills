@@ -111,7 +111,7 @@ func TestDecideGuardKnowsWhatAPatternCanName(t *testing.T) {
 		{`cp .gith*/pre-push /tmp/a`, DecisionAllow},
 		{`cp a "/tmp/.$X"`, DecisionAllow},
 		{`cp a "$X/b"`, DecisionAllow},
-		{`rm a$((1+1)); ls .githooks`, DecisionAsk},
+		{`rm a$((1+1)); ls .githooks`, DecisionAllow},
 	})
 	for goos, want := range map[string]GuardDecisionKind{"windows": DecisionAsk, "darwin": DecisionAsk, "linux": DecisionAllow} {
 		command := `rm .GITH*/pre-push`

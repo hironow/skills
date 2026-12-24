@@ -182,7 +182,7 @@ func (s *evalState) shiftArguments(args []Word, isCertain bool) {
 	count := 1
 	if len(args) > 0 {
 		n, err := strconv.Atoi(args[0].Value)
-		count, isCertain = n, isCertain && err == nil && n >= 0
+		count, isCertain = n, isCertain && err == nil && n >= 0 && args[0].Value != calculated
 	}
 	var lists [][]string
 	for _, list := range s.possibleValues(argumentList) {
