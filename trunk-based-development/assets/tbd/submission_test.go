@@ -1,0 +1,170 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+// submittedRepo has a checked commit as change 1 in the queue, change 2 waiting behind it.
+type submittedRepo struct {
+	queueLandRepo
+	submissionGH
+	branch string
+}
+
+// submissionGH is a fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals.
+type submissionGH struct{ calls, approvals string }
+
+func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
+	t.Helper()
+	r := submittedRepo{queueLandRepo: newQueueLandRepo(t), submissionGH: gh}
+	r.branch = "queue/" + fmt.Sprintf(branchFormat, r.verified[:12])
+	runGitOut(t, r.dir, "push", "--quiet", "origin", r.verified+":refs/heads/"+r.branch, ":refs/heads/queue/x")
+	now := time.Now().Unix()
+	if err := updateLine(r.dir, "queue/", func(l core.Line, _ []string) core.Line {
+		l, _, _ = l.Join("one", "", now, nil)
+		l, _, _ = l.Join("two", "", now, nil)
+		return l.Submit(1, r.verified, now)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, r.calls, "", 0o600)
+	writeFile(t, r.approvals, "[]", 0o600)
+	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
+	t.Setenv("GITHUB_REF_NAME", r.branch)
+	t.Setenv("GITHUB_SHA", r.verified)
+	withCWD(t, r.dir)
+	return r
+}
+
+func newSubmissionGH(t *testing.T) submissionGH {
+	t.Helper()
+	dir := t.TempDir()
+	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals")}
+	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	endpoint := os.Args[len(os.Args)-1]
+	for _, a := range os.Args {
+		if strings.HasPrefix(a, "repos/") {
+			endpoint = a
+		}
+	}
+	f, _ := os.OpenFile(%q, os.O_APPEND|os.O_WRONLY, 0o600)
+	_, _ = fmt.Fprintln(f, endpoint)
+	_ = f.Close()
+	switch {
+	case strings.Contains(endpoint, "/issues/2/comments?"):
+		data, _ := os.ReadFile(%q)
+		fmt.Print(string(data))
+	case strings.Contains(endpoint, "/permission"):
+		fmt.Print("{\"permission\":\"admin\"}")
+	default:
+		fmt.Print("{}")
+	}
+}
+`, gh.calls, gh.approvals))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return gh
+}
+
+func (r submittedRepo) approve(t *testing.T) {
+	t.Helper()
+	writeFile(t, r.approvals, `[{"user":{"login":"owner","type":"User"},"created_at":"2026-12-23T00:00:00Z","body":"/tbd `+"approve "+r.verified+`"}]`, 0o600)
+}
+
+func (r submittedRepo) moveMain(t *testing.T) {
+	t.Helper()
+	runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.other)
+}
+
+func (r submittedRepo) commented(t *testing.T) bool {
+	t.Helper()
+	raw, err := os.ReadFile(r.calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Contains(string(raw), "/commits/"+r.verified+"/comments")
+}
+
+func TestARunRecordsItsEndInTheLine(t *testing.T) {
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name        string
+		branch      string
+		args        []string
+		arrange     func(*testing.T, submittedRepo)
+		wantChanges int
+		wantFirst   core.LineChange // Until and AskedAt are not compared
+		wantAhead   bool
+		wantQueued  bool
+		wantComment bool
+		wantErr     string
+	}{
+		{name: "rejected", args: []string{"queue-reject", "drop"}, wantChanges: 1, wantComment: true},
+		{
+			name: "the trunk moved", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t) },
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one"}, wantAhead: true,
+		},
+		{
+			name: "the trunk moved after the approval", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) { r.moveMain(t); r.approve(t) },
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", LostApprovals: 1}, wantComment: true,
+		},
+		{name: "no result", args: []string{"queue-reject", "no-result"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true, wantComment: true},
+		{name: "waits for an approval", args: []string{"ask-approval"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantQueued: true},
+		{name: "rejected, from a tbd without the line", branch: "%s", args: []string{"queue-reject", "drop"}, wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true},
+		{
+			name: "rejected, and the line cannot be written", args: []string{"queue-reject", "drop"}, arrange: func(t *testing.T, r submittedRepo) {
+				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
+			},
+			wantChanges: 2, wantFirst: core.LineChange{Number: 1, Patch: "one", SHA: "verified"}, wantAhead: true, wantComment: true, wantErr: "列に書けなかった",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			var out, errBuf bytes.Buffer
+			if code := run(tc.args, nil, &out, &errBuf); code != core.ExitOK {
+				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out.String(), errBuf.String())
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(state.line.Changes) != tc.wantChanges {
+				t.Fatalf("got %+v, want %d changes", state.line.Changes, tc.wantChanges)
+			}
+			if got := state.line.Ahead(2, time.Now().Unix(), state.queued) != nil; got != tc.wantAhead {
+				t.Errorf("change 1 holds the line = %v, want %v", got, tc.wantAhead)
+			}
+			first := state.line.Changes[0]
+			first.Until, first.AskedAt, first.SHA = 0, 0, strings.Replace(first.SHA, r.verified, "verified", 1)
+			if tc.wantChanges == 2 && first != tc.wantFirst {
+				t.Errorf("got %+v, want %+v", first, tc.wantFirst)
+			}
+			if queued := r.remoteRef(t, "refs/heads/"+r.branch) != ""; queued != tc.wantQueued {
+				t.Errorf("queue entry kept = %v, want %v", queued, tc.wantQueued)
+			}
+			if got := r.commented(t); got != tc.wantComment {
+				t.Errorf("commented on the commit = %v, want %v", got, tc.wantComment)
+			}
+			if !strings.Contains(errBuf.String(), tc.wantErr) {
+				t.Errorf("stderr lacks %q: %s", tc.wantErr, errBuf.String())
+			}
+		})
+	}
+}

@@ -18,6 +18,11 @@ func runQueueReject(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd queue-reject: %v\n", err)
 		return core.ExitConfigError
 	}
+	cfg, err := loadConfig(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd queue-reject: %v\n", err)
+		return core.ExitConfigError
+	}
 	slug, err := resolveRepoSlug(root)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd queue-reject: %v\n", err)
@@ -32,12 +37,19 @@ func runQueueReject(args []string, stderr io.Writer) int {
 		return core.ExitConfigError
 	}
 	gh := newGHClient()
+	sub := newSubmission(root, cfg, refName, sha)
 	if args[0] == "drop" {
-		_, _ = gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", "--delete", "refs/heads/"+refName)
+		if _, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk); err == nil && !gitIsAncestor(root, "origin/"+cfg.Trunk, sha) {
+			sub.overtaken(gh, slug, stderr)
+			return core.ExitOK
+		}
+		sub.record(stderr, func(line core.Line, _ int64) core.Line { return line.Leave(sub.number, sha) })
+		sub.drop()
 		body := fmt.Sprintf("✗ queue（`%s`）で不合格のため trunk に入れなかった: %s", refName, runURL)
 		_ = gh.createCommitComment(slug, sha, body)
 		return core.ExitOK
 	}
+	sub.record(stderr, func(line core.Line, now int64) core.Line { return line.Release(sub.number, sha, now) })
 	body := fmt.Sprintf("⚠ queue（`%s`）の検証が結果を出す前に止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %s --failed` で検証をやり直す: %s", refName, runID, runURL)
 	_ = gh.createCommitComment(slug, sha, body)
 	return core.ExitOK

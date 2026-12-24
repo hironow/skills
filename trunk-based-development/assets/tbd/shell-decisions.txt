@@ -364,6 +364,8 @@ cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks ac
 cmd_queue_reject.go	runQueueReject	args[0] != "drop" && args[0] != "no-result"	branch	CLI usage: rejects actions other than drop or no-result
 cmd_queue_reject.go	runQueueReject	args[0] != "no-result"	branch	CLI usage: checks action argument against "no-result"
 cmd_queue_reject.go	runQueueReject	args[0] == "drop"	branch	orchestration: deletes the remote queue branch for drop, or leaves it intact for no-result
+cmd_queue_reject.go	runQueueReject	err == nil && !gitIsAncestor(root, "origin/"+cfg.Trunk, sha)	branch	git adapter: a trunk that moved past the commit makes it overtaken, not rejected
+cmd_queue_reject.go	runQueueReject	if err == nil && !gitIsAncestor(root, "origin/"+cfg.Trunk, sha)	nesting	git adapter: a trunk that moved past the commit makes it overtaken, not rejected
 cmd_queue_reject.go	runQueueReject	len(args) != 1	branch	CLI usage: queue-reject requires exactly one action argument (drop or no-result)
 cmd_queue_reject.go	runQueueReject	len(args) != 1 || (args[0] != "drop" && args[0] != "no-result")	branch	CLI usage: validates queue-reject receives exactly drop or no-result
 cmd_queue_reject.go	runQueueReject	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is set
@@ -497,3 +499,9 @@ ordered_json.go	writeJSONValue	i > 0	branch	JSON adapter: writes a comma between
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the members of an object
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the items of an array
 settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template
+submission.go	submission.approved	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit; IssuesOf extracts the issues whose comments are read next
+submission.go	submission.approved	err == nil && who != ""	branch	orchestration: stops at the first commit a person approved
+submission.go	submission.approved	if err == nil && who != ""	nesting	orchestration: stops at the first commit a person approved
+submission.go	submission.approved	who != ""	branch	orchestration: stops at the first commit a person approved
+submission.go	submission.overtaken	approved	branch	report: tells the author to land again only when an approval was lost; otherwise tbd land is still waiting
+submission.go	submission.record	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to

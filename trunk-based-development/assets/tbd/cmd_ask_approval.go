@@ -35,6 +35,9 @@ func runAskApproval(args []string, stdout, stderr io.Writer) int {
 	next := core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)
 	plans := core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))
 
+	sub := newSubmission(root, cfg, refName, os.Getenv("GITHUB_SHA"))
+	sub.record(stderr, func(line core.Line, now int64) core.Line { return line.Ask(sub.number, sub.sha, now) })
+
 	gh := newGHClient()
 	for _, p := range plans {
 		for _, n := range p.Issues {
