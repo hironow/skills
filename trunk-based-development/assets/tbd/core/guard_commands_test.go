@@ -232,19 +232,21 @@ func numberedWords(n int) string {
 func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 	manyValues := "for a in" + numberedWords(256)
 	for name, command := range map[string]string{
-		"nested echoes":       strings.Repeat("echo $(", 200) + "echo x" + strings.Repeat(")", 200),
-		"growing value":       "a=x\n" + strings.Repeat("a=$a$a\n", 60) + "git push origin $a",
-		"computed values":     strings.Repeat("a=$RANDOM$a; b=x$a; git log $a $b\n", 1500),
-		"long loop":           "for a in " + strings.Repeat("x y z w ", 1500) + "\ndo\n" + strings.Repeat("git log $a\n", 2000) + "done",
-		"many arguments":      "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git push \"$@\"\n", 3000),
-		"long list":           "a=(" + strings.Repeat("a ", 8000) + ")\n" + strings.Repeat("git add \"${a[@]}\"\n", 500),
-		"many values":         manyValues + "; do :; done\n" + strings.Repeat("x="+strings.Repeat("$a", 1000)+"\n", 5),
-		"many values in push": manyValues + "; do\n" + strings.Repeat("git push origin $a\n", 2000) + "done",
-		"many copied files":   strings.Repeat("cp"+strings.Repeat(" a", 7000)+" .\n", 4),
-		"many linked files":   "ln" + strings.Repeat(" a", 8000) + " .",
-		"many unpacked files": strings.Repeat("tar x"+strings.Repeat(" a", 7000)+"\n", 4),
-		"many removed files":  strings.Repeat("rm"+strings.Repeat(" a", 7000)+"\n", 4),
-		"many texts":          strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
+		"nested echoes":           strings.Repeat("echo $(", 200) + "echo x" + strings.Repeat(")", 200),
+		"growing value":           "a=x\n" + strings.Repeat("a=$a$a\n", 60) + "git push origin $a",
+		"computed values":         strings.Repeat("a=$RANDOM$a; b=x$a; git log $a $b\n", 1500),
+		"long loop":               "for a in " + strings.Repeat("x y z w ", 1500) + "\ndo\n" + strings.Repeat("git log $a\n", 2000) + "done",
+		"many arguments":          "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git push \"$@\"\n", 3000),
+		"loop that grows a value": "out=\nfor f in a b c d e f g h; do\nout=\"$out $f\"\n" + strings.Repeat("git add $out\n", 200) + "done",
+		"loops in loops":          strings.Repeat("for a in 1 2; do\n", 12) + "x=$x.$a\ngit add $x\n" + strings.Repeat("done\n", 12),
+		"long list":               "a=(" + strings.Repeat("a ", 8000) + ")\n" + strings.Repeat("git add \"${a[@]}\"\n", 500),
+		"many values":             manyValues + "; do :; done\n" + strings.Repeat("x="+strings.Repeat("$a", 1000)+"\n", 5),
+		"many values in push":     manyValues + "; do\n" + strings.Repeat("git push origin $a\n", 2000) + "done",
+		"many copied files":       strings.Repeat("cp"+strings.Repeat(" a", 7000)+" .\n", 4),
+		"many linked files":       "ln" + strings.Repeat(" a", 8000) + " .",
+		"many unpacked files":     strings.Repeat("tar x"+strings.Repeat(" a", 7000)+"\n", 4),
+		"many removed files":      strings.Repeat("rm"+strings.Repeat(" a", 7000)+"\n", 4),
+		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
 		start := time.Now()
 		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
@@ -254,6 +256,21 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 			t.Errorf("%s: %d bytes took %v", name, len(command), took)
 		}
 	}
+}
+
+func TestDecideGuardFollowsEachPassOfALoop(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`for i in 1 2; do rm x; cd .githooks; done`, DecisionAsk},
+		{`for i in 1 2; do git push origin "x" $f; eval 'f=--force'; done`, DecisionBlock},
+		{`for i in 1 2 3; do a=$b; b=$c; c=--force; done; git push origin "x" $a`, DecisionBlock},
+		{`for i in 1 2 3 4 5; do a=$b; b=$c; c=$d; d=$e; e=--force; done; git push origin "x" $a`, DecisionBlock},
+		{`g() { f=--force; }; f=x; for i in 1 2; do git push origin "x" $f; g; done`, DecisionBlock},
+		{`while git push origin "x" $f; do f=--force; done`, DecisionBlock},
+		{`for i in 1 2; do for j in 1 2; do git push origin "x" $f; done; f=--force; done`, DecisionBlock},
+
+		{`for d in a b; do cd "$d" && rm x; cd ..; done`, DecisionAllow},
+		{`out=; for f in a b c; do out="$out $f"; git add $out; done`, DecisionAllow},
+	})
 }
 
 func TestDecideGuardKeepsTheDirectoryOfAProcess(t *testing.T) {

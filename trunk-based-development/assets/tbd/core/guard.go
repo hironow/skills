@@ -54,6 +54,7 @@ const (
 	EventBranchExit
 	EventAssign
 	EventDefine
+	EventLoop
 )
 
 type ScriptEvent struct {
@@ -211,6 +212,8 @@ func decideBash(in GuardInput) GuardDecision {
 	if s.onlyDataCommands(in.Script) {
 		lines = in.Script.CodeLines
 	}
+	slices.Sort(lines)
+	lines = slices.Compact(lines)
 	if d, matched := checkLinePolicies(lines, s.gitFacts); matched {
 		return d
 	}
@@ -281,6 +284,7 @@ type evalState struct {
 	xargsCommands    [][]Word
 	mayRunElsewhere  bool
 	values           map[string][][]string
+	changes          int
 	functions        map[string][]ScriptEvent
 	arguments        [][]string
 	activeCalls      []string
@@ -349,6 +353,8 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			}
 		case EventDefine:
 			s.functions[ev.Words[0].Value] = ev.Body
+		case EventLoop:
+			s.walkLoop(ev.Body)
 		case EventSubshellEnter:
 			subshells = append(subshells, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
 		case EventSubshellExit:

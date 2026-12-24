@@ -177,7 +177,6 @@ type astBuilder struct {
 	substEvents   [][]ScriptEvent
 	substText     []string
 	hasUnseenCode bool
-	insideLoop    bool
 	maybeDepth    int
 	unknownNames  []string
 	isInner       bool
@@ -278,7 +277,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		out = append(out, b.walkIf(cmd)...)
 	case *syntax.WhileClause:
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, b.walkLoop(cmd.Cond, cmd.Do)...)
+		out = append(out, b.walkLoop(cmd.Cond, cmd.Do))
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	case *syntax.ForClause:
 		if loop, ok := cmd.Loop.(*syntax.WordIter); ok && loop.Name != nil {
@@ -294,7 +293,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 			b.scanNode(cmd.Loop)
 		}
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, b.walkLoop(cmd.Do)...)
+		out = append(out, b.walkLoop(cmd.Do))
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	case *syntax.CaseClause:
 		b.scanNode(cmd.Word)
@@ -349,24 +348,14 @@ func splitFunctionBody(body *syntax.Stmt) (first *syntax.Stmt, rest []*syntax.St
 	return body, rest
 }
 
-// walkLoop puts the assignments of a loop in front of it, because each pass
-// sees the values that the pass before it gave.
-func (b *astBuilder) walkLoop(parts ...[]*syntax.Stmt) []ScriptEvent {
-	outermost := !b.insideLoop
-	b.insideLoop = true
-	var body, assigns []ScriptEvent
+// walkLoop keeps the body of a loop together, because each pass sees what the
+// pass before it left.
+func (b *astBuilder) walkLoop(parts ...[]*syntax.Stmt) ScriptEvent {
+	loop := ScriptEvent{Kind: EventLoop}
 	for _, stmts := range parts {
-		body = append(body, b.maybe(func() []ScriptEvent { return b.walkStmts(stmts) })...)
+		loop.Body = append(loop.Body, b.maybe(func() []ScriptEvent { return b.walkStmts(stmts) })...)
 	}
-	if outermost {
-		b.insideLoop = false
-		for _, ev := range body {
-			if len(ev.Assignments) > 0 {
-				assigns = append(assigns, ScriptEvent{Kind: EventAssign, Assignments: ev.Assignments})
-			}
-		}
-	}
-	return append(assigns, body...)
+	return loop
 }
 
 func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {

@@ -152,6 +152,9 @@ func (s *evalState) addValue(name string, fields []string) {
 	}
 	s.noteHooksSwitch(name + "=" + strings.Join(fields, " "))
 	kept := slices.DeleteFunc(s.values[name], func(v []string) bool { return slices.Equal(v, fields) })
+	if len(kept) == len(s.values[name]) {
+		s.changes++
+	}
 	if len(kept) == maxVariableValues {
 		s.exceedsLimit = true
 		s.runsUnseenCode = true
