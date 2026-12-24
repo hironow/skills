@@ -1,0 +1,131 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+// leaves takes the change out of the line and deletes its queue branch, as a job of CI does.
+func (tt trainTerminal) leaves(t *testing.T, sub core.LineChange) {
+	t.Helper()
+	tt.updateLine(t, func(l core.Line) core.Line { return l.Leave(sub.Number, sub.SHA) })
+	runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
+}
+
+func (tt trainTerminal) lands(t *testing.T, sub core.LineChange) {
+	t.Helper()
+	runGitOut(t, tt.bare, "update-ref", "refs/heads/main", sub.SHA)
+	tt.leaves(t, sub)
+}
+
+func (tt trainTerminal) reports(t *testing.T, sub core.LineChange, result core.Result) {
+	t.Helper()
+	tt.updateLine(t, func(l core.Line) core.Line { return l.Report(sub.Number, sub.SHA, result) })
+}
+
+// ends gives the run of every submission this conclusion and these jobs.
+func (tt trainTerminal) ends(t *testing.T, conclusion, jobs string) {
+	t.Helper()
+	tt.setRun(t, "completed", conclusion)
+	writeFile(t, tt.jobs, jobs, 0o600)
+}
+
+func TestFollow(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	const passed, none = core.ResultPassed, core.ResultNone
+	type arrange = func(*testing.T, *trainTerminal, core.LineChange)
+	noPatience := func(then arrange) arrange {
+		return func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.patience = 0
+			then(t, tt, sub)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		file    string
+		results []core.Result
+		arrange arrange
+		code    int
+		again   bool
+		says    string
+		// left are the changes that keep their submission.
+		left int
+	}{
+		{name: "it landed", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) { tt.lands(t, sub) }, says: "✓ trunk に入った"},
+		{name: "it landed, and the working tree cannot follow", results: []core.Result{""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.lands(t, sub)
+			runGitOut(t, tt.dir, "config", "rebase.autoStash", "false")
+			writeFile(t, filepath.Join(tt.dir, "mine.txt"), "more\n", 0o644)
+		}, says: "git pull --rebase", left: 1},
+		{name: "it lost its place", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.updateLine(t, func(l core.Line) core.Line {
+				return l.Drop(sub, []string{core.SubmissionName(sub.Number, sub.SHA)}, 0).Line
+			})
+			runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
+		}, again: true},
+		{name: "it was rejected", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.leaves(t, sub)
+			tt.ends(t, "failure", landJobs(failedBuild, rejectDropped))
+		}, code: core.ExitViolation, says: "queue で不合格"},
+		{name: "somebody withdrew it", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.leaves(t, sub)
+			tt.ends(t, "cancelled", "not json")
+		}, code: core.ExitViolation, says: "取り下げられた"},
+		{name: "the jobs cannot be read", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.leaves(t, sub)
+			tt.ends(t, "failure", "not json")
+		}, code: core.ExitConfigError, says: "結果が分からない"},
+		{name: "a person has to approve it", file: "guarded/x", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, core.ResultAsked)
+			tt.ends(t, "failure", landJobs(failedBuild, rejectAsked))
+		}, code: core.ExitAwaiting, says: "人の承認待ち", left: 1},
+		{name: "the runner was lost", file: "guarded/x", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, none)
+			tt.ends(t, "failure", landJobs(failedBuild))
+		}, code: core.ExitNoResult, says: "gh run rerun 7 --failed", left: 1},
+		{name: "the run died before it wrote a result", arrange: noPatience(func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			tt.ends(t, "failure", landJobs(failedBuild))
+		}), code: core.ExitNoResult, says: "TBD-NO-RESULT 7", left: 1},
+		{name: "no run came", arrange: noPatience(func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			writeFile(t, tt.run, "", 0o600)
+		}), code: core.ExitNoResult, says: "実行が見つからない", left: 1},
+		{name: "the run of the change before it died", results: []core.Result{""}, arrange: noPatience(func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			tt.ends(t, "failure", landJobs(failedBuild))
+		}), again: true, left: 1},
+		{name: "a branch before it was deleted, and no job noticed", results: []core.Result{""}, arrange: noPatience(func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/queue/"+core.SubmissionName(1, tt.shas[0]))
+		}), again: true},
+		{name: "it passed, and the job that lands died", arrange: noPatience(func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, passed)
+			tt.ends(t, "success", landJobs())
+		}), code: core.ExitNoResult, says: "gh run rerun 7 で", left: 1},
+		{name: "the external check takes too long", file: configRelPath, arrange: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			tt.ends(t, "failure", landJobs(failedBuild, rejectWaits))
+		}, code: core.ExitNoResult, says: "ci の結果が 60 分たっても出ない", left: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tt := newTrainTerminal(t, gh, core.FirstNonEmpty(tc.file, "mine.txt"), tc.results...)
+			c, err := tt.readChange()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sub, err := tt.submit(&c)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, tt.errOut)
+			}
+			tc.arrange(t, &tt, sub)
+			code, again := tt.follow(c, sub)
+			if says := tt.out.String() + tt.errOut.String(); code != tc.code || again != tc.again || !strings.Contains(says, tc.says) {
+				t.Fatalf("exit %d, again %v, want %d, %v, and %q in\n%s", code, again, tc.code, tc.again, tc.says, says)
+			}
+			if left := tt.submitted(t); len(left) != tc.left {
+				t.Errorf("left in the queue: %v, want %d", left, tc.left)
+			}
+		})
+	}
+}

@@ -1,0 +1,226 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+// follower watches one submission and does the part of a job of CI that died.
+type follower struct {
+	terminal
+	since map[string]time.Time
+	// looked is when the follower read the runs last. GitHub limits such requests, but not how often git reads the line.
+	looked time.Time
+	said   map[string]bool
+}
+
+// follow waits until the submission landed or cannot land. again means that the change has to be submitted again.
+func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
+	f := follower{terminal: t, since: map[string]time.Time{}, said: map[string]bool{}}
+	for ; ; t.pause() {
+		state, err := t.readLine(maxLineFailures)
+		if err != nil {
+			fmt.Fprintf(t.stderr, "✗ TBD: 列を読めず、結果が分からない。%s は queue に残してあるので出し直さない: %v\n", t.branchOf(sub), err)
+			return core.ExitConfigError, false
+		}
+		var fate core.Fate
+		switch sub, fate = state.line.Fate(sub); fate {
+		case core.FateDropped:
+			return core.ExitOK, true
+		case core.FateGone:
+			return t.explainGone(c, sub), false
+		case core.FateNeedsPerson:
+			return t.explainWait(sub), false
+		case core.FateWaits:
+		}
+		if wait := state.line.WaitsFor(sub.Number); wait != "" {
+			f.sayOnce("⏸ 検査は終わった。次を待つ: " + wait)
+		}
+		if f.standIn(state, sub) {
+			run := t.settler().newestRun(sub)
+			fmt.Fprintf(t.stderr, "! TBD: 検査に通ったが、trunk に反映する job が止まった。%s は queue に残してある\n", t.branchOf(sub))
+			return t.askForRerun(run), false
+		}
+	}
+}
+
+func (f *follower) sayOnce(text string) {
+	if !f.said[text] {
+		fmt.Fprintln(f.stdout, text)
+		f.said[text] = true
+	}
+}
+
+// longSince reports whether something has been so for as long as the patience lasts.
+func (f *follower) longSince(what string) bool {
+	now := time.Now()
+	if _, known := f.since[what]; !known {
+		f.since[what] = now
+	}
+	return now.Sub(f.since[what]) >= f.patience
+}
+
+// standIn writes the result of a run that died, and makes the next move when no job makes it. Only a job can land, so stuck
+// means that own could land and nobody does it.
+func (f *follower) standIn(state lineState, own core.LineChange) (stuck bool) {
+	if time.Since(f.looked) >= f.patience/5 {
+		f.looked = time.Now()
+		for _, c := range state.line.Unreported(own) {
+			f.reportSilent(c)
+		}
+	}
+	move := state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())
+	switch {
+	case move.Kind == "", !f.longSince(string(move.Kind) + " " + move.Change.SHA):
+		return false
+	case move.Kind == core.MoveLand:
+		return move.Change.SHA == own.SHA
+	}
+	if err := f.settler().settle(); err != nil {
+		fmt.Fprintf(f.stderr, "! TBD: 列を片付けられなかった: %v\n", err)
+	}
+	return false
+}
+
+func (f *follower) reportSilent(c core.LineChange) {
+	if !f.endedSilently(c) {
+		return
+	}
+	err := updateLine(f.root, f.cfg.QueuePrefix, func(l core.Line, _ []string) core.Line { return l.Report(c.Number, c.SHA, core.ResultNone) })
+	if err != nil {
+		fmt.Fprintf(f.stderr, "! TBD: 変更 %d の結果を列に書けなかった: %v\n", c.Number, err)
+	}
+}
+
+// endedSilently reports whether the run of c is over and no result will come from it.
+func (f *follower) endedSilently(c core.LineChange) bool {
+	run, err := f.gh.newestQueueRun(f.slug, f.branchOf(c), c.SHA)
+	switch {
+	case err != nil:
+		return false
+	case !run.over():
+		return false
+	case run.ID == 0:
+		return f.longSince("no run of " + c.SHA)
+	}
+	jobs, err := f.gh.listAttemptJobs(f.slug, run.ID, run.RunAttempt)
+	if err != nil {
+		return false
+	}
+	if core.ReasonToWait(jobs) != core.WaitsForResult {
+		return f.longSince(fmt.Sprintf("run %d attempt %d", run.ID, run.RunAttempt))
+	}
+	if err := gitFetchCommit(f.root, c.SHA); err != nil {
+		return false
+	}
+	check := externalCheckAt(f.root, c.SHA)
+	f.sayOnce(fmt.Sprintf("▶ 変更 %d は %s の結果を待つ（最長 %d 分。runner は使わない）", c.Number, check.Name, check.WaitMinutes))
+	return core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())
+}
+
+// finishedRun waits for the end of the submission's newest run.
+func (t terminal) finishedRun(sub core.LineChange) (run ghWorkflowRun, err error) {
+	for failures := 0; failures < maxLineFailures; t.pause() {
+		run, err = t.gh.newestQueueRun(t.slug, t.branchOf(sub), sub.SHA)
+		switch {
+		case err != nil:
+			failures++
+		case run.over():
+			return run, nil
+		}
+	}
+	return run, err
+}
+
+// explainGone tells how a submission left the line: it landed, was rejected, or was withdrawn.
+func (t terminal) explainGone(c change, sub core.LineChange) int {
+	trunk := "origin/" + t.cfg.Trunk
+	if res, err := gitRun(gitFetchTimeout, t.root, "fetch", "--quiet", "origin", t.cfg.Trunk); err != nil {
+		fmt.Fprintf(t.stderr, "✗ TBD: trunk を読めず、結果が分からない（確かめるまで出し直さない）: %v\n", gitFailure("fetch "+t.cfg.Trunk, res, err))
+		return core.ExitConfigError
+	}
+	if gitIsAncestor(t.root, sub.SHA, trunk) {
+		if gitIsAncestor(t.root, c.head, "HEAD") {
+			if _, err := gitRun(defaultCmdTimeout, t.root, "rebase", "--quiet", "--onto", trunk, c.head); err != nil {
+				fmt.Fprintln(t.stderr, "! TBD: 手元のコミットを trunk に合わせられなかった。未コミットの変更か衝突を片付けて、git pull --rebase で合わせる")
+			}
+		}
+		res, _ := gitRun(defaultCmdTimeout, t.root, "log", "-1", "--format=%h %s", sub.SHA)
+		fmt.Fprintf(t.stdout, "✓ trunk に入った: %s\n", strings.TrimSpace(string(res.stdout)))
+		return core.ExitOK
+	}
+	run, failed, err := t.readFailedRun(sub)
+	if err != nil {
+		fmt.Fprintf(t.stderr, "✗ TBD: run を読めず、結果が分からない（確かめるまで出し直さない）: %v\n", err)
+		return core.ExitConfigError
+	}
+	ending := core.WhyGone(sub.Result, failed, run.Conclusion)
+	if ending == core.EndWithdrawn {
+		fmt.Fprintln(t.stderr, "✗ TBD: この変更は queue から取り下げられた。入れるなら、もう一度 tbd land を実行する")
+		return core.ExitViolation
+	}
+	t.printLogs(failed)
+	if ending == core.EndUnread {
+		fmt.Fprintf(t.stderr, "✗ TBD: ログを取れず、結果が分からない。gh run view %d で確かめる（確かめるまで出し直さない）\n", run.ID)
+		return core.ExitConfigError
+	}
+	fmt.Fprintln(t.stderr, "✗ TBD: queue で不合格（上記）。ローカルで直し、ビルドが通ってから再実行する")
+	return core.ExitViolation
+}
+
+// explainWait tells what a person has to do for a submission that stays in the queue.
+func (t terminal) explainWait(sub core.LineChange) int {
+	branch := t.branchOf(sub)
+	run, failed, err := t.readFailedRun(sub)
+	if err != nil {
+		fmt.Fprintf(t.stderr, "! TBD: run を読めない: %v\n", err)
+	}
+	switch core.WhyStopped(sub.Result, failed, run.ID) {
+	case core.EndAsked:
+		printAwaitingSummary(failed.LogText(), branch, t.stdout, t.stderr)
+		if core.ReasonToWait(failed.Jobs) != core.WaitsForApproval {
+			fmt.Fprintln(t.stdout, core.FormatApprovalNextHint(strconv.FormatInt(run.ID, 10)))
+		}
+		return core.ExitAwaiting
+	case core.EndNoRun:
+		fmt.Fprintf(t.stderr, "✗ TBD: tbd-queue の実行が見つからない。%s は queue に残してあるので出し直さない\n", branch)
+		return core.ExitNoResult
+	case core.EndOverdue:
+		check := externalCheckAt(t.root, sub.SHA)
+		fmt.Fprintf(t.stderr, "! TBD: %s の結果が %d 分たっても出ない。%s は queue に残してある\n", check.Name, check.WaitMinutes, branch)
+	default:
+		t.printLogs(failed)
+		fmt.Fprintf(t.stderr, "! TBD: 検証か、その後の処理が途中で止まった。不合格とは限らない（上のログ）。%s は queue に残してある\n", branch)
+	}
+	return t.askForRerun(run)
+}
+
+func (t terminal) askForRerun(run ghWorkflowRun) int {
+	command := fmt.Sprintf("gh run rerun %d", run.ID)
+	if run.Conclusion != "success" {
+		command += " --failed"
+	}
+	fmt.Fprintf(t.stderr, "! TBD: 人が原因を確かめてから %s で検証をやり直す（出し直さない）\n", command)
+	fmt.Fprintf(t.stdout, "TBD-NO-RESULT %d\n", run.ID)
+	return core.ExitNoResult
+}
+
+// readFailedRun waits for the end of the submission's run.
+func (t terminal) readFailedRun(sub core.LineChange) (ghWorkflowRun, core.FailedRun, error) {
+	run, err := t.finishedRun(sub)
+	if err != nil || run.ID == 0 {
+		return run, core.FailedRun{}, err
+	}
+	return run, t.gh.failedRun(t.slug, run.ID, run.RunAttempt), nil
+}
+
+func (t terminal) printLogs(failed core.FailedRun) {
+	for _, reason := range failed.Unread {
+		fmt.Fprintf(t.stderr, "! TBD: ログを取れなかった: %s\n", reason)
+	}
+	printFailedSteps(failed.Logs, t.stderr)
+}

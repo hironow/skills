@@ -476,6 +476,9 @@ gh.go	ghClient.newestQueueRun	err != nil || len(runs) == 0	branch	gh adapter: no
 gh.go	ghClient.newestQueueRun	len(runs) == 0	branch	orchestration: dispatches tbd-queue.yaml when no workflow run exists yet for the matched queue head SHA
 gh.go	ghClient.freezeCommands	core.CanApprovePermission(role)	pingpong	pingpong: reads the role only of a person whose comment core.FreezeCommandOf took for a command
 gh.go	ghClient.collaboratorPermission	resp.RoleName == ""	branch	I/O guard: an answer without the role is an error, not a person without the right
+gh.go	ghWorkflowRun.over	r.ID == 0	branch	I/O result: GitHub has no run
+gh.go	ghWorkflowRun.over	r.ID == 0 || r.Status == "completed"	branch	I/O result: the run ended
+gh.go	ghWorkflowRun.over	r.Status == "completed"	branch	I/O result: the run ended
 git.go	gitCheckAncestor	res.exitCode == 1	branch	git adapter: merge-base --is-ancestor exits 1 for no and 128 when it cannot answer
 git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
 git.go	gitGenuineRevert	err != nil || !ok	branch	git adapter: a target that is not an ancestor of the parent undoes nothing in this history; a git failure goes to the caller
@@ -635,3 +638,33 @@ terminal.go	terminal.submit	told != ""	branch	I/O retry: a failure is only repea
 terminal.go	terminal.submit	wait != told	branch	presentation: the same reason is told once
 terminal.go	terminal.submit	wait == ""	branch	orchestration: core.Place decided
 terminal.go	terminal.enter	!slices.Contains(state.Queued, core.SubmissionName(entry.Number, entry.SHA))	branch	orchestration: a withdrawn submission is cleared away before the change comes again
+terminal_follow.go	follower.endedSilently	!run.over()	branch	I/O result: the run goes on
+terminal_follow.go	follower.endedSilently	core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())	pingpong	orchestration: the run and the check's config are read one after the other
+terminal_follow.go	follower.endedSilently	run.ID == 0	branch	I/O result: GitHub has no run
+terminal_follow.go	follower.longSince	!known	branch	bookkeeping: the first time that it is seen
+terminal_follow.go	follower.longSince	now.Sub(f.since[what]) >= f.patience	branch	I/O timing: a job of CI gets time to do its part first
+terminal_follow.go	follower.reportSilent	!f.endedSilently(c)	branch	orchestration: only a run that died gets its result from the terminal
+terminal_follow.go	follower.sayOnce	!f.said[text]	branch	presentation: the same reason is told once
+terminal_follow.go	follower.standIn	!f.longSince(string(move.Kind) + " " + move.Change.SHA)	branch	I/O timing: a job of CI gets time to do its part first
+terminal_follow.go	follower.standIn	move.Change.SHA == own.SHA	branch	orchestration: core.Settle decided; each terminal speaks for its own change
+terminal_follow.go	follower.standIn	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
+terminal_follow.go	follower.standIn	range state.line.Unreported(own)	nesting	orchestration: core.Unreported decided
+terminal_follow.go	follower.standIn	state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())	pingpong	orchestration: the line is read between the two decisions
+terminal_follow.go	follower.standIn	time.Since(f.looked) >= f.patience/5	branch	I/O timing: GitHub limits how often runs can be read
+terminal_follow.go	terminal.askForRerun	run.Conclusion != "success"	branch	presentation: gh run rerun --failed refuses a run without a failed job
+terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, c.head, "HEAD")	branch	I/O result: the working tree still has the commits
+terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, sub.SHA, trunk)	branch	I/O result: the submission is on the trunk
+terminal_follow.go	terminal.explainGone	if gitIsAncestor(t.root, c.head, "HEAD")	nesting	I/O result: the working tree still has the commits
+terminal_follow.go	terminal.explainWait	core.ReasonToWait(failed.Jobs)	pingpong	presentation: a hint for a run that asked and also gave no result
+terminal_follow.go	terminal.finishedRun	failures < maxLineFailures	branch	I/O retry: GitHub is asked again for a limited time
+terminal_follow.go	terminal.finishedRun	run.over()	branch	I/O result: the run ended
+terminal_follow.go	terminal.finishedRun	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
+terminal_follow.go	terminal.follow	f.standIn(state, sub)	branch	orchestration: core.Settle decided
+terminal_follow.go	terminal.follow	if f.standIn(state, sub)	nesting	orchestration: core.Settle decided
+terminal_follow.go	terminal.follow	if wait != ""	nesting	presentation: core.WaitsFor decided
+terminal_follow.go	terminal.follow	state.line.Fate(sub)	pingpong	orchestration: the line is read again and again
+terminal_follow.go	terminal.follow	switch fate	nesting	orchestration: core.Fate decided
+terminal_follow.go	terminal.follow	switch fate	switch	orchestration: core.Fate decided
+terminal_follow.go	terminal.follow	wait != ""	branch	presentation: core.WaitsFor decided
+terminal_follow.go	terminal.readFailedRun	err != nil || run.ID == 0	branch	I/O result: there is no run to read
+terminal_follow.go	terminal.readFailedRun	run.ID == 0	branch	I/O result: GitHub has no run

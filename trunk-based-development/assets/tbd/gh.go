@@ -490,6 +490,9 @@ type ghWorkflowRun struct {
 	HeadBranch   string `json:"head_branch"`
 }
 
+// over also holds for a run that never came.
+func (r ghWorkflowRun) over() bool { return r.ID == 0 || r.Status == "completed" }
+
 func (c *ghClient) listWorkflowRuns(slug, workflow string, params url.Values) ([]ghWorkflowRun, error) {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
