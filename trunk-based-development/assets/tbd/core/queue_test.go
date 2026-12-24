@@ -142,3 +142,23 @@ func TestAMergeNeedsNoApprovalOfItsOwn(t *testing.T) {
 		}
 	}
 }
+
+func TestRunIsComplete(t *testing.T) {
+	saidNoResult := []WorkflowJob{{Name: RejectJobName, Steps: []JobStep{{NoResultStepName, "success"}}}}
+	for _, tc := range []struct {
+		name   string
+		result Result
+		jobs   []WorkflowJob
+		want   bool
+	}{
+		{"it wrote nothing", "", nil, false},
+		{"it wrote that it failed", ResultFailed, nil, true},
+		{"it noted that it has to ask, and nobody was asked", ResultAsked, nil, false},
+		{"it said that it has no result, and could not write that", "", saidNoResult, true},
+		{"it said that it has no result, and had to ask too", ResultAsked, saidNoResult, true},
+	} {
+		if got := RunIsComplete(tc.result, tc.jobs); got != tc.want {
+			t.Errorf("%s: complete = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
