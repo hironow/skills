@@ -2,7 +2,7 @@
 
 ![trunk-based: queue](.tbd/badge.svg) [![tbd-trunk](https://github.com/hironow/skills/actions/workflows/tbd-trunk.yaml/badge.svg)](https://github.com/hironow/skills/actions/workflows/tbd-trunk.yaml)
 
-A personal collection of agent skills: 44 skills, one directory each, with a `SKILL.md` (YAML frontmatter plus instructions) and, where useful, `references/`, `templates/`, `assets/`, or `scripts/`. They follow the [Agent Skills](https://agentskills.io/specification) layout and are read by Claude Code, pi, Codex, and Gemini. The top-level `scripts/`, `tests/`, and `docs/` directories are not skills; they hold the maintenance tooling (see [Maintaining](#maintaining)) and the repository docs.
+A personal collection of agent skills: 49 skills, one directory each, with a `SKILL.md` (YAML frontmatter plus instructions) and, where useful, `references/`, `templates/`, `assets/`, or `scripts/`. They follow the [Agent Skills](https://agentskills.io/specification) layout and are read by Claude Code, pi, Codex, and Gemini. The top-level `scripts/`, `tests/`, and `docs/` directories are not skills; they hold the maintenance tooling (see [Maintaining](#maintaining)) and the repository docs.
 
 ## How this repository is used
 
