@@ -249,26 +249,24 @@ func CheckCommits(in CheckCommitsInput) CheckCommitsResult {
 	needsSet := make(map[string]bool)
 	reasonSet := make(map[string]bool)
 
+	needsPerson := false
 	needsHuman := func(c CommitRecord, id, msg string, issues []int) {
 		if c.ApprovedBy != "" {
 			res.Lines = append(res.Lines, fmt.Sprintf("✓ %s: %s — @%s が GitHub で承認済み", shortSHA(c.SHA), msg, c.ApprovedBy))
 			return
 		}
+		needsPerson = true
 		if in.DeferApproval {
 			res.Lines = append(res.Lines, fmt.Sprintf("⏳ %s: %s（承認待ち: queue で確認）", shortSHA(c.SHA), msg))
 			return
 		}
 		res.SoftFails++
 		res.Lines = append(res.Lines, fmt.Sprintf("✗ %s: %s", shortSHA(c.SHA), msg))
-		if len(issues) == 0 {
-			needsSet["TBD-NEEDS-APPROVAL "+c.SHA] = true
-		} else {
-			parts := make([]string, len(issues))
-			for i, n := range issues {
-				parts[i] = strconv.Itoa(n)
-			}
-			needsSet["TBD-NEEDS-APPROVAL "+c.SHA+" "+strings.Join(parts, " ")] = true
+		parts := make([]string, len(issues))
+		for i, n := range issues {
+			parts[i] = strconv.Itoa(n)
 		}
+		needsSet["TBD-NEEDS-APPROVAL "+c.SHA+" "+strings.Join(parts, " ")] = true
 		reasonSet["TBD-APPROVAL-REASON "+c.SHA+" "+id] = true
 	}
 
@@ -290,13 +288,15 @@ func CheckCommits(in CheckCommitsInput) CheckCommitsResult {
 			continue
 		}
 		issues := IssuesOf(c.Body)
-		if !strings.Contains(c.AuthorEmail, "github-actions[bot]") && !cfg.IssuePatternRe.MatchString(c.Body) {
-			hardFail(c.SHA, "issue 参照（#123）が必要")
-		}
-
+		needsPerson = false
 		checkCommitSize(cfg, c, issues, &res, needsHuman)
 		checkTestTampering(cfg, c, hardFail)
 		checkSensitivePaths(in, c, issues, needsHuman)
+		byBot := strings.Contains(c.AuthorEmail, "github-actions[bot]")
+		// A person is asked on an issue of this repository, and answers there.
+		if (!byBot && !cfg.IssuePatternRe.MatchString(c.Body)) || (needsPerson && len(issues) == 0) {
+			hardFail(c.SHA, "issue 参照（#123）が必要")
+		}
 	}
 
 	if res.HardFails == 0 && res.SoftFails == 0 {

@@ -370,6 +370,43 @@ func TestCheckCommitsOneRuleAtATime(t *testing.T) {
 	}
 }
 
+func TestACommitThatNeedsAPersonNamesAnIssue(t *testing.T) {
+	const missing = "✗ abcdef1: issue 参照（#123）が必要"
+	cfg := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{MaxLines: intPtr(10)}})
+	otherIDs := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Policy: &RawPolicyConfig{IssuePattern: strPtr("TASK-[0-9]+")}})
+	workflow := []string{".github/workflows/a.yaml"}
+	for _, tc := range []struct {
+		name    string
+		cfg     *Config
+		commit  CommitRecord
+		refused bool
+	}{
+		{"the bot changes a protected path", cfg, CommitRecord{Body: "chore: x", AuthorEmail: BotUserEmail, ChangedFiles: workflow}, true},
+		{"the bot changes the quarantine", cfg, CommitRecord{Body: "chore: x", AuthorEmail: BotUserEmail, ChangedFiles: []string{".tbd/quarantine"}}, true},
+		{"the bot changes too much", cfg, CommitRecord{Body: "chore: x", AuthorEmail: BotUserEmail, Numstat: []NumstatEntry{{Path: "a.go", Added: 11}}}, true},
+		{"the bot has a config that cannot be read", cfg, CommitRecord{Body: "chore: x", AuthorEmail: BotUserEmail, ChangedFiles: []string{"a.go"}, CommitConfigInvalid: true}, true},
+		{"the bot names an issue of another repository", cfg, CommitRecord{Body: "chore: x (owner/other#1)", AuthorEmail: BotUserEmail, ChangedFiles: workflow}, true},
+		{"a person names an issue of another tracker", otherIDs, CommitRecord{Body: "chore: x TASK-1", ChangedFiles: workflow}, true},
+		{"a person names no issue", cfg, CommitRecord{Body: "chore: x", ChangedFiles: workflow}, true},
+		{"the bot names an issue", cfg, CommitRecord{Body: "chore: x #1", AuthorEmail: BotUserEmail, ChangedFiles: workflow}, false},
+		{"a person reviewed the bot's commit", cfg, CommitRecord{Body: "chore: x\n\nReviewed-by: Alice <alice@example.com>", AuthorEmail: BotUserEmail, ChangedFiles: workflow}, false},
+		{"tbd reverts", cfg, CommitRecord{Body: "Revert x", AuthorEmail: BotUserEmail, ChangedFiles: workflow, IsGenuineRevert: true}, false},
+	} {
+		tc.commit.SHA, tc.commit.Subject, tc.commit.Parents = "abcdef1234567", "chore: x", []string{"p"}
+		want := 0
+		if tc.refused {
+			want = 1
+		}
+		for _, deferred := range []bool{false, true} {
+			got := CheckCommits(CheckCommitsInput{CurrentCfg: tc.cfg, Commits: []CommitRecord{tc.commit}, DeferApproval: deferred})
+			said := strings.Count(strings.Join(got.Lines, "\n"), missing)
+			if (got.ExitCode == ExitViolation) != tc.refused || said != want {
+				t.Errorf("%s, deferred %v: exit %d, refused %v wanted, %q", tc.name, deferred, got.ExitCode, tc.refused, got.Lines)
+			}
+		}
+	}
+}
+
 func TestARedTrunkTakesOnlyItsOwnIssue(t *testing.T) {
 	for body, want := range map[string]bool{"#10 fix": true, "fix #100, then #10": true, "fix #109": false, "fix #1": false} {
 		if got := EvalRedGate([]int{10}, []CommitRecord{{SHA: "abcdef1", Subject: "fix", Body: body}}); got.OK != want {
