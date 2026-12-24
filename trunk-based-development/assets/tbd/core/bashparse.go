@@ -166,6 +166,7 @@ type astBuilder struct {
 	substEvents   [][]ScriptEvent
 	substText     []string
 	hasUnseenCode bool
+	insideLoop    bool
 }
 
 func (b *astBuilder) walkStmts(stmts []*syntax.Stmt) []ScriptEvent {
@@ -191,14 +192,12 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 	}
 	switch cmd := st.Cmd.(type) {
 	case *syntax.CallExpr:
-		for _, a := range cmd.Assigns {
-			b.scanNode(a)
-		}
+		assignments := b.convertAssigns(cmd.Assigns)
 		words := make([]Word, 0, len(cmd.Args))
 		for _, arg := range cmd.Args {
 			words = append(words, b.convertWord(arg))
 		}
-		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs})
+		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs, Assignments: assignments})
 	case *syntax.Subshell:
 		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
 		out = append(out, b.walkStmts(cmd.Stmts)...)
@@ -212,13 +211,20 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		out = append(out, b.walkIf(cmd)...)
 	case *syntax.WhileClause:
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, b.walkStmts(cmd.Cond)...)
-		out = append(out, b.walkStmts(cmd.Do)...)
+		out = append(out, b.walkLoop(cmd.Cond, cmd.Do)...)
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	case *syntax.ForClause:
-		b.scanNode(cmd.Loop)
+		if loop, ok := cmd.Loop.(*syntax.WordIter); ok && loop.Name != nil {
+			items := Assignment{Name: loop.Name.Value, EachWord: true}
+			for _, w := range loop.Items {
+				items.Words = append(items.Words, b.convertWord(w))
+			}
+			out = append(out, ScriptEvent{Kind: EventAssign, Assignments: []Assignment{items}})
+		} else {
+			b.scanNode(cmd.Loop)
+		}
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, b.walkStmts(cmd.Do)...)
+		out = append(out, b.walkLoop(cmd.Do)...)
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	case *syntax.CaseClause:
 		b.scanNode(cmd.Word)
@@ -231,14 +237,12 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "time"}}})
 		out = append(out, b.walkStmt(cmd.Stmt)...)
 	case *syntax.DeclClause:
-		for _, a := range cmd.Args {
-			b.scanNode(a)
-		}
+		assignments := b.convertAssigns(cmd.Args)
 		name := "declare"
 		if cmd.Variant != nil {
 			name = cmd.Variant.Value
 		}
-		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: name}}, Redirects: redirs})
+		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: name}}, Redirects: redirs, Assignments: assignments})
 	case *syntax.FuncDecl:
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
@@ -252,6 +256,55 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 	case nil:
 	default:
 		b.scanNode(cmd)
+	}
+	return out
+}
+
+// walkLoop puts the assignments of a loop in front of it, because each pass
+// sees the values that the pass before it gave.
+func (b *astBuilder) walkLoop(parts ...[]*syntax.Stmt) []ScriptEvent {
+	outermost := !b.insideLoop
+	b.insideLoop = true
+	var body, assigns []ScriptEvent
+	for _, stmts := range parts {
+		body = append(body, b.walkStmts(stmts)...)
+	}
+	if outermost {
+		b.insideLoop = false
+		for _, ev := range body {
+			if len(ev.Assignments) > 0 {
+				assigns = append(assigns, ScriptEvent{Kind: EventAssign, Assignments: ev.Assignments})
+			}
+		}
+	}
+	return append(assigns, body...)
+}
+
+func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {
+	var out []Assignment
+	for _, a := range assigns {
+		var words []Word
+		switch {
+		case a.Array != nil:
+			for _, elem := range a.Array.Elems {
+				words = append(words, b.convertWord(elem.Value))
+			}
+		case a.Value != nil:
+			words = append(words, b.convertWord(a.Value))
+		}
+		if a.Name != nil {
+			if len(words) > 0 {
+				out = append(out, Assignment{Name: a.Name.Value, Words: words, Appends: a.Append})
+			}
+			continue
+		}
+		if len(words) == 0 {
+			continue
+		}
+		name, value, ok := strings.Cut(words[0].Value, "=")
+		if ok && len(words[0].Expansions) == 0 {
+			out = append(out, Assignment{Name: name, Words: []Word{{Value: value}}})
+		}
 	}
 	return out
 }
@@ -302,7 +355,7 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 				out = append(out, Redirect{Text: b.src[r.Hdoc.Pos().Offset():min(int(r.Hdoc.End().Offset()), len(b.src))]})
 			}
 		case syntax.WordHdoc:
-			out = append(out, Redirect{Text: target.Value})
+			out = append(out, Redirect{Target: target, Text: target.Value, IsHereString: true})
 		}
 	}
 	return out
@@ -404,6 +457,7 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 	case *syntax.Lit:
 		if !inDbl && strings.ContainsAny(p.Value, "$*?[{") {
 			res.HasExpansion = true
+			res.HasOtherExpansion = true
 		}
 		buf.WriteString(unescapeLit(p.Value, inDbl))
 	case *syntax.SglQuoted:
@@ -415,28 +469,82 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 	case *syntax.CmdSubst:
 		res.HasExpansion = true
 		res.HasCmdSubst = true
+		start := buf.Len()
 		b.recordCmdSubst(p)
 		buf.WriteString("$()")
+		if text, ok := printedText(p); ok {
+			res.Expansions = append(res.Expansions, Expansion{Start: start, End: buf.Len(), Fallback: text, Quoted: inDbl})
+		} else {
+			res.HasOtherExpansion = true
+		}
 	case *syntax.ProcSubst:
 		res.HasExpansion = true
+		res.HasOtherExpansion = true
 		b.recordStmts(p.Stmts)
 	case *syntax.ParamExp:
 		res.HasExpansion = true
+		start := buf.Len()
 		buf.WriteByte('$')
 		if p.Param != nil {
 			buf.WriteString(p.Param.Value)
+			if !p.Length && !p.Excl {
+				res.Expansions = append(res.Expansions, Expansion{
+					Start: start, End: buf.Len(), Name: p.Param.Value, Fallback: fallbackText(p), Quoted: inDbl,
+					EachField: p.Param.Value == "@" || indexText(p) == "@",
+				})
+			}
 		}
-		b.scanNode(p)
-	case *syntax.ArithmExp:
-		res.HasExpansion = true
-		b.scanNode(p)
-	case *syntax.ExtGlob, *syntax.BraceExp:
-		res.HasExpansion = true
 		b.scanNode(p)
 	default:
 		res.HasExpansion = true
+		res.HasOtherExpansion = true
 		b.scanNode(p)
 	}
+}
+
+func indexText(p *syntax.ParamExp) string {
+	if w, ok := p.Index.(*syntax.Word); ok {
+		return w.Lit()
+	}
+	return ""
+}
+
+// fallbackText returns the word of ${name:-word}, ${name:=word} and ${name:+word}.
+func fallbackText(p *syntax.ParamExp) []string {
+	if p.Exp == nil || p.Exp.Word == nil {
+		return nil
+	}
+	switch p.Exp.Op {
+	case syntax.AlternateUnset, syntax.AlternateUnsetOrNull, syntax.DefaultUnset, syntax.DefaultUnsetOrNull,
+		syntax.AssignUnset, syntax.AssignUnsetOrNull:
+		return literalFields([]*syntax.Word{p.Exp.Word})
+	default:
+		return nil
+	}
+}
+
+// printedText returns what $(echo ...) or $(printf ...) prints when all of its words are literal.
+func printedText(cs *syntax.CmdSubst) ([]string, bool) {
+	if len(cs.Stmts) != 1 {
+		return nil, false
+	}
+	call, ok := cs.Stmts[0].Cmd.(*syntax.CallExpr)
+	if !ok || len(call.Args) < 2 || call.Args[0].Lit() != "echo" && call.Args[0].Lit() != "printf" {
+		return nil, false
+	}
+	fields := literalFields(call.Args[1:])
+	return fields, fields != nil
+}
+
+func literalFields(words []*syntax.Word) []string {
+	fields := make([]string, 0, len(words))
+	for _, w := range words {
+		if !isLiteral(w) {
+			return nil
+		}
+		fields = append(fields, (&astBuilder{}).convertWord(w).Value)
+	}
+	return fields
 }
 
 func unescapeLit(s string, inDbl bool) string {
@@ -487,4 +595,17 @@ func (b *astBuilder) scanNode(node syntax.Node) {
 		}
 		return true
 	})
+}
+
+func isLiteral(w *syntax.Word) bool {
+	literal := true
+	syntax.Walk(w, func(n syntax.Node) bool {
+		switch n.(type) {
+		case nil, *syntax.Word, *syntax.Lit, *syntax.SglQuoted, *syntax.DblQuoted:
+		default:
+			literal = false
+		}
+		return literal
+	})
+	return literal
 }

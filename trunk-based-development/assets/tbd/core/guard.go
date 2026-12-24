@@ -24,16 +24,19 @@ type GuardDecision struct {
 }
 
 type Word struct {
-	Value        string
-	Source       string
-	HasExpansion bool
-	HasCmdSubst  bool
+	Value             string
+	Source            string
+	HasExpansion      bool
+	HasCmdSubst       bool
+	HasOtherExpansion bool
+	Expansions        []Expansion
 }
 
 type Redirect struct {
-	Target  Word
-	IsWrite bool
-	Text    string
+	Target       Word
+	IsWrite      bool
+	Text         string
+	IsHereString bool
 }
 
 type EventKind int
@@ -44,12 +47,14 @@ const (
 	EventSubshellExit
 	EventBranchEnter
 	EventBranchExit
+	EventAssign
 )
 
 type ScriptEvent struct {
-	Kind      EventKind
-	Words     []Word
-	Redirects []Redirect
+	Kind        EventKind
+	Words       []Word
+	Redirects   []Redirect
+	Assignments []Assignment
 }
 
 type ScriptFacts struct {
@@ -732,7 +737,7 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.judgeRebaseCommands(args)
 	case "submodule", "bisect":
 		if len(targets) > 1 && (targets[0].Value == "foreach" || targets[0].Value == "run") {
-			first := slices.IndexFunc(args, func(w Word) bool { return w == targets[1] })
+			first := slices.IndexFunc(args, func(w Word) bool { return w.Source == targets[1].Source })
 			s.judgeShellCode(args[first:])
 		}
 	}
