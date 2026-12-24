@@ -596,10 +596,11 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 			}
 			if r.Hdoc != nil {
 				at := byteRange{r.Hdoc.Pos().Offset(), min(r.Hdoc.End().Offset(), uint(len(b.src)))}
-				text := Redirect{Text: b.src[at.start:at.end]}
+				text := Redirect{Text: heredocText(b.src[at.start:at.end], target.Value, r.Op == syntax.DashHdoc)}
 				if !wordIsQuoted(r.Word) {
 					text.Text = unescapeHeredoc(text.Text)
-					text.heredoc = b.convertHeredoc(r.Hdoc)
+					text.heredoc = b.convertHeredoc(r.Hdoc, r.Op == syntax.DashHdoc)
+					text.heredoc.Value = heredocText(text.heredoc.Value, target.Value, false)
 				}
 				if !b.isInner {
 					text.at = at
@@ -622,19 +623,43 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 
 // convertHeredoc reads the text that a here-document has when the shell fills in
 // its variables.
-func (b *astBuilder) convertHeredoc(text *syntax.Word) Word {
+func (b *astBuilder) convertHeredoc(text *syntax.Word, isDash bool) Word {
 	inner := &astBuilder{src: b.src, printer: b.printer, isInner: true, namesOnly: true}
 	var buf strings.Builder
 	var res Word
-	for _, part := range text.Parts {
+	for i, part := range text.Parts {
 		if lit, ok := part.(*syntax.Lit); ok {
-			buf.WriteString(unescapeHeredoc(lit.Value))
+			value := lit.Value
+			if isDash {
+				value = trimLineTabs(value, i == 0)
+			}
+			buf.WriteString(unescapeHeredoc(value))
 			continue
 		}
 		inner.appendWordPart(part, true, &buf, &res)
 	}
 	res.Value = buf.String()
 	return res
+}
+
+// heredocText returns the lines of a here-document. The parser can leave the
+// closing line and, with <<-, the tabs in front of the lines.
+func heredocText(text, delim string, isDash bool) string {
+	if isDash {
+		text = trimLineTabs(text, true)
+	}
+	lines := strings.TrimRight(text, "\r\n")
+	if start := strings.LastIndexByte(lines, '\n') + 1; strings.TrimLeft(lines[start:], "\t") == delim {
+		return text[:start]
+	}
+	return text
+}
+
+func trimLineTabs(text string, startsLine bool) string {
+	if startsLine {
+		text = strings.TrimLeft(text, "\t")
+	}
+	return regexp.MustCompile(`\n\t+`).ReplaceAllString(text, "\n")
 }
 
 func unescapeHeredoc(text string) string {

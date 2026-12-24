@@ -257,3 +257,17 @@ func TestDecideGuardAsksWhenItCannotParseGit(t *testing.T) {
 		{`echo 'it is a git (' | cat`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardReadsAHereDocumentWithoutItsClosingLine(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"f=$(cat <<'EOF'\n--force\nEOF\n); git push origin \"$f\"", DecisionBlock},
+		{"f=$(cat <<EOF\n--force\nEOF\n); git push origin \"$f\"", DecisionBlock},
+		{"o=--force; f=$(cat <<EOF\n$o\nEOF\n); git push origin \"$f\"", DecisionBlock},
+		{"f=$(cat <<-'EOF'\n\t--force\n\tEOF\n); git push origin \"$f\"", DecisionBlock},
+		{"f=$(cat <<-EOF\n\t--force\n\tEOF\n); git push origin \"$f\"", DecisionBlock},
+		{"o=force; f=$(cat <<-EOF\n\t--$o\n\tEOF\n); git push origin \"$f\"", DecisionBlock},
+		{"cat > /tmp/a <<'EOF'\n--force\nEOF\ngit push origin \"$(cat /tmp/a)\"", DecisionBlock},
+
+		{"f=$(cat <<'EOF'\nmain\nEOF\n); git push origin \"$f\"", DecisionAllow},
+	})
+}
