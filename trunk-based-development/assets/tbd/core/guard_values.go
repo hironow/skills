@@ -17,6 +17,7 @@ type Expansion struct {
 	Quoted     bool
 	EachField  bool
 	IsPlain    bool
+	isOutput   bool
 }
 
 // Assignment gives a variable one value, or one value after another for the

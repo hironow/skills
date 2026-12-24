@@ -200,9 +200,10 @@ func (b *astBuilder) walkPipeline(cmd *syntax.BinaryCmd) []ScriptEvent {
 		b.pipeline = b.pipelines
 	}
 	defer func() { b.pipeline = outer }()
-	events := append(b.walkApart(cmd.X), ScriptEvent{Kind: EventBranchEnter})
+	events := append([]ScriptEvent{{Kind: EventPipeline}}, b.walkApart(cmd.X)...)
+	events = append(events, ScriptEvent{Kind: EventPipe}, ScriptEvent{Kind: EventBranchEnter})
 	events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
-	return append(events, ScriptEvent{Kind: EventBranchExit})
+	return append(events, ScriptEvent{Kind: EventBranchExit}, ScriptEvent{Kind: EventInputEnd})
 }
 
 // walkAndList walks a && b && c. Each command sees what the ones before it did.
@@ -464,10 +465,15 @@ func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {
 		}
 		out = append(out, Assignment{
 			Name: a.Name.Value, Words: words, Appends: a.Append, IsMaybe: b.maybeDepth > 0,
-			Replaces: b.branchDepth == 0 && a.Index == nil && !a.Naked && !b.isReadonly[a.Name.Value] && !slices.ContainsFunc(words, func(w Word) bool { return w.HasOtherExpansion }),
+			Replaces: b.branchDepth == 0 && a.Index == nil && !a.Naked && !b.isReadonly[a.Name.Value] && !slices.ContainsFunc(words, isComputed),
 		})
 	}
 	return out
+}
+
+// isComputed reports whether a program or an operator makes a part of a word.
+func isComputed(w Word) bool {
+	return w.HasOtherExpansion || slices.ContainsFunc(w.Expansions, func(e Expansion) bool { return e.isOutput })
 }
 
 // convertDeclaredWord reads the assignment in a word such as "D=$X", an
@@ -572,11 +578,28 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 				}
 				out = append(out, text)
 			}
+		case syntax.RdrIn:
+			if code, ok := inputCode(r.Word); ok {
+				output := Expansion{End: len("$()"), Name: outputName(b.printStmts(code)), Quoted: true, isOutput: true}
+				out = append(out, Redirect{Target: Word{Value: "$()", HasExpansion: true, Expansions: []Expansion{output}}, IsHereString: true})
+			}
 		case syntax.WordHdoc:
 			out = append(out, Redirect{Target: target, Text: target.Value, IsHereString: true, at: target.at})
 		}
 	}
 	return out
+}
+
+// inputCode returns the commands of < <(commands).
+func inputCode(w *syntax.Word) ([]*syntax.Stmt, bool) {
+	if len(w.Parts) != 1 {
+		return nil, false
+	}
+	p, ok := w.Parts[0].(*syntax.ProcSubst)
+	if !ok {
+		return nil, false
+	}
+	return p.Stmts, true
 }
 
 // isOverwriteMark reports whether another shell takes the word behind > as a
@@ -747,16 +770,15 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 	case *syntax.CmdSubst:
 		res.HasExpansion = true
 		res.HasCmdSubst = true
-		start := buf.Len()
-		b.recordCmdSubst(p)
+		output := Expansion{Start: buf.Len(), End: buf.Len() + len("$()"), Quoted: inDbl}
 		buf.WriteString("$()")
-		texts, isAll := printedTexts(p)
-		if len(texts) > 0 {
-			res.Expansions = append(res.Expansions, Expansion{Start: start, End: buf.Len(), Fallbacks: texts, Quoted: inDbl, IsPlain: isAll})
+		name := b.recordStmts(p.Stmts)
+		if makesTempFile(p) {
+			output.Fallbacks, output.IsPlain = [][]string{{"/tmp/mktemp"}}, true
 		} else {
-			res.HasOtherExpansion = true
-			res.unknown = append(res.unknown, [2]int{start, buf.Len()})
+			output.Name, output.isOutput = name, true
 		}
+		res.Expansions = append(res.Expansions, output)
 	case *syntax.ExtGlob:
 		res.HasExpansion = true
 		res.HasOtherExpansion = true
@@ -827,34 +849,14 @@ func fallbackTexts(p *syntax.ParamExp) [][]string {
 	return nil
 }
 
-// printedTexts returns the literal words of each echo and printf in a command
-// substitution, or a path for mktemp. isAll reports that this is what the
-// substitution prints.
-func printedTexts(cs *syntax.CmdSubst) (texts [][]string, isAll bool) {
-	if len(cs.Stmts) == 1 {
-		if call, ok := cs.Stmts[0].Cmd.(*syntax.CallExpr); ok && len(call.Args) > 0 && call.Args[0].Lit() == "mktemp" {
-			if len(call.Args) == 1 || len(call.Args) == 2 && call.Args[1].Lit() == "-d" {
-				return [][]string{{"/tmp/mktemp"}}, true
-			}
-		}
+// makesTempFile reports whether a substitution is mktemp or mktemp -d.
+func makesTempFile(cs *syntax.CmdSubst) bool {
+	if len(cs.Stmts) != 1 {
+		return false
 	}
-	syntax.Walk(cs, func(n syntax.Node) bool {
-		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 1 && (call.Args[0].Lit() == "echo" || call.Args[0].Lit() == "printf") {
-			if fields := literalFields(call.Args[1:]); fields != nil {
-				if call.Args[0].Lit() == "printf" {
-					fields = []string{strings.TrimRight(formatPrintf(fields), "\n")}
-				}
-				texts = append(texts, fields)
-			}
-		}
-		return n == nil || n == syntax.Node(cs) || !isCmdSubst(n)
-	})
-	return texts, false
-}
-
-func isCmdSubst(n syntax.Node) bool {
-	_, ok := n.(*syntax.CmdSubst)
-	return ok
+	call, ok := cs.Stmts[0].Cmd.(*syntax.CallExpr)
+	return ok && len(call.Args) > 0 && call.Args[0].Lit() == "mktemp" &&
+		(len(call.Args) == 1 || len(call.Args) == 2 && call.Args[1].Lit() == "-d")
 }
 
 func literalFields(words []*syntax.Word) []string {
@@ -893,16 +895,24 @@ func unescapeLit(s string, inDbl bool) string {
 	return buf.String()
 }
 
-func (b *astBuilder) recordCmdSubst(cs *syntax.CmdSubst) {
-	b.recordStmts(cs.Stmts)
+// recordStmts records commands that run in a substitution. It returns the name
+// under which the judge keeps what they print.
+func (b *astBuilder) recordStmts(stmts []*syntax.Stmt) string {
+	text := b.printStmts(stmts)
+	b.substText = append(b.substText, text)
+	name := outputName(text)
+	b.substitutions = append(b.substitutions, ScriptEvent{Kind: EventSubstitution, Words: []Word{{Value: name}}, Body: b.walkStmts(stmts)})
+	return name
 }
 
-func (b *astBuilder) recordStmts(stmts []*syntax.Stmt) {
+func (b *astBuilder) printStmts(stmts []*syntax.Stmt) string {
 	var buf bytes.Buffer
 	_ = b.printer.Print(&buf, &syntax.File{Stmts: stmts})
-	b.substText = append(b.substText, strings.TrimSpace(buf.String()))
-	b.substitutions = append(b.substitutions, ScriptEvent{Kind: EventSubstitution, Body: b.walkStmts(stmts)})
+	return strings.TrimSpace(buf.String())
 }
+
+// outputName is no name that a script can give to a variable.
+func outputName(code string) string { return "$(" + code + ")" }
 
 func (b *astBuilder) scanNode(node syntax.Node) {
 	if node == nil {
@@ -911,7 +921,7 @@ func (b *astBuilder) scanNode(node syntax.Node) {
 	syntax.Walk(node, func(n syntax.Node) bool {
 		switch x := n.(type) {
 		case *syntax.CmdSubst:
-			b.recordCmdSubst(x)
+			b.recordStmts(x.Stmts)
 			return false
 		case *syntax.ProcSubst:
 			b.recordStmts(x.Stmts)

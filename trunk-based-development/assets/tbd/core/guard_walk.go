@@ -1,5 +1,10 @@
 package core
 
+import (
+	"slices"
+	"strings"
+)
+
 // openPart is a part of the script that the judge is in: a subshell, a branch
 // or a command with an input. It keeps what the shell had in front of it.
 type openPart struct {
@@ -8,11 +13,14 @@ type openPart struct {
 	traps   int
 	changes int
 	inputs  int
+	printed int
 }
 
 func (s *evalState) walkEvents(events []ScriptEvent) {
 	var open []openPart
-	enter := func() { open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs)}) }
+	enter := func() {
+		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed)})
+	}
 	leave := func() openPart {
 		last := open[len(open)-1]
 		open = open[:len(open)-1]
@@ -32,8 +40,17 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.walkLoop(ev.Body)
 		case EventSubstitution:
 			enter()
+			outer := s.printed
+			s.printed = nil
 			s.walkEvents(ev.Body)
+			output := s.printed
+			s.printed = outer
 			s.endProcess(leave())
+			s.keepOutput(ev.Words[0].Value, output)
+		case EventPipeline:
+			enter()
+		case EventPipe:
+			s.inputs = append(slices.Clip(s.inputs), s.printed[open[len(open)-1].printed:]...)
 		case EventSubshellEnter:
 			enter()
 		case EventSubshellExit:
@@ -52,6 +69,26 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.workDirs = after.or(last.dirs)
 		case EventBranchExit:
 			s.endBranch(leave(), ev.isFinal)
+		}
+	}
+}
+
+// print keeps a text that a command prints, or gets as its input.
+func (s *evalState) print(text string) {
+	s.texts = append(s.texts, text)
+	s.printed = append(s.printed, text)
+}
+
+// keepOutput gives a substitution its values: each text that it can print, and
+// all of them in a row.
+func (s *evalState) keepOutput(name string, texts []string) {
+	if !s.spend(2 * len(texts)) {
+		return
+	}
+	s.setCurrent(name, nil, false)
+	for _, text := range append(slices.Clip(texts), strings.Join(texts, "\n")) {
+		if text = strings.TrimRight(text, "\n"); text != "" {
+			s.keepValue(name, []string{text})
 		}
 	}
 }

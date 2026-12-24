@@ -42,11 +42,11 @@ func liftedSubstitutions(file *syntax.File) map[syntax.Node]bool {
 	lifted := map[syntax.Node]bool{}
 	lift := func(node syntax.Node) {
 		syntax.Walk(node, func(n syntax.Node) bool {
-			if isCmdSubst(n) {
+			_, ok := n.(*syntax.CmdSubst)
+			if ok {
 				lifted[n] = true
-				return false
 			}
-			return true
+			return !ok
 		})
 	}
 	syntax.Walk(file, func(node syntax.Node) bool {

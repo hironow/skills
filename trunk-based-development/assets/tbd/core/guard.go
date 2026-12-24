@@ -62,6 +62,8 @@ const (
 	EventInput
 	EventInputEnd
 	EventElse
+	EventPipeline
+	EventPipe
 )
 
 type ScriptEvent struct {
@@ -281,6 +283,7 @@ type evalState struct {
 	readsCode        bool
 	readsPatch       bool
 	texts            []string
+	printed          []string
 	codeDepth        int
 	codeBytes        int
 	xargsCommands    [][]Word
@@ -337,7 +340,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 			s.writeTarget(r.Target)
 		}
 		if r.Text != "" && s.codeDepth < maxCodeDepth {
-			s.texts = append(s.texts, r.Text)
+			s.print(r.Text)
 		}
 	}
 	idx, wrappers := findCommand(s.goos, ev.Words)
@@ -434,12 +437,12 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 		s.unknownNames[anyName] = s.unknownNames[anyName] || slices.ContainsFunc(args, func(w Word) bool { return w.HasExpansion })
 		s.judgeCode(joinWords(args, wordValue))
 	case "echo":
-		s.texts = append(s.texts, echoedText(args))
+		s.print(echoedText(args))
 	case "printf":
 		if len(args) > 1 && args[0].Value == "-v" {
 			s.addValue(args[1].Value, []string{formatPrintf(wordValues(args[2:]))})
 		} else {
-			s.texts = append(s.texts, formatPrintf(wordValues(args)))
+			s.print(formatPrintf(wordValues(args)))
 		}
 	case "alias":
 		s.defineShellAliases(args)
