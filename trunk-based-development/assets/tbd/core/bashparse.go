@@ -183,6 +183,7 @@ type astBuilder struct {
 	unknownNames  []string
 	isReadonly    map[string]bool
 	isInner       bool
+	isInFunction  bool
 	namesOnly     bool
 	isPattern     bool
 	pipeline      int
@@ -227,25 +228,26 @@ func (b *astBuilder) walkAndList(cmd *syntax.BinaryCmd) []ScriptEvent {
 		events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(st) })...)
 	}
 	for i := range rest {
-		events = append(events, ScriptEvent{Kind: EventBranchExit, isFinal: i == 0 && isFinal(rest[0])})
+		events = append(events, ScriptEvent{Kind: EventBranchExit, isFinal: i == 0 && b.isFinal(rest[0])})
 	}
 	return events
 }
 
-// isFinal reports whether no command behind a statement runs after it.
-func isFinal(st *syntax.Stmt) bool {
+// isFinal reports whether no command behind a statement runs after it. Outside
+// of a function return only prints an error.
+func (b *astBuilder) isFinal(st *syntax.Stmt) bool {
 	switch cmd := st.Cmd.(type) {
 	case *syntax.CallExpr:
-		return !st.Background && len(cmd.Args) > 0 && (cmd.Args[0].Lit() == "exit" || cmd.Args[0].Lit() == "return")
+		return !st.Background && len(cmd.Args) > 0 && (cmd.Args[0].Lit() == "exit" || cmd.Args[0].Lit() == "return" && b.isInFunction)
 	case *syntax.Block:
-		return !st.Background && areFinal(cmd.Stmts)
+		return !st.Background && b.areFinal(cmd.Stmts)
 	default:
 		return false
 	}
 }
 
-func areFinal(stmts []*syntax.Stmt) bool {
-	return len(stmts) > 0 && isFinal(stmts[len(stmts)-1])
+func (b *astBuilder) areFinal(stmts []*syntax.Stmt) bool {
+	return len(stmts) > 0 && b.isFinal(stmts[len(stmts)-1])
 }
 
 // walkApart walks a command that runs in a process of its own. Its cd and its
@@ -269,10 +271,10 @@ func (b *astBuilder) maybe(walk func() []ScriptEvent) []ScriptEvent {
 
 // walkFunctionBody walks code that may not run, but that runs in order when it does.
 func (b *astBuilder) walkFunctionBody(body *syntax.Stmt) []ScriptEvent {
-	outer := b.branchDepth
-	defer func() { b.branchDepth = outer }()
+	outer, outerFunction := b.branchDepth, b.isInFunction
+	defer func() { b.branchDepth, b.isInFunction = outer, outerFunction }()
 	return b.maybe(func() []ScriptEvent {
-		b.branchDepth = 0
+		b.branchDepth, b.isInFunction = 0, true
 		return b.walkStmt(body)
 	})
 }
@@ -347,7 +349,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 			out = append(out, b.walkStmt(cmd.X)...)
 			out = append(out, ScriptEvent{Kind: EventElse})
 			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
-			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: isFinal(cmd.Y)})
+			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: b.isFinal(cmd.Y)})
 		default:
 			out = append(out, b.walkPipeline(cmd)...)
 		}
@@ -364,7 +366,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		for _, item := range cmd.Items {
 			out = append(out, ScriptEvent{Kind: EventBranchEnter})
 			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(item.Stmts) })...)
-			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: areFinal(item.Stmts)})
+			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: b.areFinal(item.Stmts)})
 		}
 	case *syntax.TimeClause:
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "time"}}})
@@ -547,7 +549,7 @@ func (b *astBuilder) walkIf(ic *syntax.IfClause) []ScriptEvent {
 	out = append(out, b.walkStmts(ic.Cond)...)
 	out = append(out, ScriptEvent{Kind: EventBranchEnter, isAfterSuccess: true})
 	out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(ic.Then) })...)
-	out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: areFinal(ic.Then)})
+	out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: b.areFinal(ic.Then)})
 	if ic.Else != nil {
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
 		out = append(out, b.maybe(func() []ScriptEvent { return b.walkIf(ic.Else) })...)

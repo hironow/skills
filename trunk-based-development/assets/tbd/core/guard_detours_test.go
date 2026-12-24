@@ -70,3 +70,14 @@ func TestDecideGuardKnowsAReleaseHoweverItIsSpelled(t *testing.T) {
 		{`.tbd/bin/tbd release --help`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsWhereReturnEndsNothing(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`if true; then cd .githooks; return; fi; rm pre-push`, DecisionAsk},
+		{`[ -d .githooks ] && { cd .githooks; return; }; rm pre-push`, DecisionAsk},
+		{`f() { eval 'cd .githooks; return'; }; f; rm pre-push`, DecisionAsk},
+
+		{`f() { [ -d x ] || { cd .githooks; return; }; rm pre-push; }; f`, DecisionAllow},
+		{`if true; then cd .githooks; exit; fi; rm pre-push`, DecisionAllow},
+	})
+}
