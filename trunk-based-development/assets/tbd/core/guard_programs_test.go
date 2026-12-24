@@ -73,3 +73,33 @@ func TestDecideGuardReadsTheToolsThatVariablesAndSettingsName(t *testing.T) {
 		{`git config core.editor 'code --wait'; ls .githooks`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsMoreProgramsThatChangeFiles(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`trash .githooks/pre-push`, DecisionAsk},
+		{`bunx rimraf .githooks`, DecisionAsk},
+		{`setfacl -m u:x:r .githooks/pre-push`, DecisionAsk},
+		{`chattr +i .githooks/pre-push`, DecisionAsk},
+		{`gzip .githooks/pre-push`, DecisionAsk},
+		{`go build -o .githooks/pre-push .`, DecisionAsk},
+		{`pandoc a.md -o .claude/commands/a.md`, DecisionAsk},
+		{`pandoc a.md --output=.claude/commands/a.md`, DecisionAsk},
+		{`openssl enc -in a -out .githooks/pre-push`, DecisionAsk},
+		{`zstd -d a.zst -o .githooks/pre-push`, DecisionAsk},
+		{`gh run download 1 -D .githooks`, DecisionAsk},
+		{`git clone x .githooks/y`, DecisionAsk},
+		{`git bundle create .githooks/x HEAD`, DecisionAsk},
+
+		{`gzip -k .githooks/pre-push`, DecisionAsk},
+		{`gzip -d .githooks/pre-push.gz`, DecisionAsk},
+		{`gzip -dc .githooks/pre-push.gz`, DecisionAllow},
+		{`gzip -c .githooks/pre-push`, DecisionAllow},
+		{`gzip -t .githooks/a.gz`, DecisionAllow},
+		{`grep -o foo .githooks/pre-push`, DecisionAllow},
+		{`ls -o .githooks`, DecisionAllow},
+		{`go build -o bin/x ./...; ls .githooks`, DecisionAllow},
+		{`kubectl get x -o jsonpath='{.a}'; ls .githooks`, DecisionAllow},
+		{`gh run download 1 -D /tmp/x; ls .githooks`, DecisionAllow},
+		{`git clone x /tmp/y; ls .githooks`, DecisionAllow},
+	})
+}

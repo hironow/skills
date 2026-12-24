@@ -47,6 +47,8 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 		s.writeAllOperands(args)
 	case "sort", "tree":
 		s.writeFlagValues(args, "o", "--output")
+	case "setfacl", "chattr", "attrib", "icacls", "mount":
+		s.writeAllOperands(args)
 	case "uniq", "xxd":
 		s.writeAllOperands(outputOperands(name, args))
 	case "tar", "bsdtar":
@@ -131,6 +133,8 @@ func outputOperands(name string, args []Word) []Word {
 // changesInPlace reports whether a program writes back the files that it reads.
 func changesInPlace(name string, flags []string, files []Word) bool {
 	switch name {
+	case "gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd":
+		return !anyLineMatches(flags, `^-[a-zA-Z0-9]*[clt]|^--(stdout|to-stdout|list|test)$`)
 	case "awk", "gawk":
 		return slices.ContainsFunc(files, func(w Word) bool { return w.Value == "inplace" }) || slices.Contains(flags, "-iinplace")
 	case "yq":
@@ -148,6 +152,25 @@ func (s *evalState) judgeEditorCommands(args []Word) {
 	for _, a := range args {
 		if m := reWrites.FindStringSubmatch(a.Value); m != nil {
 			s.writeTarget(Word{Value: m[1], HasExpansion: a.HasExpansion})
+		}
+	}
+}
+
+// writeOutput judges the file that a program names with -o or --output.
+func (s *evalState) writeOutput(program string, args []Word) {
+	if takesNoCommand(program) {
+		return
+	}
+	for i, a := range args {
+		name, file, isJoined := strings.Cut(a.Value, "=")
+		switch name {
+		case "-o", "-out", "--out", "--output", "--output-file", "--outfile", "--output-dir", "--outdir", "--out-dir":
+			if !isJoined {
+				file = args[min(i+1, len(args)-1)].Value
+			}
+			if s.mentionsGuardPath(file) {
+				s.writeTarget(Word{Value: file})
+			}
 		}
 	}
 }
@@ -377,7 +400,7 @@ func isWriter(name string) bool {
 	switch name {
 	case "curl", "wget", "sort", "tree", "uniq", "xxd", "tar", "bsdtar", "unzip", "rsync", "scp", "patch", "ed", "ex", "vi", "vim", "nvim",
 		"nano", "emacs", "sponge", "split", "dos2unix", "unix2dos", "rename", "sd", "awk", "gawk", "yq", "gofmt",
-		"goimports", "gofumpt", "shfmt", "prettier", "install", "ln", "dd":
+		"goimports", "gofumpt", "shfmt", "prettier", "install", "ln", "dd", "rimraf", "trash", "trash-put":
 		return true
 	default:
 		return false

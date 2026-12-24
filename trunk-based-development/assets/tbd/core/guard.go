@@ -522,6 +522,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	default:
 		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args, ev.isCertain) {
 			s.judgeWriter(name, args)
+			s.writeOutput(name, args)
 			s.judgeTexts(name, args)
 			s.judgeOperandCommand(name, args)
 		}
@@ -531,7 +532,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 // judgeFileCommand judges a command that writes the files it names.
 func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 	switch name {
-	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
+	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred", "rimraf", "trash", "trash-put":
 		flags, trees := splitFlags(args, noFlagTakesValue)
 		if (name == "chown" || name == "chgrp") && !hasFlag(flags, "--reference", "--ref") {
 			trees = trees[min(1, len(trees)):]
@@ -1037,6 +1038,9 @@ func (s *evalState) judgeGh(args []Word) {
 	}
 	if len(operands) > 0 && operands[0].Value == "api" {
 		s.judgeGhAPI(args)
+	}
+	if len(operands) > 1 && operands[1].Value == "download" {
+		s.writeFlagValues(args, "DO", "--dir", "--output")
 	}
 	if len(operands) > 0 && operands[0].Value == "alias" {
 		s.judgeGhAlias(flags, operands[1:])

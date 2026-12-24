@@ -178,6 +178,8 @@ func (s *evalState) judgeGitFiles(sub string, args []Word) {
 		s.writeFlagValues(args, "o", "--output-directory")
 	case "archive":
 		s.writeFlagValues(args, "o", "--output")
+	case "clone", "init", "bundle":
+		s.writeAllOperands(args)
 	}
 }
 
