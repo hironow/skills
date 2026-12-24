@@ -1,13 +1,8 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,21 +17,6 @@ type fakeQueue struct {
 	gh               *ghClient
 	cfg              *core.Config
 	stderr           *lockedBuffer
-	// beforeLanding runs when a commit was checked. When it returns false, the run ends without landing it.
-	beforeLanding func(sub submission) bool
-	// beforeGivingUp runs between the verdict that a commit is stale and the push that gives it up.
-	beforeGivingUp func(submission)
-	// cannotGiveUp means that the runs find commits stale and cannot write it into the line.
-	cannotGiveUp bool
-	landed       []int
-	// waits, when it is set, runs while the first attempt waits for the external check. False means that no result comes.
-	waits   func() bool
-	attempt int
-	// age is how old a run is when the queue starts to work on it.
-	age time.Duration
-	// people, when it is set, sees the line again and again and may write commands.
-	people  func(line core.Line)
-	refused map[int]submission
 }
 
 var sharedQueueGH struct {
@@ -97,7 +77,7 @@ func main() {
 
 func newFakeQueue(t *testing.T) *fakeQueue {
 	t.Helper()
-	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}, attempt: 1, refused: map[int]submission{}, beforeLanding: func(submission) bool { return true }}
+	q := &fakeQueue{seed: initTestRepo(t), runs: t.TempDir(), stderr: &lockedBuffer{}}
 	q.bare = runGitOut(t, q.seed, "remote", "get-url", "origin")
 	writeFile(t, filepath.Join(q.seed, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	runGitOut(t, q.seed, "add", ".")
@@ -127,13 +107,6 @@ func (q *fakeQueue) terminal(t *testing.T, name string) lander {
 	return lander{root: dir, slug: "owner/repo", cfg: q.cfg, gh: q.gh, poll: 100 * time.Millisecond, renewEvery: time.Hour, stdout: &lockedBuffer{}, stderr: q.stderr}
 }
 
-// commitOnMain makes a commit without a number on top of main.
-func (q *fakeQueue) commitOnMain(t *testing.T) string {
-	t.Helper()
-	tree := runGitOut(t, q.bare, "rev-parse", "main^{tree}")
-	return runGitOut(t, q.bare, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", "main", "-m", "a commit without a number")
-}
-
 func (q *fakeQueue) line(t *testing.T) lineState {
 	t.Helper()
 	state, err := readLine(q.seed, "queue/")
@@ -141,142 +114,6 @@ func (q *fakeQueue) line(t *testing.T) lineState {
 		t.Fatal(err)
 	}
 	return state
-}
-
-// refsIn returns something that is different after every push. The queue looks too often to start git each time.
-func refsIn(t *testing.T, bare string) string {
-	t.Helper()
-	var refs strings.Builder
-	for _, dir := range []string{"refs", "packed-refs", "reftable"} {
-		_ = filepath.WalkDir(filepath.Join(bare, dir), func(path string, d os.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && filepath.Ext(path) != ".lock" {
-				content, _ := os.ReadFile(path)
-				fmt.Fprintf(&refs, "%s %x\n", path, content)
-			}
-			return nil
-		})
-	}
-	return refs.String()
-}
-
-// work checks and lands the queue's commits one after the other until stop is closed.
-func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
-	t.Helper()
-	done := map[string]bool{}
-	seen := ""
-	for id := 7; ; {
-		select {
-		case <-stop:
-			return
-		case <-time.After(50 * time.Millisecond):
-		}
-		refs := refsIn(t, q.bare)
-		if refs == seen {
-			continue
-		}
-		seen = refs
-		state := q.line(t)
-		if q.people != nil {
-			q.people(state.line)
-		}
-		for id, sub := range q.refused {
-			if state.line.WhyFrozen(sub.sha) == "" {
-				delete(q.refused, id)
-				q.attempt++
-				q.finish(t, sub, id)
-			}
-		}
-		queued := state.Queued
-		maps.DeleteFunc(done, func(name string, _ bool) bool { return !slices.Contains(queued, name) })
-		for _, name := range queued {
-			if done[name] {
-				continue
-			}
-			done[name] = true
-			branch := "queue/" + name
-			sha, _, _ := strings.Cut(runGitOut(t, q.seed, "ls-remote", "origin", "refs/heads/"+branch), "\t")
-			q.finish(t, newSubmission(q.seed, q.cfg, branch, sha), id)
-			id++
-		}
-	}
-}
-
-func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
-	t.Helper()
-	runGitOut(t, q.seed, "fetch", "--quiet", "origin", "refs/heads/"+sub.branch)
-	key := strconv.Itoa(id)
-	jobs := func(jobs string) {
-		writeFile(t, filepath.Join(q.runs, fmt.Sprintf("%dattempts-%d-jobs", id, q.attempt)), jobs, 0o600)
-	}
-	created := time.Now().Add(-q.age).Format(time.RFC3339)
-	run := func(status, conclusion string) {
-		raw, _ := json.Marshal(map[string]any{
-			"id": id, "status": status, "conclusion": conclusion, "head_sha": sub.sha, "head_branch": sub.branch,
-			"run_attempt": q.attempt, "created_at": created,
-		})
-		writeFile(t, filepath.Join(q.runs, key), string(raw), 0o600)
-		writeFile(t, filepath.Join(q.runs, strings.ReplaceAll(sub.branch, "/", "_")), string(raw), 0o600)
-	}
-	if q.waits != nil {
-		jobs(landJobs(failedBuild, rejectWaits))
-		writeFile(t, filepath.Join(q.runs, "1logs"), jobLogLines("##[error]Process completed with exit code 4."), 0o600)
-		run("completed", "failure")
-		if !q.waits() {
-			return
-		}
-		q.attempt++
-	}
-	run("in_progress", "")
-	conclusion, log := "success", ""
-	if q.beforeLanding(sub) {
-		result, err := sub.land(q.gh, "owner/repo")
-		if err != nil {
-			t.Error(err)
-		}
-		if result.frozen != "" {
-			jobs(landJobs(landRefused))
-			run("completed", "failure")
-			q.refused[id] = sub
-			return
-		}
-		if result.landed {
-			q.landed = append(q.landed, sub.number)
-			sub.drop()
-		} else {
-			conclusion, log = "failure", "TBD-STALE: "+result.stale
-			if q.beforeGivingUp != nil {
-				q.beforeGivingUp(sub)
-			}
-			if !q.cannotGiveUp {
-				if _, err := sub.overtaken(result.stale, q.gh, "owner/repo", q.stderr); err != nil {
-					t.Error(err)
-				}
-			}
-		}
-	} else {
-		conclusion, log = "failure", "--- FAIL: TestExample"
-		sub.record(q.stderr, func(l core.Line, _ int64) core.Line { return l.Leave(sub.number, sub.sha) })
-		sub.drop()
-	}
-	jobs(landJobs(failedBuild, rejectDropped))
-	writeFile(t, filepath.Join(q.runs, "1logs"), jobLogLines(log, "##[error]Process completed with exit code 1."), 0o600)
-	run("completed", conclusion)
-}
-
-// land runs the terminals at the same time and returns their exit codes.
-func (q *fakeQueue) land(t *testing.T, terminals ...lander) []int {
-	t.Helper()
-	stop, finished := make(chan struct{}), make(chan struct{})
-	go func() { defer close(finished); q.work(t, stop) }()
-	codes := make([]int, len(terminals))
-	var wg sync.WaitGroup
-	for i, l := range terminals {
-		wg.Go(func() { codes[i] = l.land() })
-	}
-	wg.Wait()
-	close(stop)
-	<-finished
-	return codes
 }
 
 func TestNoWaitDoesNotPassAnEarlierChange(t *testing.T) {
