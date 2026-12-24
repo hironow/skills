@@ -50,7 +50,17 @@ const (
 	JoinFoundRun
 	// JoinTaken means that another commit of the same change is being checked.
 	JoinTaken
+	// JoinTurn means that nothing is ahead, and the commit may go to the queue.
+	JoinTurn
 )
+
+// Entry is what a terminal finds when it enters the line, and the line it has to write.
+type Entry struct {
+	Line    Line
+	Number  int
+	Outcome JoinOutcome
+	Ahead   []int
+}
 
 func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
 
@@ -115,6 +125,19 @@ func (l Line) Join(patch, head string, now int64, queued []string) (Line, int, J
 		}
 		c.SHA, c.AskedAt, c.HoldUntil = "", 0, 0
 	}), c.Number, JoinWaiting
+}
+
+// Enter joins the line, and submits head at once when it is the change's turn.
+func (l Line) Enter(patch, head string, now int64, queued []string) Entry {
+	line, number, outcome := l.Join(patch, head, now, queued)
+	e := Entry{Line: line, Number: number, Outcome: outcome}
+	if outcome != JoinWaiting {
+		return e
+	}
+	if e.Ahead = line.Ahead(number, now, queued); e.Ahead == nil {
+		e.Line, e.Outcome = line.Submit(number, head, now), JoinTurn
+	}
+	return e
 }
 
 // Ahead returns the numbers of the earlier changes that hold the line.

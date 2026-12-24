@@ -148,6 +148,7 @@ func (l lander) watch(sub submission) (code int, stale bool) {
 
 func (l lander) waitForQueueRun(sub submission) int64 {
 	q := url.Values{}
+	q.Set("branch", sub.branch)
 	q.Set("head_sha", sub.sha)
 	q.Set("per_page", "1")
 	for range 60 {
