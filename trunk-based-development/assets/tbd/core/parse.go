@@ -331,8 +331,8 @@ const (
 )
 
 // GHFailureReason picks a known reason out of gh's stderr; the rest of it may hold a secret and is never shown.
-// Without one it says what stopped gh: our timeout, or the signal in ended, which gives a negative exit code.
-func GHFailureReason(stderr, timedOut string, exitCode int, ended string) string {
+// Without one it says what ended a gh that has no exit code of its own: our timeout or a signal.
+func GHFailureReason(stderr string, exitCode int, ended string) string {
 	for _, known := range []string{GHUnknownFlag, GHBranchNotProtected, "terminal escape sequences"} {
 		if strings.Contains(stderr, known) {
 			return known
@@ -341,5 +341,5 @@ func GHFailureReason(stderr, timedOut string, exitCode int, ended string) string
 	if exitCode >= 0 {
 		ended = ""
 	}
-	return FirstNonEmpty(regexp.MustCompile(patHTTPStatus).FindString(stderr), timedOut, ended)
+	return FirstNonEmpty(regexp.MustCompile(patHTTPStatus).FindString(stderr), ended)
 }

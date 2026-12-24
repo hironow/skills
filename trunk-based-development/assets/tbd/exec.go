@@ -16,6 +16,9 @@ const (
 	defaultCmdTimeout = 30 * time.Second
 	maxStdoutBytes    = 16 << 20
 	maxStderrBytes    = 256 << 10
+	// outputWait is how long the output of a program may stay open after its end, when a program that it started keeps it open.
+	// What that program writes later is lost.
+	outputWait = 2 * time.Second
 )
 
 type cmdResult struct {
@@ -55,6 +58,7 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 
 func (t *tailBuffer) String() string { return string(t.buf) }
 
+// runExec runs a program until ctx ends. The error is that of ctx when it ended the program.
 func runExec(ctx context.Context, dir string, env []string, stdin io.Reader, name string, args ...string) (cmdResult, error) {
 	// callers pass fixed binary names (git, gh, bash)
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
@@ -68,19 +72,23 @@ func runExec(ctx context.Context, dir string, env []string, stdin io.Reader, nam
 	stderr := &limitedBuffer{limit: maxStderrBytes}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	cmd.WaitDelay = outputWait
 	err := cmd.Run()
 	res := cmdResult{
 		stdout: stdout.buf.Bytes(),
 		stderr: stderr.buf.Bytes(),
 	}
-	if err == nil {
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return res, nil
+	}
+	res.exitCode = -1
+	// Windows gives a program that was ended the code 1, which is an answer of some git commands.
+	if ctx.Err() != nil {
+		return res, ctx.Err()
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		res.exitCode = exitErr.ExitCode()
-	} else {
-		res.exitCode = -1
 	}
 	return res, err
 }

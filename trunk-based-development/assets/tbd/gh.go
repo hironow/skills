@@ -80,12 +80,8 @@ func (c *ghClient) api(method, endpoint string, body any, paginate bool, flags .
 	res, err := runExec(ctx, "", c.env, stdin, c.bin, args...)
 	if err != nil {
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			timedOut := ""
-			if err := ctx.Err(); err != nil {
-				timedOut = err.Error()
-			}
-			reason := core.GHFailureReason(string(res.stderr), timedOut, res.exitCode, exitErr.Error())
+		if errors.As(err, &exitErr) || errors.Is(err, context.DeadlineExceeded) {
+			reason := core.GHFailureReason(string(res.stderr), res.exitCode, err.Error())
 			return nil, &ghAPIError{method: method, endpoint: endpoint, exitCode: res.exitCode, reason: reason}
 		}
 		return nil, fmt.Errorf("gh api %s %s: %w", method, endpoint, err)
