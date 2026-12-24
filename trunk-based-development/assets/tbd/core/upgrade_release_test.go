@@ -16,11 +16,11 @@ func someRelease(version string) Release {
 
 func TestParseLockOfAnyRelease(t *testing.T) {
 	release := someRelease("2.0.0")
-	newer := FormatLock(Lock{Release: release}) + "gh_version=9.9.9\nno value\n"
+	newer := FormatLock(Lock{Release: release, External: ReleaseExternal()}) + "later=9.9.9\nno value\n"
 	if got, err := ParseLockOfAnyRelease(newer); err != nil || got != release {
 		t.Errorf("a lock with what this tbd does not know = %+v, %v", got, err)
 	}
-	if _, err := ParseLock(FormatLock(Lock{Release: release}) + "gh_version=9.9.9\n"); err == nil {
+	if _, err := ParseLock(FormatLock(Lock{Release: release, External: ReleaseExternal()}) + "later=9.9.9\n"); err == nil {
 		t.Error("ParseLock must refuse a key it does not know")
 	}
 	for name, text := range map[string]string{
@@ -38,7 +38,7 @@ func TestLockOfRelease(t *testing.T) {
 	want := someRelease("2.0.0")
 	checksums := want.SHA256LinuxAMD64 + "  tbd-linux-amd64\n" + want.SHA256LinuxARM64 + " *tbd-linux-arm64\r\n" +
 		want.SHA256DarwinARM64 + "  tbd-darwin-arm64\n" + want.SHA256WindowsAMD64 + "  tbd-windows-amd64.exe\n"
-	if got, err := LockOfRelease("2.0.0", "o/r", checksums); err != nil || got.Release != want {
+	if got, err := LockOfRelease("2.0.0", "o/r", checksums); err != nil || got != (Lock{Release: want, External: ReleaseExternal()}) {
 		t.Errorf("LockOfRelease = %+v, %v", got, err)
 	}
 	for name, text := range map[string]string{

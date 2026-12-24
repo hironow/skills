@@ -117,7 +117,7 @@ func TestLockRoundTripAndErrors(t *testing.T) {
 		SHA256LinuxARM64:   hex,
 		SHA256DarwinARM64:  hex,
 		SHA256WindowsAMD64: hex,
-	}}
+	}, External: ReleaseExternal()}
 	got, err := ParseLock(FormatLock(want))
 	if err != nil {
 		t.Fatalf("ParseLock failed: %v", err)
@@ -133,6 +133,8 @@ func TestLockRoundTripAndErrors(t *testing.T) {
 	}
 
 	bad := []string{
+		strings.Replace(FormatLock(want), "gh_version=", "gh=", 1),
+		strings.Replace(FormatLock(want), "actions_checkout_sha="+want.CheckoutSHA+"\n", "", 1),
 		"version=0.1.0\n",
 		"version=0.1.0\nversion=0.2.0\n",
 		"unknown=1\n",
@@ -232,7 +234,7 @@ func TestCompileConfigTakesTheListsOfTheRepository(t *testing.T) {
 
 func TestLockRefusesUnsafeValues(t *testing.T) {
 	hex := strings.Repeat("a1", 32)
-	valid := Lock{Release: Release{Version: "0.1.0", ReleaseRepo: "o/r", TagPrefix: "tbd/v", SHA256LinuxAMD64: hex, SHA256LinuxARM64: hex, SHA256DarwinARM64: hex, SHA256WindowsAMD64: hex}}
+	valid := Lock{Release: Release{Version: "0.1.0", ReleaseRepo: "o/r", TagPrefix: "tbd/v", SHA256LinuxAMD64: hex, SHA256LinuxARM64: hex, SHA256DarwinARM64: hex, SHA256WindowsAMD64: hex}, External: ReleaseExternal()}
 	if err := valid.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +243,20 @@ func TestLockRefusesUnsafeValues(t *testing.T) {
 		version.Version, prefix.TagPrefix = value, value
 		if version.Validate() == nil || prefix.Validate() == nil {
 			t.Errorf("%q is accepted as the version or as the tag prefix", value)
+		}
+	}
+	for name, spoil := range map[string]func(*Lock){
+		"a gh version that is a path":      func(l *Lock) { l.GHVersion = "../2.0.0" },
+		"a cut gh digest":                  func(l *Lock) { l.GHSHA256LinuxARM64 = hex[1:] },
+		"a gh digest that is empty":        func(l *Lock) { l.GHSHA256LinuxAMD64 = "" },
+		"a tag in place of a checkout SHA": func(l *Lock) { l.CheckoutSHA = "v7.0.1" },
+		"a short checkout SHA":             func(l *Lock) { l.CheckoutSHA = "3d3c42e" },
+		"a checkout version without a v":   func(l *Lock) { l.CheckoutVersion = "7.0.1" },
+	} {
+		lock := valid
+		spoil(&lock)
+		if lock.Validate() == nil {
+			t.Errorf("accepted %s", name)
 		}
 	}
 	if _, err := ParseLock("=value\n"); err == nil || !strings.Contains(err.Error(), "expected key=value") {

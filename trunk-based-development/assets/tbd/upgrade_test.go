@@ -28,7 +28,9 @@ func upgradeRelease(version string) core.Release {
 	}
 }
 
-func lockText(release core.Release) string { return core.FormatLock(core.Lock{Release: release}) }
+func lockText(release core.Release) string {
+	return core.FormatLock(core.Lock{Release: release, External: core.ReleaseExternal()})
+}
 
 // upgradeWorld is a repository that runs release 1.0.0. The next release is the tbd under test, whose version is "dev".
 type upgradeWorld struct {

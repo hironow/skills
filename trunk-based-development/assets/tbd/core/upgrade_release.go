@@ -42,7 +42,7 @@ func LockOfRelease(version, repo, checksums string) (Lock, error) {
 		SHA256LinuxARM64:   digests[ReleaseBinaryName("linux", "arm64")],
 		SHA256DarwinARM64:  digests[ReleaseBinaryName("darwin", "arm64")],
 		SHA256WindowsAMD64: digests[ReleaseBinaryName("windows", "amd64")],
-	}}
+	}, External: ReleaseExternal()}
 	return lock, lock.Validate()
 }
 

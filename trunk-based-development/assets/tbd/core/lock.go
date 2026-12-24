@@ -19,6 +19,7 @@ type Release struct {
 
 type Lock struct {
 	Release
+	External
 }
 
 const (
@@ -46,6 +47,8 @@ func (r *Release) fields() []lockField {
 		{"sha256_windows_amd64", &r.SHA256WindowsAMD64, patSHA256},
 	}
 }
+
+func (l *Lock) fields() []lockField { return append(l.Release.fields(), l.External.fields()...) }
 
 func ParseLock(data string) (Lock, error) {
 	var lock Lock

@@ -134,12 +134,10 @@ func TestWorkflowTemplatesMatchConstants(t *testing.T) {
 }
 
 func makeLockText(digest string) string {
-	return fmt.Sprintf(
-		"version=0.1.0\nrelease_repo=example/skills\ntag_prefix=tbd/v\n"+
-			"sha256_linux_amd64=%s\nsha256_linux_arm64=%s\n"+
-			"sha256_darwin_arm64=%s\nsha256_windows_amd64=%s\n",
-		digest, digest, digest, digest,
-	)
+	return lockText(core.Release{
+		Version: "0.1.0", ReleaseRepo: "example/skills", TagPrefix: "tbd/v",
+		SHA256LinuxAMD64: digest, SHA256LinuxARM64: digest, SHA256DarwinARM64: digest, SHA256WindowsAMD64: digest,
+	})
 }
 
 func sha256Hex(data []byte) string {
@@ -323,6 +321,7 @@ func testShimInvalidLocks(t *testing.T, repo, payloadSHA string, runShim shimRun
 			makeLockText(payloadSHA[1:] + "A"),
 			makeLockText(payloadSHA) + "unknown=1\n",
 			makeLockText(payloadSHA) + "version=0.1.0\n",
+			strings.Replace(makeLockText(payloadSHA), "gh_version=", "# gh_version=", 1),
 		}
 		for i, content := range badLocks {
 			writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), content, 0o644)
