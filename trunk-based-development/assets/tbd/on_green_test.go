@@ -27,6 +27,11 @@ func TestLastGreenOnlyGoesForward(t *testing.T) {
 		{name: "an older one was green", green: 2, want: 2, arrange: func(t *testing.T, r *trainRepo) { set(t, r, r.shas[0]) }},
 		{name: "a newer one was green", green: 1, want: 2, arrange: func(t *testing.T, r *trainRepo) { set(t, r, r.shas[1]) }},
 		{name: "a newer one gets green during the push", green: 1, want: 2, arrange: func(t *testing.T, r *trainRepo) { overtakenBy(t, r, r.shas[1]) }},
+		{name: "a newer one gets green before the push begins", green: 1, want: 2, arrange: func(t *testing.T, r *trainRepo) {
+			script := filepath.ToSlash(filepath.Join(filepath.Dir(r.calls), "receive"))
+			writeFile(t, script, "[ -e '"+script+".won' ] || git --git-dir=\"$1\" update-ref "+core.LastGreenRef+" "+r.shas[1]+"\n: > '"+script+".won'\nexec git-receive-pack \"$@\"\n", 0o755)
+			runGitOut(t, r.dir, "config", "remote.origin.receivepack", "sh '"+script+"'")
+		}},
 		{name: "an older one gets green during the push", green: 2, want: 2, arrange: func(t *testing.T, r *trainRepo) { overtakenBy(t, r, r.shas[0]) }},
 		{name: "the trunk got another history", green: 1, want: 1, arrange: func(t *testing.T, r *trainRepo) { set(t, r, r.other) }},
 		{name: "the remote refuses the push", green: 1, arrange: func(t *testing.T, r *trainRepo) {
