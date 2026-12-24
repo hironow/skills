@@ -102,6 +102,7 @@ func hasPattern(text string) bool {
 // noteGlobOptions records an option that lets * match hidden names, or that
 // drops a pattern without a match.
 func (s *evalState) noteGlobOptions(args []Word) {
+	clear(s.railsFound)
 	for _, a := range args {
 		switch strings.ToLower(strings.ReplaceAll(a.Value, "_", "")) {
 		case "dotglob", "globdots":

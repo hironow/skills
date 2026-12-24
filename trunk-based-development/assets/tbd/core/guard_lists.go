@@ -119,9 +119,13 @@ func (s *evalState) listTrackedFiles(specs []Word) {
 }
 
 // trackedRails returns the guard rails in the index that pathspecs let through.
-func (s *evalState) trackedRails(specs []Word) []string {
+func (s *evalState) trackedRails(words []Word) []string {
 	var names []string
+	specs := newPathspecs(words)
 	for _, file := range s.railsBelow(Word{Value: "."}) {
+		if !s.spend(railCost) {
+			return names
+		}
 		name := strings.TrimPrefix(file.path, "./")
 		if !file.isDir && !strings.HasPrefix(name, ".git/") && (file.isAny || isSelected(specs, name)) {
 			names = append(names, name)
@@ -142,7 +146,7 @@ func (s *evalState) listDirectory(args []Word) {
 	}
 	for _, dir := range s.orCurrentDirectory(dirs) {
 		for _, file := range s.railsBelow(dir) {
-			if file.depth == 1 {
+			if s.spend(railCost) && file.depth == 1 {
 				s.list(path.Base(file.path))
 			}
 		}
@@ -164,19 +168,36 @@ func (s *evalState) listNamed(file Word, showsItself bool) {
 	}
 }
 
+// pathspec is a pattern by which git selects files, or leaves them out.
+type pathspec struct {
+	text     string
+	excludes bool
+	pattern  *regexp.Regexp
+	isExact  bool
+}
+
+func newPathspecs(words []Word) []pathspec {
+	reMagic := regexp.MustCompile(`^:(\([^)]*\)|[!^/]*)`)
+	specs := make([]pathspec, len(words))
+	for i, w := range words {
+		excludes := strings.HasPrefix(w.Value, ":!") || strings.HasPrefix(w.Value, ":^") || strings.HasPrefix(w.Value, ":(exclude")
+		specs[i] = pathspec{text: reMagic.ReplaceAllString(w.Value, ""), excludes: excludes}
+		specs[i].pattern, specs[i].isExact = compilePattern(specs[i].text, false)
+	}
+	return specs
+}
+
 // isSelected reports whether the pathspecs of git let a file through.
-func isSelected(specs []Word, name string) bool {
+func isSelected(specs []pathspec, name string) bool {
 	selected, selects := false, false
 	for _, spec := range specs {
-		text := regexp.MustCompile(`^:(\([^)]*\)|[!^/]*)`).ReplaceAllString(spec.Value, "")
-		excludes := strings.HasPrefix(spec.Value, ":!") || strings.HasPrefix(spec.Value, ":^") || strings.HasPrefix(spec.Value, ":(exclude")
-		matches, isExact := matchesPattern(text, name, false)
-		matches = matches || text == "" || text == "." || strings.HasPrefix(name, strings.TrimSuffix(text, "/")+"/") || strings.Contains(text, "$")
-		if excludes && matches && isExact {
+		matches := spec.pattern == nil || spec.pattern.MatchString(name)
+		matches = matches || spec.text == "" || spec.text == "." || strings.HasPrefix(name, strings.TrimSuffix(spec.text, "/")+"/") || strings.Contains(spec.text, "$")
+		if spec.excludes && matches && spec.isExact {
 			return false
 		}
-		selects = selects || !excludes
-		selected = selected || !excludes && matches
+		selects = selects || !spec.excludes
+		selected = selected || !spec.excludes && matches
 	}
 	return selected || !selects
 }

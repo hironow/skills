@@ -117,11 +117,13 @@ type GuardInput struct {
 	DotGitDirs     map[string]bool
 	Directories    map[string]bool
 	RemoteBranches map[RemoteBranchKey]string
+	RailFiles      map[string][]string
 }
 
 type GuardLookups struct {
 	Dirs           []string
 	RemoteBranches []RemoteBranchKey
+	Repositories   []string
 }
 
 const (
@@ -191,16 +193,16 @@ func ResolveGuardLookups(in GuardInput) GuardLookups {
 	for d := range s.seenDirs {
 		dirs = append(dirs, d)
 	}
-	return GuardLookups{Dirs: dirs, RemoteBranches: s.wantRemotes}
+	return GuardLookups{Dirs: dirs, RemoteBranches: s.wantRemotes, Repositories: s.searched}
 }
 
-// ResolveRemoteBranches returns the branches to look up when the shell knows
-// which of the directories exist.
-func ResolveRemoteBranches(in GuardInput, first GuardLookups) []RemoteBranchKey {
-	if len(first.RemoteBranches) == 0 {
-		return nil
+// ResolveKnownLookups returns the branches and the repositories to look up when
+// the shell knows which of the directories exist.
+func ResolveKnownLookups(in GuardInput, first GuardLookups) GuardLookups {
+	if len(first.RemoteBranches) == 0 && len(first.Repositories) == 0 {
+		return GuardLookups{}
 	}
-	return ResolveGuardLookups(in).RemoteBranches
+	return ResolveGuardLookups(in)
 }
 
 func DecideGuard(in GuardInput) GuardDecision {
@@ -307,6 +309,9 @@ type evalState struct {
 	seenDirs         map[string]bool
 	seenRemotes      map[RemoteBranchKey]bool
 	wantRemotes      []RemoteBranchKey
+	railFiles        map[string][]string
+	searched         []string
+	railsFound       map[string][]foundFile
 	runsUnseenCode   bool
 	otherCommands    int
 	exceedsLimit     bool
@@ -370,6 +375,8 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
 		directories:    in.Directories,
 		remoteBranches: in.RemoteBranches,
+		railFiles:      in.RailFiles,
+		railsFound:     make(map[string][]foundFile),
 		collectOnly:    collectOnly,
 		seenDirs:       make(map[string]bool),
 		seenRemotes:    make(map[RemoteBranchKey]bool),

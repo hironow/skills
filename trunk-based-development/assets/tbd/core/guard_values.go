@@ -43,6 +43,7 @@ const (
 	maxCombinations   = maxVariableValues
 	maxAppendedValues = 8
 	judgeCost         = 64
+	railCost          = 8
 	wordCost          = 8
 	patVariableName   = `^[A-Za-z_][A-Za-z0-9_]*$`
 	patReadArray      = `^-[a-zA-Z]*a$`

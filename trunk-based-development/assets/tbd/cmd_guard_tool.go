@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,7 +15,10 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-const gitLookupTimeout = 5 * time.Second
+const (
+	gitLookupTimeout = 5 * time.Second
+	maxRailFiles     = 500
+)
 
 type hookPayload struct {
 	ToolName  string          `json:"tool_name"`
@@ -67,7 +71,9 @@ func runGuardTool(stdin io.Reader, stdout, stderr io.Writer) int {
 	lookups := core.ResolveGuardLookups(in)
 	in.DotGitDirs = probeDirs(lookups.Dirs, "/.git")
 	in.Directories = probeDirs(lookups.Dirs, "/")
-	in.RemoteBranches = probeRemoteBranches(core.ResolveRemoteBranches(in, lookups))
+	known := core.ResolveKnownLookups(in, lookups)
+	in.RemoteBranches = probeRemoteBranches(known.RemoteBranches)
+	in.RailFiles = probeRailFiles(known.Repositories)
 	return writeGuardDecision(core.DecideGuard(in), stdout, stderr)
 }
 
@@ -110,6 +116,35 @@ func probeDirs(dirs []string, suffix string) map[string]bool {
 	for _, dir := range dirs {
 		if _, err := os.Stat(strings.TrimSuffix(diskPath(dir), string(filepath.Separator)) + filepath.FromSlash(suffix)); err == nil {
 			out[dir] = true
+		}
+	}
+	return out
+}
+
+// probeRailFiles returns the files and directories of the guard rails in each
+// repository, up to a limit. Directories end in a slash.
+func probeRailFiles(repositories []string) map[string][]string {
+	out := make(map[string][]string, len(repositories))
+	for _, repository := range repositories {
+		root := diskPath(repository)
+		for _, dir := range core.GuardRailDirs() {
+			_ = filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(file string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return fs.SkipDir
+				}
+				if len(out[repository]) == maxRailFiles {
+					return fs.SkipAll
+				}
+				name := strings.TrimPrefix(filepath.ToSlash(file), strings.TrimSuffix(filepath.ToSlash(root), "/")+"/")
+				if entry.IsDir() {
+					name += "/"
+				}
+				if core.HoldsOtherWork(name) {
+					return fs.SkipDir
+				}
+				out[repository] = append(out[repository], name)
+				return nil
+			})
 		}
 	}
 	return out

@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDecideGuardKnowsWhatFindReaches(t *testing.T) {
 	checkGuardCases(t, []guardCase{
@@ -85,6 +88,63 @@ func TestDecideGuardKnowsWhatAListOfFilesHolds(t *testing.T) {
 		{`find . -name '*.md' | xargs sed -i s/a/b/`, DecisionAllow},
 		{`find . -name '*.yaml' | grep -v '/\.' | xargs sed -i s/a/b/`, DecisionAllow},
 	})
+}
+
+func TestDecideGuardKnowsTheFilesOfTheGuardRails(t *testing.T) {
+	files := []string{
+		".claude/", ".claude/settings.local.json", ".claude/commands/", ".claude/commands/deploy.md", ".claude/skills/", ".claude/skills/x/",
+		".claude/skills/x/SKILL.md", ".githooks/", ".githooks/lib.sh", ".github/workflows/", ".github/workflows/check.yaml",
+	}
+	for _, tc := range []guardCase{
+		{`find . -name settings.local.json -delete`, DecisionAsk},
+		{`find . -name commands -type d -exec rm -rf {} +`, DecisionAsk},
+		{`find . -name '*.md' -exec sed -i s/a/b/ {} +`, DecisionAsk},
+		{`find .. -name '*.md' -exec sed -i s/a/b/ {} +`, DecisionAsk},
+		{`find . -path './.claude/commands/*' -delete`, DecisionAsk},
+		{`find . -path '*/.claude/*' -name '*.md' -delete`, DecisionAsk},
+		{`find . -path './.github/workflows/check*' -delete`, DecisionAsk},
+		{`find . -name lib.sh -delete`, DecisionAsk},
+		{`fd -H SKILL.md -x rm`, DecisionAsk},
+		{`fd -H -p '.claude/commands' -x rm`, DecisionAsk},
+		{`grep -rl foo --include='*.md' . | xargs sed -i s/a/b/`, DecisionAsk},
+		{`rg --hidden -l foo -g '.claude/commands/**' | xargs rm`, DecisionAsk},
+		{`git ls-files '*.md' | xargs sed -i s/a/b/`, DecisionAsk},
+		{`git grep -l foo -- '*.md' | xargs sed -i s/a/b/`, DecisionAsk},
+
+		{`find . -name '*.md' -exec grep -n x {} +`, DecisionAllow},
+		{`find . -name CLAUDE.md -delete`, DecisionAllow},
+		{`find . -not -path './.*' -name '*.md' -delete`, DecisionAllow},
+		{`find . -name '*.go' -exec gofmt -w {} +`, DecisionAllow},
+		{`find docs -name '*.md' -delete`, DecisionAllow},
+		{`find /other -name '*.md' -delete`, DecisionAllow},
+		{`fd -e md -x sed -i s/a/b/`, DecisionAllow},
+		{`rg -l foo -g '*.md' | xargs sed -i s/a/b/`, DecisionAllow},
+		{`git ls-files '*.md' | grep -v '^\.claude/' | xargs sed -i s/a/b/`, DecisionAllow},
+		{`git ls-files 'docs/*.md' | xargs sed -i s/a/b/`, DecisionAllow},
+	} {
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command), DotGitDirs: map[string]bool{"/repo": true}}
+		in.RailFiles = map[string][]string{"/repo": files}
+		if got := DecideGuard(in).Kind; got != tc.want {
+			t.Errorf("DecideGuard(%s) = %s, want %s", tc.command, got, tc.want)
+		}
+	}
+}
+
+func TestResolveKnownLookupsAsksForTheRepositoriesThatASearchReaches(t *testing.T) {
+	for command, want := range map[string][]string{
+		`find . -name x -delete`:                {"/repo"},
+		`find /repo/docs /other/a -name x`:      {"/repo", "/other"},
+		`cd docs && rg -l x | xargs rm; fd x .`: {"/repo"},
+		`git ls-files`:                          {"/repo"},
+		`cat docs/a.md`:                         nil,
+	} {
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)}
+		first := ResolveGuardLookups(in)
+		in.DotGitDirs = map[string]bool{"/repo": true, "/other": true}
+		if got := ResolveKnownLookups(in, first).Repositories; !slices.Equal(got, want) {
+			t.Errorf("ResolveKnownLookups(%s) asks for %v, want %v", command, got, want)
+		}
+	}
 }
 
 func TestDecideGuardKnowsWhatFdReaches(t *testing.T) {

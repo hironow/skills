@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"runtime"
 	"strconv"
 	"strings"
@@ -283,6 +284,10 @@ sed -i.bak -e 's/N/M/g' README.md; git diff --stat | cat
 
 func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 	manyValues := "for a in" + numberedWords(256)
+	railFiles := make([]string, 500)
+	for i := range railFiles {
+		railFiles[i] = fmt.Sprintf(".claude/skills/skill/%d.md", i)
+	}
 	for name, command := range map[string]string{
 		"nested echoes":           strings.Repeat("echo $(", 200) + "echo x" + strings.Repeat(")", 200),
 		"growing value":           "a=x\n" + strings.Repeat("a=$a$a\n", 60) + "git push origin $a",
@@ -315,12 +320,14 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"many last arguments":     "set -- .g*/* " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("rm \"${!#}\"\n", 2500),
 		"many broken scripts":     strings.Repeat("eval 'rm a\nfi'\n", 2500),
 		"many searches":           strings.Repeat("grep -r a $D | xargs rm\n", 2600),
+		"many listed files":       strings.Repeat("git ls-files a\n", 4000),
 		"ordinary commands":       ordinaryScript(60),
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
 		checkWork(t, name, func() {
 			in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
 			ResolveGuardLookups(in)
+			in.RailFiles = map[string][]string{"/repo": railFiles}
 			DecideGuard(in)
 		})
 	}

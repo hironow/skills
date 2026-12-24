@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"slices"
@@ -22,43 +23,88 @@ func guardRails() []string {
 	}
 }
 
+// GuardRailDirs returns the directories of a repository that hold only files of
+// the guard rails.
+func GuardRailDirs() []string {
+	return []string{".githooks", ".tbd/bin", ".github/workflows", ".git/hooks", ".claude"}
+}
+
+// HoldsOtherWork reports whether a directory of the guard rails holds none of
+// them: Claude Code keeps notes and whole worktrees there.
+func HoldsOtherWork(dir string) bool {
+	return dir == ".claude/projects/" || dir == ".claude/worktrees/"
+}
+
+// searchedRepository returns the repository whose guard rails a search reaches.
+func (s *evalState) searchedRepository(from string) string {
+	if s.holdsRepo(from) {
+		return s.home
+	}
+	return s.repoRoot(from + "/x")
+}
+
+// railsOf returns the guard rails that a repository usually has, and those that
+// it has on the disk.
+func (s *evalState) railsOf(repository string, extra []string) []string {
+	usual := slices.Concat(guardRails(), extra)
+	rails := slices.Clone(usual)
+	for _, file := range s.railFiles[repository] {
+		if !slices.Contains(usual, file) {
+			rails = append(rails, file)
+		}
+	}
+	return rails
+}
+
 // railsBelow returns the guard rails that a search from start reaches. extra
 // are the files that the search asks for by name. A search inside a guard rail
 // also reaches files that no list can name.
 func (s *evalState) railsBelow(start Word, extra ...string) []foundFile {
 	var found []foundFile
-	name := strings.TrimSuffix(slashPath(s.goos, start.Value), "/")
 	for _, dir := range s.all() {
 		from := resolvePath(s.goos, dir, slashPath(s.goos, start.Value))
 		if s.collectOnly {
 			addAncestorDirs(s.goos, s.seenDirs, from+"/")
+			if repository := cmp.Or(s.searchedRepository(from), from); !slices.Contains(s.searched, repository) {
+				s.searched = append(s.searched, repository)
+			}
 			continue
 		}
-		above, inner := "", strings.Trim(strings.TrimPrefix(from, s.repoRoot(from+"/x")), "/")
-		if s.holdsRepo(from) {
-			above, inner = strings.TrimPrefix(strings.TrimPrefix(s.home, strings.TrimSuffix(from, "/"))+"/", "/"), ""
-		} else if s.repoRoot(from+"/x") == "" {
-			inner = "/"
+		key := strings.Join(append([]string{from, start.Value}, extra...), "\n")
+		if _, isKnown := s.railsFound[key]; !isKnown {
+			s.railsFound[key] = s.railsFrom(from, strings.TrimSuffix(slashPath(s.goos, start.Value), "/"), extra)
 		}
-		before := len(found)
-		for _, rail := range append(guardRails(), extra...) {
-			below := above + rail
-			if inner != "" {
-				var ok bool
-				if below, ok = strings.CutPrefix(rail, inner+"/"); !ok {
-					continue
-				}
+		found = append(found, s.railsFound[key]...)
+	}
+	return found
+}
+
+// railsFrom returns the guard rails below a directory that a command calls name.
+func (s *evalState) railsFrom(from, name string, extra []string) []foundFile {
+	above, inner := "", strings.Trim(strings.TrimPrefix(from, s.repoRoot(from+"/x")), "/")
+	if s.holdsRepo(from) {
+		above, inner = strings.TrimPrefix(strings.TrimPrefix(s.home, strings.TrimSuffix(from, "/"))+"/", "/"), ""
+	} else if s.repoRoot(from+"/x") == "" {
+		inner = "/"
+	}
+	var found []foundFile
+	for _, rail := range s.railsOf(s.searchedRepository(from), extra) {
+		below := above + rail
+		if inner != "" {
+			var ok bool
+			if below, ok = strings.CutPrefix(rail, inner+"/"); !ok {
+				continue
 			}
-			file := foundFile{path: strings.TrimSuffix(name+"/"+below, "/"), isDir: strings.HasSuffix(rail, "/")}
-			file.depth = strings.Count(strings.TrimSuffix("/"+below, "/"), "/")
-			found = append(found, file)
-			if inner != "" && s.namesGuardRail(rail+"x") && file.isDir {
-				found = append(found, foundFile{path: file.path + "/x", depth: file.depth + 1, isAny: true})
-			}
 		}
-		if len(found) == before && s.canBeGuardPath(from) {
-			found = append(found, foundFile{path: name, isDir: true}, foundFile{path: name + "/x", depth: 1, isAny: true})
+		file := foundFile{path: strings.TrimSuffix(name+"/"+below, "/"), isDir: strings.HasSuffix(rail, "/")}
+		file.depth = strings.Count(strings.TrimSuffix("/"+below, "/"), "/")
+		found = append(found, file)
+		if inner != "" && s.namesGuardRail(rail+"x") && file.isDir {
+			found = append(found, foundFile{path: file.path + "/x", depth: file.depth + 1, isAny: true})
 		}
+	}
+	if len(found) == 0 && s.canBeGuardPath(from) {
+		return []foundFile{{path: name, isDir: true}, {path: name + "/x", depth: 1, isAny: true}}
 	}
 	return found
 }
