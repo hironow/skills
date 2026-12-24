@@ -36,6 +36,17 @@ func TestFreezeCommands(t *testing.T) {
 		{name: "unfreeze, no number, and the run failed", branch: "%s", run: "failure", commands: []string{"freeze", "unfreeze"}, wantAnswer: "凍結していない"},
 		{name: "designate another commit, no number", branch: "%s", run: "success", commands: []string{"freeze", "designate 1111111"}, wantFrozen: true, wantAnswer: "1111111"},
 		{
+			name: "unfreeze, no number, and the trunk refuses the push", branch: "%s", run: "success", commands: []string{"freeze", "unfreeze"},
+			arrange: func(t *testing.T, r submittedRepo) {
+				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ]\n", 0o755)
+			},
+			wantCode: core.ExitViolation, wantAnswer: "凍結していない",
+		},
+		{
+			name: "a comment that does not count, after one that does", commands: []string{"freeze", "unfreeze"},
+			arrange: func(t *testing.T, r submittedRepo) { r.write(t, "freeze") },
+		},
+		{
 			name: "somebody without the right", commands: []string{"freeze"},
 			arrange: func(t *testing.T, r submittedRepo) { writeFile(t, r.role, `"write"`, 0o600) },
 		},
@@ -92,5 +103,20 @@ func TestFreezeCommands(t *testing.T) {
 				t.Errorf("answered %q, want %q", out, want)
 			}
 		})
+	}
+}
+
+func TestUnfreezeLandsNothingBeforeWhatIsBelow(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), "", core.ResultPassed)
+	r.verified, r.branch = r.shas[1], r.queueBranch(2)
+	r.setRun(t, "completed", "success")
+	r.write(t, "freeze", "unfreeze")
+	r.setEvent(t, "issue_comment", `{"issue":{"number":9},"comment":{"id":2,"body":"/tbd unfreeze"}}`)
+	if code, out, errOut := r.tbd(t, "approve-requeue"); code != core.ExitOK {
+		t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
+	}
+	if got := r.remoteRef(t, "refs/heads/main"); got != r.base {
+		t.Errorf("main is %s: a change landed before the one below it had a result", got)
 	}
 }

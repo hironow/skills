@@ -103,14 +103,17 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 		name, config, checkRuns, run string
 		withdrawn, unreachable       bool
 		status                       string // the commit of a commit status. Without it, the event is the end of the run.
+		noRerun                      bool
 		wantCode                     int
 		wantRerun                    bool
+		wantResult                   core.Result
 	}{
 		{name: "passed before the run ended", checkRuns: checkRun("completed", "success"), wantRerun: true},
 		{name: "passed, and the change was withdrawn", checkRuns: checkRun("completed", "success"), withdrawn: true},
 		{name: "running when the run ended", checkRuns: checkRun("in_progress", "")},
 		{name: "passed after the run ended", checkRuns: checkRun("completed", "success"), status: "SHA", wantRerun: true},
 		{name: "failed after the run ended", checkRuns: checkRun("completed", "failure"), status: "SHA", wantRerun: true},
+		{name: "passed, and the run does not start", checkRuns: checkRun("completed", "success"), noRerun: true, wantCode: core.ExitViolation, wantRerun: true, wantResult: core.ResultNone},
 		{name: "a status that announces nothing", checkRuns: checkRun("in_progress", ""), status: "SHA"},
 		{name: "passed while the run goes on", checkRuns: checkRun("completed", "success"), run: "in_progress", status: "SHA"},
 		{name: "a status on a commit that is not in the queue", checkRuns: checkRun("completed", "success"), status: strings.Repeat("1", 40)},
@@ -126,8 +129,14 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), core.FirstNonEmpty(tc.config, externalCheckConfig), 0o644)
 			runGitOut(t, r.dir, "commit", "-am", "ci: an external check #2")
 			r.verified = runGitOut(t, r.dir, "rev-parse", "HEAD")
+			runGitOut(t, r.bare, "branch", "--delete", "--force", r.branch)
+			r.branch = "queue/" + core.SubmissionName(1, r.verified)
 			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
 			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", main)
+			r.updateLine(t, func(l core.Line) core.Line {
+				l.Changes = []core.LineChange{{Number: 1, Patch: "one", SHA: r.verified, Base: r.base}}
+				return l
+			})
 			if tc.withdrawn {
 				runGitOut(t, r.dir, "push", "--quiet", "origin", "--delete", "refs/heads/"+r.branch)
 				runGitOut(t, r.dir, "update-ref", "refs/remotes/origin/"+r.branch, r.verified) // withdrawn after the checkout
@@ -137,6 +146,9 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			}
 			r.setRun(t, core.FirstNonEmpty(tc.run, "completed"), "failure")
 			writeFile(t, r.jobs, landJobs(rejectWaits), 0o600)
+			if tc.noRerun {
+				writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-rerun"), "", 0o600)
+			}
 			if tc.checkRuns != "" {
 				writeFile(t, r.checkRuns, tc.checkRuns, 0o600)
 			}
@@ -151,6 +163,13 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			}
 			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
 				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out)
+			}
+			if tc.withdrawn {
+				return
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err == nil && (len(state.line.Changes) != 1 || state.line.Changes[0].Result != tc.wantResult) {
+				t.Errorf("the line says %+v, want the result %q", state.line.Changes, tc.wantResult)
 			}
 		})
 	}
