@@ -190,6 +190,10 @@ func TestSubmittingTheSameChangeAgain(t *testing.T) {
 		{name: "main moved", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			runGitOut(t, tt.bare, "update-ref", "refs/heads/main", tt.other)
 		}, builds: 1},
+		{name: "a freeze began", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			tt.updateLine(t, freezeLine)
+			tt.noWait = true
+		}, builds: 1},
 		{name: "with another message", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			runGitOut(t, tt.dir, "commit", "--amend", "-m", "feat: other words #2")
 		}, builds: 1, wantErr: errOtherWording},

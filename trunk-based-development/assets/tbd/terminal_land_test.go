@@ -129,6 +129,9 @@ func TestAnApprovedChangeJoinsTheOthersWhenItComesAgain(t *testing.T) {
 	if code := tt.land(); code != core.ExitOK || !slices.Equal(alone, []bool{true, false}) {
 		t.Errorf("exit %d, submitted alone: %v\n%s", code, alone, tt.errOut)
 	}
+	if got := tt.countBuilds(t); got != 1 {
+		t.Errorf("%d local builds of the same change, want 1", got)
+	}
 }
 
 func TestLandEndsWithoutASubmission(t *testing.T) {

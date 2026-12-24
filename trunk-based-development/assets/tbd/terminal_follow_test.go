@@ -55,6 +55,7 @@ func TestFollow(t *testing.T) {
 		code    int
 		again   bool
 		says    string
+		not     string
 		// left are the changes that keep their submission.
 		left int
 	}{
@@ -85,7 +86,11 @@ func TestFollow(t *testing.T) {
 		{name: "a person has to approve it", file: "guarded/x", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.reports(t, sub, core.ResultAsked)
 			tt.ends(t, "failure", landJobs(failedBuild, rejectAsked))
-		}, code: core.ExitAwaiting, says: "人の承認待ち", left: 1},
+		}, code: core.ExitAwaiting, says: "人の承認待ち", not: "結果を出さずに止まった", left: 1},
+		{name: "a person has to approve it, and the build stopped", file: "guarded/x", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, core.ResultAsked)
+			tt.ends(t, "failure", landJobs(failedBuild, rejectAskedNoResult))
+		}, code: core.ExitAwaiting, says: "結果を出さずに止まった", left: 1},
 		{name: "the runner was lost", file: "guarded/x", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.reports(t, sub, none)
 			tt.ends(t, "failure", landJobs(failedBuild))
@@ -123,13 +128,24 @@ func TestFollow(t *testing.T) {
 			}
 			tc.arrange(t, &tt, sub)
 			code, again := tt.follow(c, sub)
-			if says := tt.out.String() + tt.errOut.String(); code != tc.code || again != tc.again || !strings.Contains(says, tc.says) {
-				t.Fatalf("exit %d, again %v, want %d, %v, and %q in\n%s", code, again, tc.code, tc.again, tc.says, says)
+			if says := tt.out.String() + tt.errOut.String(); code != tc.code || again != tc.again || !strings.Contains(says, tc.says) || tc.not != "" && strings.Contains(says, tc.not) {
+				t.Fatalf("exit %d, again %v, want %d, %v, and %q without %q in\n%s", code, again, tc.code, tc.again, tc.says, tc.not, says)
 			}
 			if left := tt.submitted(t); len(left) != tc.left {
 				t.Errorf("left in the queue: %v, want %d", left, tc.left)
 			}
 		})
+	}
+}
+
+func TestSayOnce(t *testing.T) {
+	out := &lockedBuffer{}
+	f := follower{terminal: terminal{stdout: out}, said: map[string]bool{}}
+	for _, text := range []string{"a", "b", "a"} {
+		f.sayOnce(text)
+	}
+	if got := out.String(); got != "a\nb\n" {
+		t.Errorf("said %q, want each text once", got)
 	}
 }
 
