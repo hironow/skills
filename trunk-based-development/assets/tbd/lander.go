@@ -5,15 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
-
-var errWithdrawn = errors.New("この変更は queue から取り下げられた。入れるなら、もう一度 tbd land を実行する")
 
 // lander takes the commits of one working tree through the line, the queue, and its checks.
 type lander struct {
@@ -27,28 +22,11 @@ type lander struct {
 }
 
 func (l lander) land() int {
-	lastRun, last := int64(0), submission{}
-	for {
-		sub, code := l.enter(last)
-		if sub == nil {
-			return code
-		}
-		if l.noWait {
-			fmt.Fprintf(l.stdout, "queue に出した: %s（結果: gh run list --workflow tbd-queue.yaml --commit %s）\n", sub.branch, sub.sha)
-			return core.ExitOK
-		}
-		fmt.Fprintf(l.stdout, "▶ CI の判定を待つ: %s\n", sub.branch)
-		runID := l.waitForQueueRun(*sub, lastRun)
-		if runID == 0 {
-			fmt.Fprintf(l.stderr, "✗ TBD: tbd-queue の実行が見つからない。%s は queue に残してあるので出し直さない\n", sub.branch)
-			return core.ExitNoResult
-		}
-		if code, stale := l.watch(*sub, runID); !stale {
-			return code
-		}
-		lastRun, last = runID, *sub
-		fmt.Fprintf(l.stdout, "… 先に別の変更が入った。番号 %d のまま、rebase して出し直す\n", sub.number)
+	sub, code := l.enter(submission{})
+	if sub == nil {
+		return code
 	}
+	return core.ExitOK
 }
 
 // enter waits until it is the change's turn and pushes it to the queue. Without a submission the exit code says why.
@@ -66,9 +44,6 @@ func (l lander) enter(last submission) (*submission, int) {
 			fmt.Fprintln(l.stdout, "✓ "+err.Error())
 			joined.release(l.stderr)
 			return nil, core.ExitOK
-		case errors.Is(err, errWithdrawn):
-			fmt.Fprintln(l.stderr, "✗ TBD: "+err.Error())
-			return nil, core.ExitViolation
 		case errors.Is(err, errRebaseConflict):
 			fmt.Fprintln(l.stderr, "✗ TBD: "+err.Error())
 			joined.release(l.stderr)
@@ -112,9 +87,6 @@ func (l lander) join(number int, last submission) (landingEntry, error) {
 	if err != nil {
 		return landingEntry{}, err
 	}
-	if state.line.Submitted(last.number, last.sha) {
-		return landingEntry{}, l.giveUp(last)
-	}
 	head, err := l.rebase()
 	if err != nil {
 		return landingEntry{}, err
@@ -129,18 +101,6 @@ func (l lander) join(number int, last submission) (landingEntry, error) {
 	}
 	entry := state.line.Enter(patch, head, now, state.Queued, l.urgent)
 	return landingEntry{Entry: entry, head: head}, pushLine(l.root, l.cfg.QueuePrefix, state, entry.Line)
-}
-
-// giveUp does what the run of a stale submission could not do. The error says how to go on.
-func (l lander) giveUp(stale submission) error {
-	withdrawn, err := stale.overtaken("trunk が先に進んだ", l.gh, l.slug, l.stderr)
-	if err != nil {
-		return err
-	}
-	if withdrawn {
-		return errWithdrawn
-	}
-	return errLineMoved
 }
 
 // landingEntry is the change's entry in the line and the commit it was made for.
@@ -164,131 +124,6 @@ func (l lander) push(sub submission) (*submission, int) {
 		return nil, core.ExitViolation
 	}
 	return &sub, core.ExitOK
-}
-
-// watch waits for the end of the run. stale means that the commit was overtaken and has to be submitted again.
-func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
-	runInfo := l.waitForRunCompletion(sub, runID)
-	trunk := "origin/" + l.cfg.Trunk
-	_, _ = gitRun(gitFetchTimeout, l.root, "fetch", "--quiet", "origin", l.cfg.Trunk)
-	onTrunk := gitIsAncestor(l.root, sub.sha, trunk)
-	if runInfo.Conclusion == "success" && onTrunk {
-		_, _ = gitRun(defaultCmdTimeout, l.root, "rebase", "--quiet", trunk)
-		res, _ := gitRun(defaultCmdTimeout, l.root, "log", "-1", "--format=%h %s", sub.sha)
-		fmt.Fprintf(l.stdout, "✓ trunk に入った: %s\n", strings.TrimSpace(string(res.stdout)))
-		return core.ExitOK, false
-	}
-
-	failed := l.gh.failedRun(l.slug, runID, runInfo.RunAttempt)
-	for _, reason := range failed.Unread {
-		fmt.Fprintf(l.stderr, "! TBD: ログを取れなかった: %s\n", reason)
-	}
-	lsRemote, _ := gitRun(defaultCmdTimeout, l.root, "ls-remote", "--exit-code", "origin", "refs/heads/"+sub.branch)
-	queueExists := lsRemote.exitCode != lsRemoteNoMatch
-
-	result := core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk)
-	check := externalCheckAt(l.root, sub.sha)
-	var goesOn bool
-	switch result {
-	case core.LandWaitsForResult:
-		fmt.Fprintf(l.stdout, "▶ %s の結果を待つ（最長 %d 分。runner は使わない）\n", check.Name, check.WaitMinutes)
-		goesOn = l.waitForNextAttempt(sub, runInfo, func(r ghWorkflowRun) bool {
-			return core.ResultIsOverdue(r.CreatedAt, check.WaitMinutes, time.Now())
-		})
-	case core.LandFrozen:
-		fmt.Fprintf(l.stdout, "⏸ %s は検査に通ったが、trunk は凍結中。障害の issue で指定されるか、凍結が解けたら、続きから進む\n", sub.sha)
-		goesOn = l.waitForNextAttempt(sub, runInfo, func(ghWorkflowRun) bool { return false })
-	}
-	if goesOn {
-		return l.watch(sub, runID)
-	}
-	if result != core.LandAwaiting && result != core.LandStale {
-		sub.release(l.stderr)
-	}
-	switch result {
-	case core.LandAwaiting:
-		printAwaitingSummary(failed.LogText(), sub.branch, l.stdout, l.stderr)
-		if core.ReasonToWait(failed.Jobs) != core.WaitsForApproval {
-			fmt.Fprintln(l.stdout, core.FormatApprovalNextHint(strconv.FormatInt(runID, 10)))
-		}
-		return core.ExitAwaiting, false
-	case core.LandFrozen:
-		return core.ExitAwaiting, false
-	case core.LandStale:
-		return core.ExitViolation, true
-	case core.LandWaitsForResult:
-		fmt.Fprintf(l.stderr, "! TBD: %s の結果が %d 分たっても出ない。%s は queue に残してある\n", check.Name, check.WaitMinutes, sub.branch)
-		fmt.Fprintf(l.stderr, "! TBD: 人が検査の側を確かめてから gh run rerun %d --failed で検証をやり直す（出し直さない）\n", runID)
-		fmt.Fprintf(l.stdout, "TBD-NO-RESULT %d\n", runID)
-		return core.ExitNoResult, false
-	case core.LandNoResult:
-		printFailedSteps(failed.Logs, l.stderr)
-		fmt.Fprintf(l.stderr, "! TBD: 検証か、その後の処理が途中で止まった。不合格とは限らない（上のログ）。%s は queue に残してある\n", sub.branch)
-		fmt.Fprintf(l.stderr, "! TBD: 人が原因を確かめてから gh run rerun %d --failed で検証をやり直す（出し直さない）\n", runID)
-		fmt.Fprintf(l.stdout, "TBD-NO-RESULT %d\n", runID)
-		return core.ExitNoResult, false
-	case core.LandPostWarn:
-		printFailedSteps(failed.Logs, l.stderr)
-		fmt.Fprintf(l.stderr, "! TBD: trunk には入った（%s）。ただし queue の後処理が失敗した\n", sub.sha[:min(7, len(sub.sha))])
-		return core.ExitOK, false
-	case core.LandUnread:
-		printFailedSteps(failed.Logs, l.stderr)
-		fmt.Fprintf(l.stderr, "✗ TBD: ログを取れず、結果が分からない。gh run view %d で確かめる（確かめるまで出し直さない）\n", runID)
-		return core.ExitConfigError, false
-	default:
-		printFailedSteps(failed.Logs, l.stderr)
-		fmt.Fprintln(l.stderr, "✗ TBD: queue で不合格（上記）。ローカルで直し、ビルドが通ってから再実行する")
-		return core.ExitViolation, false
-	}
-}
-
-// waitForQueueRun returns the newest run that came after lastRun, or 0. A commit that is submitted again without a rebase
-// has the same branch and the same SHA, so the run that gave it up is still in the list.
-func (l lander) waitForQueueRun(sub submission, lastRun int64) int64 {
-	q := url.Values{}
-	q.Set("branch", sub.branch)
-	q.Set("head_sha", sub.sha)
-	q.Set("per_page", "1")
-	for range 60 {
-		if runs, err := l.gh.listWorkflowRuns(l.slug, "tbd-queue.yaml", q); err == nil && len(runs) > 0 && runs[0].ID > lastRun {
-			return runs[0].ID
-		}
-		l.pause()
-	}
-	return 0
-}
-
-func (l lander) waitForRunCompletion(sub submission, runID int64) ghWorkflowRun {
-	return l.pollRun(sub, ghWorkflowRun{ID: runID}, func(r ghWorkflowRun) bool { return r.Status == "completed" })
-}
-
-// waitForNextAttempt waits until approve-requeue starts the run again. It returns false when it gives up before.
-func (l lander) waitForNextAttempt(sub submission, run ghWorkflowRun, giveUp func(ghWorkflowRun) bool) bool {
-	next := l.pollRun(sub, run, func(r ghWorkflowRun) bool { return r.RunAttempt > run.RunAttempt || giveUp(r) })
-	return next.RunAttempt > run.RunAttempt
-}
-
-// pollRun reads the run until it is done, and keeps the change's place in the line meanwhile. When GitHub does not
-// answer, done gets the run as it was last read, so that a deadline still passes.
-func (l lander) pollRun(sub submission, run ghWorkflowRun, done func(ghWorkflowRun) bool) ghWorkflowRun {
-	renewed := time.Now()
-	for {
-		r, err := l.gh.getWorkflowRun(l.slug, run.ID)
-		if err == nil {
-			run = r
-		}
-		if done(run) {
-			return run
-		}
-		if err == nil && time.Since(renewed) >= l.renewEvery {
-			sub.renew(l.stderr)
-			renewed = time.Now()
-		}
-		if l.poll == 0 {
-			return run
-		}
-		l.pause()
-	}
 }
 
 func (l lander) pause() { time.Sleep(l.poll) }

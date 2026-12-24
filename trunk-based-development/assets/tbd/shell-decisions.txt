@@ -489,42 +489,11 @@ lander.go	lander.enter	l.noWait	branch	orchestration: --no-wait returns instead 
 lander.go	lander.enter	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
 lander.go	lander.enter	switch entry.Outcome	nesting	orchestration: does what core.Line.Enter decided: watch the run, stop, push, or wait
 lander.go	lander.enter	switch entry.Outcome	switch	orchestration: does what core.Line.Enter decided: watch the run, stop, push, or wait
-lander.go	lander.land	!stale	branch	orchestration: submits again only when core.ClassifyLandFailure says the commit was overtaken
-lander.go	lander.land	if !stale	nesting	orchestration: submits again only when core.ClassifyLandFailure says the commit was overtaken
-lander.go	lander.land	if l.noWait	nesting	orchestration: --no-wait returns instead of waiting for the turn or for the run
-lander.go	lander.land	if sub == nil	nesting	orchestration: nothing is in the queue, so there is no run to watch
-lander.go	lander.land	l.noWait	branch	orchestration: --no-wait returns instead of waiting for the turn or for the run
 lander.go	lander.land	sub == nil	branch	orchestration: nothing is in the queue, so there is no run to watch
-lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
-lander.go	lander.waitForQueueRun	len(runs) > 0	branch	polling: returns the first matching workflow run ID once GitHub lists one
-lander.go	lander.waitForRunCompletion	r.Status == "completed"	branch	polling: returns the workflow run once GitHub reports status completed
-lander.go	lander.watch	failed.LogText()	pingpong	report: prints the summary of the logs that core.ClassifyLandFailure judged
-lander.go	lander.watch	lsRemote.exitCode != lsRemoteNoMatch	branch	git adapter: only ls-remote's "no such ref" status counts as gone; a failed request leaves the ref in doubt
-lander.go	lander.watch	runInfo.Conclusion == "success"	branch	orchestration: reports the landing only when the run passed and the trunk has the commit
-lander.go	lander.watch	runInfo.Conclusion == "success" && onTrunk	branch	orchestration: reports the landing only when the run passed and the trunk has the commit
-lander.go	lander.land	if runID == 0	nesting	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
-lander.go	lander.land	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
-lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0 && runs[0].ID > lastRun	branch	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
-lander.go	lander.waitForQueueRun	if err == nil && len(runs) > 0 && runs[0].ID > lastRun	nesting	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
-lander.go	lander.waitForQueueRun	runs[0].ID > lastRun	branch	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
 lander.go	lander.enter	failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
 lander.go	lander.enter	joined.number == 0 || failures == maxLineFailures	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again until maxLineFailures in a row
-lander.go	lander.watch	core.ReasonToWait(failed.Jobs)	pingpong	report: adds the rerun hint when tbd-approve would not restart the check by itself, the same test approve-requeue makes
-lander.go	lander.pollRun	err == nil && time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
-lander.go	lander.pollRun	if err == nil && time.Since(renewed) >= l.renewEvery	nesting	polling: offers a renewal to the core now and then, and only after the run was seen going on
-lander.go	lander.pollRun	if l.poll == 0	nesting	polling: returns after one status read when polling is off (tests)
-lander.go	lander.pollRun	l.poll == 0	branch	polling: returns after one status read when polling is off (tests)
-lander.go	lander.pollRun	time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
-lander.go	lander.waitForNextAttempt	next.RunAttempt > run.RunAttempt	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
-lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
-lander.go	lander.pollRun	done(run)	branch	polling: ends when the caller's condition holds for the run as it was last read
-lander.go	lander.pollRun	if done(run)	nesting	polling: ends when the caller's condition holds for the run as it was last read
 lander.go	lander.enter	entry.Why != told	branch	report: prints what the change waits for only when that changed
 lander.go	lander.enter	if entry.Why != told	nesting	report: prints what the change waits for only when that changed
-lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || giveUp(r)	branch	polling: ends when the run started again or the caller's condition holds
-lander.go	lander.watch	goesOn	branch	orchestration: watches the run again when the next attempt started
-lander.go	lander.giveUp	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
-lander.go	lander.join	state.line.TakenOver(number, now, last.sha, head)	pingpong	orchestration: core.Line.TakenOver says whether another terminal submitted the change; otherwise this one enters the line that was read
 stack.go	gitRebaseOn	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; CheckVersion judges what was read from it
@@ -580,15 +549,6 @@ stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git me
 stack.go	gitCopyCommit	strings.TrimSpace(string(signs.stdout)) == "true"	branch	adapter: git commit-tree does not read commit.gpgSign, so the shell passes -S as git rebase would sign
 stack.go	gitStack	onto == base	branch	adapter: the commits already are where they should be
 submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit without a number has no place in the line to write to
-submission.go	submission.overtaken	!s.queuedIn(state)	branch	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
-submission.go	submission.overtaken	if !s.queuedIn(state)	nesting	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
-submission.go	submission.overtaken	if s.withdrawnIn(state)	nesting	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
-submission.go	submission.overtaken	s.withdrawnIn(state)	branch	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
-submission.go	submission.withdrawnIn	!s.queuedIn(state) && (s.number == 0 || state.line.Submitted(s.number, s.sha))	branch	report: core.Line.Submitted says that no run gave the commit up, so somebody deleted its branch
-submission.go	submission.withdrawnIn	s.number == 0	branch	report: the line knows only numbered submissions
-submission.go	submission.withdrawnIn	s.number == 0 || state.line.Submitted(s.number, s.sha)	branch	report: the line knows only numbered submissions; without a number the missing branch is all there is to go by
-submission.go	submission.overtaken	state.line.AskedFor(s.number, s.sha)	pingpong	orchestration: core.Line.AskedFor says whether no terminal waits for the change, which is what the comment is for
-submission.go	submission.overtaken	state.line.Overtaken(s.number, s.sha, time.Now().Unix())	pingpong	orchestration: writes what core.Line.Overtaken returns into the line that was read
 cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
 cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name
 terminal.go	terminal.build	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started

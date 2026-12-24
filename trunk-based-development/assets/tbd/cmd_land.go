@@ -12,9 +12,6 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-// lsRemoteNoMatch is git ls-remote --exit-code's status for "no such ref"; any other failure leaves the ref in doubt.
-const lsRemoteNoMatch = 2
-
 // landPatience is more than a job of CI needs to write a result and to clear the line.
 const landPatience = 5 * time.Minute
 
