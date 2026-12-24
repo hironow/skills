@@ -14,8 +14,9 @@ const (
 )
 
 type shellFunction struct {
-	body    []ScriptEvent
-	isAlias bool
+	body      []ScriptEvent
+	isAlias   bool
+	isCertain bool
 }
 
 type functionCall struct {
@@ -28,7 +29,7 @@ type functionCall struct {
 // takes the others away.
 func (s *evalState) defineFunction(name string, fn shellFunction, isCertain bool) {
 	s.hasOtherFunction = s.hasOtherFunction || s.codeDepth > 0 || fn.isAlias
-	if isCertain && s.codeDepth == 0 {
+	if fn.isCertain = isCertain && s.codeDepth == 0; fn.isCertain {
 		s.functions[name] = nil
 	}
 	if len(s.functions[name]) == maxFunctionBodies {
@@ -38,9 +39,27 @@ func (s *evalState) defineFunction(name string, fn shellFunction, isCertain bool
 	s.functions[name] = append(slices.Clip(s.functions[name]), fn)
 }
 
+// unsetFunctions keeps the bodies of functions that the shell may no longer have.
+func (s *evalState) unsetFunctions(args []Word) {
+	for name, bodies := range s.functions {
+		if !slices.ContainsFunc(args, func(w Word) bool { return w.HasExpansion || w.Value == name }) {
+			continue
+		}
+		s.functions[name] = slices.Clone(bodies)
+		for i := range bodies {
+			s.functions[name][i].isCertain = false
+		}
+	}
+}
+
+// callFunctions judges the bodies that a name can have. Without a certain one,
+// the shell may know no such function and stay where it is.
 func (s *evalState) callFunctions(name string, args []Word, redirects []Redirect) {
-	start := s.workDirs
-	for i, fn := range s.functions[name] {
+	start, bodies := s.workDirs, s.functions[name]
+	if len(bodies) > 0 && !slices.ContainsFunc(bodies, func(fn shellFunction) bool { return fn.isCertain }) {
+		defer func() { s.workDirs = s.or(start) }()
+	}
+	for i, fn := range bodies {
 		before := s.workDirs
 		s.workDirs = start
 		s.callFunction(name, fn, args, redirects)

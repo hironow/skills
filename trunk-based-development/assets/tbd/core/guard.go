@@ -536,6 +536,8 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 		s.shiftArguments(args, isCertain)
 	case "return":
 		s.returnDirs = append(s.returnDirs, s.workDirs)
+	case "unset":
+		s.unsetFunctions(args)
 	case "trap":
 		code := operands(args)[:min(1, len(operands(args)))]
 		s.judgeTrap(code)
