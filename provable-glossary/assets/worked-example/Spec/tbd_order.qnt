@@ -9,47 +9,43 @@
 //   START_IN_ORDER  先に入った変更が列にいる間、後の変更は出さずに待つ。順番が来た時の main の上で出す
 //   LAND_IN_ORDER   先に入った変更が列にいる間、後の変更を反映しない
 //   TRIES           出し直しを諦めるまでの検査の回数。0 は諦めない
-//   HOLDS           承認を取り直す時に列を押さえ、期限が来たら放す回数。その次は答えが来るまで押さえる。
-//                   -1 は押さえない
 module tbd_order {
   const N: int
   const NEEDS: Set[int]
   const START_IN_ORDER: bool
   const LAND_IN_ORDER: bool
   const TRIES: int
-  const HOLDS: int
 
-  // Waiting は列の外で、Holding は列を押さえたまま、承認を待つ。
-  type Place = Away | InLine | Checking | Ready | Waiting | Holding | Landed | GivenUp
+  // Waiting は列の外で承認を待つ。
+  type Place = Away | InLine | Checking | Ready | Waiting | Landed | GivenUp
 
   pure val Changes = 1.to(N)
 
   var place: int -> Place
   var base: int -> int
   var checks: int -> int
-  // 反映につながらなかった承認の数と、期限が来て列を放した数。
+  // 反映につながらなかった承認の数。
   var wasted: int -> int
-  var released: int -> int
   var main: int
 
   def earlierQueued(i: int): bool =
-    Changes.exists(j => j < i and Set(InLine, Checking, Ready, Holding).contains(place.get(j)))
+    Changes.exists(j => j < i and Set(InLine, Checking, Ready).contains(place.get(j)))
   def current(i: int): bool = base.get(i) == main
 
   action init = all {
     place' = Changes.mapBy(_ => Away), base' = Changes.mapBy(_ => 0), checks' = Changes.mapBy(_ => 0),
-    wasted' = Changes.mapBy(_ => 0), released' = Changes.mapBy(_ => 0), main' = 0,
+    wasted' = Changes.mapBy(_ => 0), main' = 0,
   }
 
   action move(i: int, dest: Place): bool = all {
-    place' = place.set(i, dest), base' = base, checks' = checks, wasted' = wasted, released' = released, main' = main,
+    place' = place.set(i, dest), base' = base, checks' = checks, wasted' = wasted, main' = main,
   }
 
   // 今の main の上で出し直す。承認が付いていれば、その承認は無駄になる。
   action submit(i: int, approved: bool): bool = all {
     place' = place.set(i, if (TRIES > 0 and checks.get(i) >= TRIES) GivenUp else InLine), base' = base.set(i, main),
     wasted' = if (approved) wasted.set(i, wasted.get(i) + 1) else wasted,
-    checks' = checks, released' = released, main' = main,
+    checks' = checks, main' = main,
   }
 
   action arrive(i: int): bool = all {
@@ -60,23 +56,17 @@ module tbd_order {
     place.get(i) == InLine, not(START_IN_ORDER and earlierQueued(i)),
     place' = place.set(i, Checking), checks' = checks.set(i, checks.get(i) + 1),
     base' = if (START_IN_ORDER) base.set(i, main) else base,
-    wasted' = wasted, released' = released, main' = main,
+    wasted' = wasted, main' = main,
   }
 
   action pass(i: int): bool = all {
     place.get(i) == Checking, current(i),
-    move(i, if (not(NEEDS.contains(i))) Ready else if (wasted.get(i) > 0 and HOLDS >= 0) Holding else Waiting),
+    move(i, if (NEEDS.contains(i)) Waiting else Ready),
   }
 
   action approve(i: int): bool = all {
-    Set(Waiting, Holding).contains(place.get(i)),
+    place.get(i) == Waiting,
     if (current(i)) move(i, Ready) else submit(i, true),
-  }
-
-  action holdExpires(i: int): bool = all {
-    place.get(i) == Holding, released.get(i) < HOLDS,
-    place' = place.set(i, Waiting), released' = released.set(i, released.get(i) + 1),
-    base' = base, checks' = checks, wasted' = wasted, main' = main,
   }
 
   action overtaken(i: int): bool = all {
@@ -87,12 +77,12 @@ module tbd_order {
   action land(i: int): bool = all {
     place.get(i) == Ready, current(i), not(LAND_IN_ORDER and earlierQueued(i)),
     place' = place.set(i, Landed), main' = main + 1,
-    base' = base, checks' = checks, wasted' = wasted, released' = released,
+    base' = base, checks' = checks, wasted' = wasted,
   }
 
   action step = any {
     nondet i = Changes.oneOf()
-    any { arrive(i), start(i), pass(i), approve(i), holdExpires(i), overtaken(i), land(i) },
+    any { arrive(i), start(i), pass(i), approve(i), overtaken(i), land(i) },
     move(1, place.get(1)),
   }
 
@@ -103,44 +93,18 @@ module tbd_order {
   val nobodyGivesUp = Changes.forall(i => place.get(i) != GivenUp)
 
   val atMostThreeWasted = NEEDS.forall(i => wasted.get(i) <= 3)
-
-  // 列を放せる 2 回を使い切ると、後の変更には先を越されない。先に入った変更には、1 件につき 1 回越される。
-  val wasteIsBounded = NEEDS.forall(i => wasted.get(i) <= 3 + NEEDS.filter(j => j < i).size())
 }
 
-// 今の tbd land: 入った順を見ず、3 回で諦める。
+// 入った順を見ず、3 回で諦める。
 module today {
-  import tbd_order(N = 4, NEEDS = Set(), START_IN_ORDER = false, LAND_IN_ORDER = false, TRIES = 3, HOLDS = -1).*
+  import tbd_order(N = 4, NEEDS = Set(), START_IN_ORDER = false, LAND_IN_ORDER = false, TRIES = 3).*
   run laterChangeLandsFirstTest = init.then(arrive(1)).then(arrive(2)).then(start(1)).then(start(2))
     .then(pass(2)).then(land(2)).expect(not(firstInFirstOut) and not(current(1)))
 }
 
-// 順番だけを入れ、列を押さえない。
+// 先に入った変更が列にいる間は、後の変更を出さず、反映もしない。
 module ordered {
-  import tbd_order(N = 5, NEEDS = Set(1), START_IN_ORDER = true, LAND_IN_ORDER = true, TRIES = 0, HOLDS = -1).*
+  import tbd_order(N = 5, NEEDS = Set(1), START_IN_ORDER = true, LAND_IN_ORDER = true, TRIES = 0).*
   run approvalComesTooLateTest = init.then(arrive(1)).then(start(1)).then(pass(1)).then(arrive(2)).then(start(2))
     .then(pass(2)).then(land(2)).then(approve(1)).expect(wasted.get(1) == 1 and place.get(1) == InLine)
-}
-
-// 順番に加えて、承認を取り直す時だけ列を押さえる。
-module holding {
-  import tbd_order(N = 5, NEEDS = Set(1), START_IN_ORDER = true, LAND_IN_ORDER = true, TRIES = 0, HOLDS = 2).*
-  run secondApprovalLandsTest = init.then(arrive(1)).then(start(1)).then(pass(1)).then(arrive(2)).then(start(2))
-    .then(pass(2)).then(land(2)).then(approve(1)).then(start(1)).then(pass(1)).then(approve(1)).then(land(1))
-    .expect(place.get(1) == Landed and wasted.get(1) == 1)
-}
-
-// 承認が要る変更が 2 件ある。後に 4 件が続くので、列を押さえなければ、どちらも上限を超える。
-module holding_two {
-  import tbd_order(N = 6, NEEDS = Set(1, 2), START_IN_ORDER = true, LAND_IN_ORDER = true, TRIES = 0, HOLDS = 2).*
-}
-
-// 後の変更も、順番を待たずに出して検査する。
-module eager_checks {
-  import tbd_order(N = 5, NEEDS = Set(1), START_IN_ORDER = false, LAND_IN_ORDER = true, TRIES = 0, HOLDS = 2).*
-}
-
-// 反映の順番を見ない。
-module unordered_landing {
-  import tbd_order(N = 5, NEEDS = Set(1), START_IN_ORDER = true, LAND_IN_ORDER = false, TRIES = 0, HOLDS = 2).*
 }

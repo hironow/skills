@@ -24,10 +24,10 @@
 | 追い越し | `stale` | `trunk-based-development/assets/tbd/core/queue.go` | `LandPushOvertaken` |
 | 承認できる人 | `approver` | `trunk-based-development/assets/tbd/core/policy.go` | `func CanApprovePermission(` |
 | 承認 | `approval` | `trunk-based-development/assets/tbd/core/approval.go` | `func Approvals(` |
-| 列の押さえ | `hold` | `trunk-based-development/assets/tbd/core/line_hold.go` | `func (l Line) Ask(` |
 | 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func ReasonToWait(` |
 | 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
 | 取り下げ | `withdrawal` | `trunk-based-development/assets/tbd/cmd_approve_requeue.go` | `取り下げ済み` |
+| sticky approval | `stickyApproval` | `trunk-based-development/assets/tbd/core/sticky_approval.go` | `func WhyApprovalDoesNotStick(` |
 | 赤 | `trunkRed` | `trunk-based-development/assets/tbd/cmd_red_gate.go` | `func runRedGateWithConfig(` |
 | 凍結 | `freeze` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `type Freeze struct {` |
 | 特急 | `urgent` | `trunk-based-development/assets/tbd/cmd_land.go` | `urgent := fs.Bool(` |

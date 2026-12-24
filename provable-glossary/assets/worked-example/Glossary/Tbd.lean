@@ -9,7 +9,7 @@ import Glossary.Claim
 namespace Glossary.Tbd
 
 inductive Term where
-  | trunk | change | changeNumber | line | checkResult | stale | approval | hold | waitReason | landing
+  | trunk | change | changeNumber | line | checkResult | stale | approval | waitReason | landing
   | freeze | urgent | designation | approver | withdrawal | trunkRed | mergeTrain | stickyApproval
   deriving DecidableEq, Repr
 
@@ -45,11 +45,8 @@ def terms : List (Entry Term Ctx) := [
     gloss := "GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。",
     anchors := [tbd "core/policy.go" "func CanApprovePermission("] },
   { id := approval, label := "承認", context := .queue,
-    gloss := "承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。先頭だけの SHA と、書き直したコメントは使えない。",
+    gloss := "承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。",
     defDeps := [change, approver], anchors := [tbd "core/approval.go" "func Approvals("] },
-  { id := hold, label := "列の押さえ", context := .queue, role := some .hold,
-    gloss := "承認を取り直す変更のために、後の変更の反映を止めて待つこと。期限切れで放すのは 2 回までである。",
-    defDeps := [line, approval, stale], anchors := [tbd "core/line_hold.go" "func (l Line) Ask("] },
   { id := waitReason, label := "待つ理由", context := .queue,
     gloss := "tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。",
     defDeps := [checkResult, approval], anchors := [tbd "core/queue.go" "func ReasonToWait("] },
@@ -63,8 +60,8 @@ def terms : List (Entry Term Ctx) := [
     gloss := "先に入った変更の上に積んで、同時に検査する変更の並び。下の変更が抜けたら、上の変更は積み直して検査し直す。言葉は GitLab に合わせた。実装はまだ無い。",
     defDeps := [change, line, checkResult], assoc := [stale] },
   { id := stickyApproval, label := "sticky approval", context := .queue,
-    gloss := "rebase で SHA が変わっても、中身が同じコミットになら使える承認。言葉は Gerrit に合わせた。実装はまだ無い。",
-    defDeps := [approval, stale] },
+    gloss := "rebase で SHA が変わっても、中身が同じコミットになら使える承認。言葉は Gerrit に合わせた。",
+    defDeps := [approval, stale], anchors := [tbd "core/sticky_approval.go" "func WhyApprovalDoesNotStick("] },
   { id := trunkRed, label := "赤", context := .incident, role := some .stop,
     gloss := "trunk-red の issue が開いている間、直しのほかは検査に合格させないこと。直しは、revert か、その issue を参照するコミットだけの変更。",
     defDeps := [trunk, change], assoc := [checkResult], anchors := [tbd "cmd_red_gate.go" "func runRedGateWithConfig("] },
@@ -122,22 +119,10 @@ def claims : List (Claim Term) := [
     verdict := .counterexample, evidence := .violated (order "today" "nobodyGivesUp") },
   { about := [changeNumber, line, landing],
     statement := "先に入った変更が列にいる間は後の変更を反映しないなら、承認が要らない変更は、列に入った順に反映される",
-    verdict := .proved, evidence := .holds (order "holding" "firstInFirstOut") },
+    verdict := .proved, evidence := .holds (order "ordered" "firstInFirstOut") },
   { about := [approval, stale, line],
-    statement := "列を押さえずに承認を待っても、追い越されて無駄になる承認は 3 件までである",
-    verdict := .counterexample, evidence := .violated (order "ordered" "wasteIsBounded") },
-  { about := [approval, hold, stale],
-    statement := "承認を取り直す時に列を押さえ、期限切れで放すのを 2 回までにすれば、承認が要る変更が 2 件あっても、無駄になる承認はどちらも 3 件までである",
-    verdict := .counterexample, evidence := .violated (order "holding_two" "atMostThreeWasted") },
-  { about := [approval, hold, stale],
-    statement := "承認を取り直す時に列を押さえ、期限切れで放すのを 2 回までにすれば、無駄になる承認は、3 件に、先に入った承認が要る変更の数を足した数までである",
-    verdict := .proved, evidence := .holds (order "holding_two" "wasteIsBounded") },
-  { about := [approval, hold, landing],
-    statement := "列を押さえていれば、反映の順番を見なくても、無駄になる承認の上限は同じである",
-    verdict := .counterexample, evidence := .violated (order "unordered_landing" "wasteIsBounded") },
-  { about := [line, checkResult, approval, hold],
-    statement := "後の変更の検査を先に始めても、反映の順番を守れば、無駄になる承認の上限は同じである",
-    verdict := .proved, evidence := .holds (order "eager_checks" "wasteIsBounded") },
+    statement := "出し直すたびに SHA ごとの承認を取り直しても、追い越されて無駄になる承認は 3 件までである",
+    verdict := .counterexample, evidence := .violated (order "ordered" "atMostThreeWasted") },
   { about := [approver, approval],
     statement := "GitHub が古い形で返す権限 (permission) だけを読んでも、承認できる人を見分けられる",
     verdict := .counterexample, evidence := .leanRefutes "Glossary.Tbd.permission_hides_the_approver"

@@ -18,7 +18,6 @@ Spec/reissue.qnt r1_reused_record
 Spec/reissue.qnt r2_closed_for_good
 Spec/tbd_order.qnt today
 Spec/tbd_order.qnt ordered
-Spec/tbd_order.qnt holding
 Spec/tbd_wait.qnt one_reason
 Spec/tbd_wait.qnt both_reasons
 Spec/tbd_wait.qnt no_reread
