@@ -52,7 +52,7 @@ func (s *evalState) railsBelow(start Word, extra ...string) []foundFile {
 			file := foundFile{path: strings.TrimSuffix(name+"/"+below, "/"), isDir: strings.HasSuffix(rail, "/")}
 			file.depth = strings.Count(strings.TrimSuffix("/"+below, "/"), "/")
 			found = append(found, file)
-			if inner != "" && s.guardPath.MatchString(rail+"x") && file.isDir {
+			if inner != "" && s.namesGuardRail(rail+"x") && file.isDir {
 				found = append(found, foundFile{path: file.path + "/x", depth: file.depth + 1, isAny: true})
 			}
 		}

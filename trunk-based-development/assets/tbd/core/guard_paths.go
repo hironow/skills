@@ -7,24 +7,21 @@ import (
 )
 
 const (
-	patGuardPath = `(^|/)(\.githooks|\.claude)(/|$)|(^|/)\.tbd/bin(/|$)|(^|/)\.tbd/(config|config\.yaml|tbd\.lock|quarantine)$|(^|/)\.github/workflows(/|$)|(^|/)\.(tbd|github)/?$|(^|/)\.git/(config$|hooks(/|$))`
-	patWorktree  = `(^|/)\.claude/worktrees/[^/]+$`
-	patFallback  = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
+	patWorktree = `(^|/)\.claude/worktrees/[^/]+$`
+	patFallback = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
 )
 
-// guardPaths tells which paths belong to the guard rails. It holds its patterns
-// ready, because one command can name thousands of paths.
+// guardPaths tells which paths belong to the guard rails.
 type guardPaths struct {
 	goos       string
 	dotGitDirs map[string]bool
-	guardPath  *regexp.Regexp
 	worktree   *regexp.Regexp
 
 	matchesDots bool
 }
 
 func newGuardPaths(goos string, dotGitDirs map[string]bool) guardPaths {
-	return guardPaths{goos: goos, dotGitDirs: dotGitDirs, guardPath: pathPattern(goos, patGuardPath), worktree: pathPattern(goos, patWorktree)}
+	return guardPaths{goos: goos, dotGitDirs: dotGitDirs, worktree: pathPattern(goos, patWorktree)}
 }
 
 // ignoresCase reports whether the system's usual file system finds a file by
@@ -159,7 +156,7 @@ func (g guardPaths) repoRoot(p string) string {
 		if g.dotGitDirs[dir] {
 			if root != "" {
 				inside := strings.TrimPrefix(root, strings.TrimSuffix(dir, "/")+"/")
-				if g.worktree.MatchString(inside) || !g.guardPath.MatchString(inside+"/") {
+				if g.worktree.MatchString(inside) || !g.namesGuardRail(inside) {
 					return root
 				}
 			}
@@ -167,14 +164,14 @@ func (g guardPaths) repoRoot(p string) string {
 		}
 		dir = parentDir(dir)
 	}
-	if root != "" && !g.worktree.MatchString(root) && g.guardPath.MatchString(strings.TrimSuffix(parentDir(root), "/")+"/") {
+	if root != "" && !g.worktree.MatchString(root) && g.namesGuardRail(parentDir(root)) {
 		return ""
 	}
 	return root
 }
 
 func (g guardPaths) isGuardPath(p string) bool {
-	return g.guardPath.MatchString(g.inRepo(p))
+	return g.namesGuardRail(g.inRepo(p))
 }
 
 // inRepo returns a path as it stands in its repository.
@@ -216,7 +213,7 @@ func (g guardPaths) mentionsGuardPath(cmd string) bool {
 		}
 	})
 	for _, f := range fields {
-		if g.guardPath.MatchString(f) || g.guardPath.MatchString(resolvePath(g.goos, "", f)) {
+		if g.namesGuardRail(f) || g.namesGuardRail(resolvePath(g.goos, "", f)) {
 			return true
 		}
 	}

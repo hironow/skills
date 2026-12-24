@@ -8,35 +8,40 @@ import (
 // canBeGuardPath reports whether a path belongs to the guard rails, or can do so
 // once the shell has filled in its patterns.
 func (g guardPaths) canBeGuardPath(p string) bool {
-	return g.isGuardPath(p) || (hasExpansionText(p) || hasPattern(p)) && g.canNameGuardPath(p)
+	return holdsGuardName(g.inRepo(p), g.canName)
 }
 
-// canNameGuardPath matches each part of a path that holds a pattern with the
-// names of the guard rails.
-func (g guardPaths) canNameGuardPath(p string) bool {
-	parts := strings.Split(strings.Trim(g.inRepo(p), "/"), "/")
-	for i, part := range parts {
-		for _, dir := range guardDirs() {
-			if !g.canName(part, dir) {
-				continue
-			}
-			inner := parts[i+1:]
-			names := guardedNames(dir)
-			switch {
-			case names == nil:
-				return true
-			case len(inner) == 0:
-				if dir != ".git" {
-					return true
-				}
-			case slices.ContainsFunc(names, func(name string) bool {
-				return g.canName(inner[0], name) && (len(inner) == 1 || isGuardDir(name))
-			}):
+// namesGuardRail reports whether a path names a guard rail, a file below one or
+// a directory that holds some.
+func (g guardPaths) namesGuardRail(p string) bool {
+	return holdsGuardName(p, g.isName)
+}
+
+func holdsGuardName(p string, isName func(part, name string) bool) bool {
+	dirs := guardDirs()
+	for isMore := true; isMore; {
+		var part string
+		part, p, isMore = strings.Cut(p, "/")
+		for _, dir := range dirs {
+			if isName(part, dir) && holdsGuardedName(dir, p, isName) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// holdsGuardedName reports whether a path in a directory of guard rails is one
+// of them. The directory itself counts, except .git.
+func holdsGuardedName(dir, inner string, isName func(part, name string) bool) bool {
+	names := guardedNames(dir)
+	if names == nil || inner == "" {
+		return dir != ".git"
+	}
+	first, rest, _ := strings.Cut(inner, "/")
+	return slices.ContainsFunc(names, func(name string) bool {
+		return isName(first, name) && (rest == "" || isGuardDir(name))
+	})
 }
 
 func guardDirs() []string {
@@ -72,7 +77,7 @@ func (g guardPaths) canName(part, name string) bool {
 		part = known + "*"
 	}
 	if !hasPattern(part) {
-		return part == name || ignoresCase(g.goos) && strings.EqualFold(part, name)
+		return g.isName(part, name)
 	}
 	spellsDot := name[0] != '.' || g.matchesDots || part[0] == '.'
 	if !spellsDot && !strings.Contains(part, "(") {
@@ -80,6 +85,10 @@ func (g guardPaths) canName(part, name string) bool {
 	}
 	matches, isExact := matchesPattern(part, name, ignoresCase(g.goos))
 	return matches && (isExact || spellsDot)
+}
+
+func (g guardPaths) isName(part, name string) bool {
+	return part == name || ignoresCase(g.goos) && strings.EqualFold(part, name)
 }
 
 func hasPattern(text string) bool {

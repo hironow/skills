@@ -348,7 +348,7 @@ func (s *evalState) writeCopiedNames(target Word, files []Word) {
 func (s *evalState) judgePatches() {
 	for _, text := range s.texts {
 		for _, m := range regexp.MustCompile(patPatchedFile).FindAllStringSubmatch(text, -1) {
-			if s.guardPath.MatchString(strings.TrimSpace(m[1])) {
+			if s.namesGuardRail(strings.TrimSpace(m[1])) {
 				s.writesGuardrail = true
 			}
 		}
