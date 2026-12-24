@@ -13,7 +13,12 @@ import (
 const supported = true
 
 func footprint(pid int, _ *os.Process) (int64, error) {
-	f, err := os.Open(fmt.Sprintf("/proc/%d/status", pid)) //nolint:gosec // G304: numeric child pid in procfs
+	return footprintIn(fmt.Sprintf("/proc/%d", pid), pid)
+}
+
+// footprintIn reads the procfs directory of a process.
+func footprintIn(dir string, pid int) (int64, error) {
+	f, err := os.Open(dir + "/status") //nolint:gosec // G304: the directory of a numeric child pid in procfs
 	if errors.Is(err, os.ErrNotExist) && syscall.Kill(pid, 0) == syscall.ESRCH {
 		return 0, os.ErrProcessDone
 	}
