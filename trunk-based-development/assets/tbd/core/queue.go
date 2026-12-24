@@ -125,6 +125,11 @@ func ReasonToWait(jobs []WorkflowJob) WaitReason {
 	return WaitsForNothing
 }
 
+// SaidNoResult reports whether the run told the people itself that it gave no result.
+func SaidNoResult(jobs []WorkflowJob) bool {
+	return FailedRun{Jobs: jobs}.rejectStep(NoResultStepName) == "success"
+}
+
 // ResultIsOverdue says whether a run that was created at createdAt has waited long enough for the external check.
 func ResultIsOverdue(createdAt string, waitMinutes int, now time.Time) bool {
 	created, err := time.Parse(time.RFC3339, createdAt)
@@ -171,7 +176,7 @@ func MissesRequiredCheck(pushOutput string) bool {
 
 // Rejected reports whether the reject job took the submission out of the queue because a check failed.
 func (f FailedRun) Rejected() bool {
-	return f.rejectStep(AskStepName) == "skipped" && f.rejectStep(NoResultStepName) == "skipped" &&
+	return f.rejectStep(AskStepName) == "skipped" && f.rejectStep(NoResultStepName) == "skipped" && f.rejectStep(WaitStepName) != "success" &&
 		!slices.ContainsFunc(f.Jobs, func(j WorkflowJob) bool {
 			return j.Name == RejectJobName && slices.ContainsFunc(j.Steps, func(s JobStep) bool { return IsFailedJobConclusion(s.Conclusion) })
 		})

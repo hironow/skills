@@ -191,7 +191,8 @@ func TestAnotherJobLandsTheUnnumberedCommitFirst(t *testing.T) {
 func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
-	reject, stop := settler.reject, settler.stopWithoutResult
+	reject := settler.reject
+	stop := func(s settler, branch, sha string) error { return s.stopWithoutResult(branch, sha, "7") }
 	for _, tc := range []struct {
 		name    string
 		results []core.Result
@@ -313,4 +314,72 @@ func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	const passed, none = core.ResultPassed, core.ResultNone
+	saidSo := landJobs(failedBuild, rejectAskedNoResult)
+	for _, tc := range []struct {
+		name    string
+		results []core.Result
+		jobs    string // of the run of the first change
+		arrange func(*testing.T, *trainRepo)
+		// landed is how many of the commits are on main, and left are the changes that keep their submission.
+		landed              int
+		left                []int
+		comments, postlands int
+	}{
+		{name: "before it wrote a result", results: []core.Result{"", ""}, left: []int{1}, comments: 1},
+		{name: "before it cleared the line", results: []core.Result{passed, passed}, landed: 2, postlands: 1},
+		{name: "after it said that it has no result", results: []core.Result{none}, jobs: saidSo, left: []int{1}},
+		{name: "after the landing", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
+			runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.shas[0])
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
+		}, landed: 1, postlands: 1},
+		{name: "after somebody withdrew the change", results: []core.Result{""}, arrange: func(t *testing.T, r *trainRepo) {
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+		}},
+		{name: "no number", results: []core.Result{""}, arrange: withoutNumber, left: []int{}, comments: 1},
+		{name: "no number, after it said that it has no result", results: []core.Result{""}, jobs: saidSo, arrange: withoutNumber, left: []int{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, tc.results...)
+			r.verified, r.branch = r.shas[0], r.queueBranch(1)
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			r.setRun(t, "completed", "failure")
+			writeFile(t, r.jobs, core.FirstNonEmpty(tc.jobs, landJobs(failedBuild)), 0o600)
+			if code, out, errOut := r.tbd(t, "approve-requeue", "completed", "7", "1"); code != core.ExitOK {
+				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
+			}
+			want := r.base
+			if tc.landed > 0 {
+				want = r.shas[tc.landed-1]
+			}
+			if got := r.remoteRef(t, "refs/heads/main"); got != want {
+				t.Errorf("main is %s, want %s", got, want)
+			}
+			if tc.left == nil || len(tc.left) > 0 {
+				if left := r.submitted(t); !slices.Equal(left, tc.left) {
+					t.Errorf("left in the queue: %v, want %v", left, tc.left)
+				}
+			}
+			if comments, postlands := r.callsTo(t, "/comments\n"), r.callsTo(t, "/dispatches\n")/2; comments != tc.comments || postlands != tc.postlands {
+				t.Errorf("%d comments, %d workflows after a landing, want %d, %d", comments, postlands, tc.comments, tc.postlands)
+			}
+		})
+	}
+}
+
+// withoutNumber makes the first change a commit that has no place in the line.
+func withoutNumber(t *testing.T, r *trainRepo) {
+	t.Helper()
+	r.branch = "queue/" + r.shas[0][:12]
+	runGitOut(t, r.bare, "branch", "--move", r.queueBranch(1), r.branch)
+	r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
 }

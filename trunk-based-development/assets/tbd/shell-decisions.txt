@@ -358,9 +358,9 @@ cmd_queue_reject.go	runQueueReject	args[0] != "no-result"	branch	CLI usage: chec
 cmd_queue_reject.go	runQueueReject	len(args) != 1	branch	CLI usage: queue-reject requires exactly one action argument (drop or no-result)
 cmd_queue_reject.go	runQueueReject	len(args) != 1 || (args[0] != "drop" && args[0] != "no-result")	branch	CLI usage: validates queue-reject receives exactly drop or no-result
 cmd_queue_reject.go	runQueueReject	sha == ""	branch	env/event: verifies GITHUB_SHA/SHA is set
-cmd_queue_reject.go	runQueueReject	args[0] == "no-result"	branch	the command word picks the function
 cmd_queue_reject.go	runQueueReject	branch == ""	branch	input check: the workflow gives the branch
 cmd_queue_reject.go	runQueueReject	branch == "" || sha == ""	branch	input check: the workflow gives both
+cmd_queue_reject.go	runQueueReject	args[0] == "drop"	branch	an argument of the command names what to do
 cmd_queue_verify.go	runQueueVerify	!upToDate	branch	git adapter: fails fast as stale when origin/<trunk> is not an ancestor of the queue HEAD
 cmd_queue_verify.go	runQueueVerify	len(args) != 0	branch	CLI usage: queue-verify takes no positional arguments
 cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an empty commit range between origin/<trunk> and HEAD
@@ -533,6 +533,11 @@ settle_job.go	settler.landUnnumbered	switch	nesting	orchestration: turns the way
 settle_job.go	settler.pushUnnumbered	state.Heads[branch] == sha	branch	compares what git read; core.MoveUnnumbered decides
 settle_job.go	settler.land	c.Number == 0	branch	core.ChangeNumber says whether the commit has a place in the line
 settle_job.go	settler.reject	c.Number != 0	branch	core.ChangeNumber says whether the commit has a place in the line
+settle_job.go	settler.finish	if onTrunk	nesting	git says that the commit landed before; only the workflows after it are left
+settle_job.go	settler.finish	known.Result != ""	branch	core tells the result, and an empty one means that nothing was written
+settle_job.go	settler.finish	known.Result != "" || core.SaidNoResult(jobs)	branch	core tells both: a result in the line, or a job that said there is none
+settle_job.go	settler.finish	onTrunk	branch	git says that the commit landed before; only the workflows after it are left
+settle_job.go	settler.finish	state.Heads[branch] != sha	branch	a branch that is gone or has another commit was handled by somebody else
 settle_job.go	settler.pushUnnumbered	err != nil || onTrunk	branch	git tells whether another job landed the commit
 stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
@@ -570,7 +575,6 @@ terminal_follow.go	follower.longSince	now.Sub(f.since[what]) >= f.patience	branc
 terminal_follow.go	follower.reportSilent	!f.endedSilently(c)	branch	orchestration: only a run that died gets its result from the terminal
 terminal_follow.go	follower.sayOnce	!f.said[text]	branch	presentation: the same reason is told once
 terminal_follow.go	follower.standIn	!f.longSince(string(move.Kind) + " " + move.Change.SHA)	branch	I/O timing: a job of CI gets time to do its part first
-terminal_follow.go	follower.standIn	move.Change.SHA == own.SHA	branch	orchestration: core.Settle decided; each terminal speaks for its own change
 terminal_follow.go	follower.standIn	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
 terminal_follow.go	follower.standIn	range state.line.Unreported(own)	nesting	orchestration: core.Unreported decided
 terminal_follow.go	follower.standIn	state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())	pingpong	orchestration: the line is read between the two decisions
@@ -582,8 +586,6 @@ terminal_follow.go	terminal.explainGone	if gitIsAncestor(t.root, c.head, "HEAD")
 terminal_follow.go	terminal.finishedRun	failures < maxLineFailures	branch	I/O retry: GitHub is asked again for a limited time
 terminal_follow.go	terminal.finishedRun	run.over()	branch	I/O result: the run ended
 terminal_follow.go	terminal.finishedRun	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
-terminal_follow.go	terminal.follow	f.standIn(state, sub)	branch	orchestration: core.Settle decided
-terminal_follow.go	terminal.follow	if f.standIn(state, sub)	nesting	orchestration: core.Settle decided
 terminal_follow.go	terminal.follow	if wait != ""	nesting	presentation: core.WaitsFor decided
 terminal_follow.go	terminal.follow	state.line.Fate(sub)	pingpong	orchestration: the line is read again and again
 terminal_follow.go	terminal.follow	switch fate	nesting	orchestration: core.Fate decided
@@ -597,3 +599,9 @@ terminal_follow.go	terminal.land	if !again	nesting	control flow: the submission 
 terminal_follow.go	terminal.land	if t.noWait	nesting	option: --no-wait does not wait
 terminal_follow.go	terminal.land	t.noWait	branch	option: --no-wait does not wait
 terminal_follow.go	terminal.explainWait	core.FormatApprovalNextHint(strconv.FormatInt(run.ID, 10))	pingpong	the core writes the text that the shell prints
+terminal_follow.go	terminal.explainStuck	err == nil && run.ID == 0	branch	a run without an ID does not exist
+terminal_follow.go	terminal.explainStuck	run.ID == 0	branch	I/O result: GitHub has no run
+terminal_follow.go	terminal.follow	if stuck.SHA != "" && sub.Result != ""	nesting	an empty commit means that nothing is stuck, and an empty result that the own run goes on
+terminal_follow.go	terminal.follow	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
+terminal_follow.go	terminal.follow	stuck.SHA != "" && sub.Result != ""	branch	an empty commit means that nothing is stuck, and an empty result that the own run goes on
+terminal_follow.go	terminal.follow	sub.Result != ""	branch	an empty result means that the own run goes on

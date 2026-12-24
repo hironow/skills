@@ -253,6 +253,7 @@ func TestWhyASubmissionDidNotLand(t *testing.T) {
 		{"the job took it out", WhyGone("", dropped, "failure"), EndRejected},
 		{"the job that takes it out broke", WhyGone("", broken, "failure"), EndWithdrawn},
 		{"it had no result", WhyGone("", reject("success", "skipped", "skipped"), "failure"), EndWithdrawn},
+		{"it waited for the external check", WhyGone("", reject("skipped", "skipped", "success"), "failure"), EndWithdrawn},
 		{"it waited for an approval", WhyGone("", reject("skipped", "success", "skipped"), "failure"), EndWithdrawn},
 		{"a log is missing", WhyGone(ResultPassed, unread, "failure"), EndUnread},
 		{"its run was cancelled", WhyGone("", unread, "cancelled"), EndWithdrawn},

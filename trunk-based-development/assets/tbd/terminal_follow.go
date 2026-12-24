@@ -81,10 +81,8 @@ func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 		if wait := state.line.WaitsFor(sub.Number); wait != "" {
 			f.sayOnce("⏸ 検査は終わった。次を待つ: " + wait)
 		}
-		if f.standIn(state, sub) {
-			run := t.settler().newestRun(sub)
-			fmt.Fprintf(t.stderr, "! TBD: 検査に通ったが、trunk に反映する job が止まった。%s は queue に残してある\n", t.branchOf(sub))
-			return t.askForRerun(run), false
+		if stuck := f.standIn(state, sub); stuck.SHA != "" && sub.Result != "" {
+			return t.explainStuck(stuck), false
 		}
 	}
 }
@@ -105,9 +103,9 @@ func (f *follower) longSince(what string) bool {
 	return now.Sub(f.since[what]) >= f.patience
 }
 
-// standIn writes the result of a run that died, and makes the next move when no job makes it. Only a job can land, so stuck
-// means that own could land and nobody does it.
-func (f *follower) standIn(state lineState, own core.LineChange) (stuck bool) {
+// standIn writes the result of a run that died, and makes the next move when no job makes it. Only a job can land, so it
+// returns the change that could land when nobody lands it.
+func (f *follower) standIn(state lineState, own core.LineChange) (stuck core.LineChange) {
 	if time.Since(f.looked) >= f.patience/5 {
 		f.looked = time.Now()
 		for _, c := range state.line.Unreported(own) {
@@ -117,14 +115,14 @@ func (f *follower) standIn(state lineState, own core.LineChange) (stuck bool) {
 	move := state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())
 	switch {
 	case move.Kind == "", !f.longSince(string(move.Kind) + " " + move.Change.SHA):
-		return false
+		return stuck
 	case move.Kind == core.MoveLand:
-		return move.Change.SHA == own.SHA
+		return move.Change
 	}
 	if err := f.settler().settle(); err != nil {
 		fmt.Fprintf(f.stderr, "! TBD: 列を片付けられなかった: %v\n", err)
 	}
-	return false
+	return stuck
 }
 
 func (f *follower) reportSilent(c core.LineChange) {
@@ -238,6 +236,20 @@ func (t terminal) explainWait(sub core.LineChange) int {
 	default:
 		t.printLogs(failed)
 		fmt.Fprintf(t.stderr, "! TBD: 検証か、その後の処理が途中で止まった。不合格とは限らない（上のログ）。%s は queue に残してある\n", branch)
+	}
+	return t.askForRerun(run)
+}
+
+// explainStuck names the run whose job did not land a change that passed, and keeps others from landing.
+func (t terminal) explainStuck(c core.LineChange) int {
+	fmt.Fprintf(t.stderr, "! TBD: 検査に通った変更 %d を trunk に反映する job が止まった。%s は queue に残してある\n", c.Number, t.branchOf(c))
+	run, err := t.gh.newestQueueRun(t.slug, t.branchOf(c), c.SHA)
+	if err == nil && run.ID == 0 {
+		err = errors.New("一覧に無い")
+	}
+	if err != nil {
+		fmt.Fprintf(t.stderr, "✗ TBD: その run が分からないので、GitHub の Actions で確かめる: %v\n", err)
+		return core.ExitConfigError
 	}
 	return t.askForRerun(run)
 }

@@ -86,11 +86,37 @@ func (s settler) reject(branch, sha string) error {
 	return nil
 }
 
-// stopWithoutResult tells the author that the checks stopped before they could tell, and lets the other changes go on.
-func (s settler) stopWithoutResult(branch, sha string) error {
+// stopWithoutResult tells the author that the run stopped before it could tell, and lets the other changes go on.
+func (s settler) stopWithoutResult(branch, sha, runID string) error {
 	c := s.changeOf(branch, sha)
-	s.comment(c, fmt.Sprintf("⚠ queue（`%s`）の検証が結果を出す前に止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %s --failed` で検証をやり直す: %s", branch, os.Getenv("GITHUB_RUN_ID"), currentRunURL(s.slug)))
+	s.comment(c, fmt.Sprintf("⚠ queue（`%s`）の検証か、その後の反映が途中で止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %s --failed` で検証をやり直す: %s", branch, runID, runURL(s.slug, runID)))
 	return s.report(c, core.ResultNone)
+}
+
+// finish does what the run of a commit left undone: its runner can have died between any two steps.
+func (s settler) finish(branch, sha string, runID int64, jobs []core.WorkflowJob) error {
+	state, err := readLine(s.root, s.cfg.QueuePrefix)
+	if err != nil {
+		return err
+	}
+	c := s.changeOf(branch, sha)
+	if state.Heads[branch] != sha {
+		if err := gitFetchCommit(s.root, sha); err != nil {
+			return err
+		}
+		onTrunk, err := s.isOnTrunk(sha)
+		if err != nil {
+			return err
+		}
+		if onTrunk {
+			err = s.startPostLand(c)
+		}
+		return errors.Join(err, s.settle())
+	}
+	if known, _ := state.line.Fate(c); known.Result != "" || core.SaidNoResult(jobs) {
+		return s.settle()
+	}
+	return s.stopWithoutResult(branch, sha, strconv.FormatInt(runID, 10))
 }
 
 func (s settler) isOnTrunk(sha string) (bool, error) {

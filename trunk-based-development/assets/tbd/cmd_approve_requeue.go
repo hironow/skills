@@ -205,6 +205,10 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 	reason := core.ReasonToWait(jobs)
 	if reason == core.WaitsForNothing {
 		fmt.Fprintf(s.stdout, "::notice::run %d は何かを待っているのではなく落ちた。自動ではやり直さない\n", runID)
+		if err := s.finish(branch, sha, runID, jobs); err != nil {
+			fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
+			return core.ExitViolation
+		}
 		return core.ExitOK
 	}
 	// The branch tells, not the commit: a partial clone fetches a commit that it lacks, also one that was withdrawn.

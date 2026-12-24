@@ -23,11 +23,12 @@ func runQueueReject(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "tbd queue-reject: GITHUB_REF_NAME and GITHUB_SHA are required")
 		return core.ExitConfigError
 	}
-	end := s.reject
-	if args[0] == "no-result" {
-		end = s.stopWithoutResult
+	if args[0] == "drop" {
+		err = s.reject(branch, sha)
+	} else {
+		err = s.stopWithoutResult(branch, sha, os.Getenv("GITHUB_RUN_ID"))
 	}
-	if err := end(branch, sha); err != nil {
+	if err != nil {
 		fmt.Fprintf(stderr, "✗ TBD: %v\n", err)
 		return core.ExitViolation
 	}

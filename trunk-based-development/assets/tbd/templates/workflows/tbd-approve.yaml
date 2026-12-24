@@ -1,7 +1,7 @@
 name: tbd-approve
-# Re-runs a queue run that waits for an approval or the external check, when that has come. Writes the commands
-# /tbd freeze, /tbd designate <sha> and /tbd unfreeze into the line of the queue, and answers them. Lets the other
-# changes go on when somebody deletes a queue branch.
+# Re-runs a queue run that waits for an approval or the external check, when that has come, and does what a run that
+# stopped on the way left undone. Writes the commands /tbd freeze, /tbd designate <sha> and /tbd unfreeze into the line
+# of the queue, and answers them. Lets the other changes go on when somebody deletes a queue branch.
 on:
   issue_comment:
     types: [created]
@@ -22,7 +22,7 @@ jobs:
   requeue:
     if: >-
       ${{ (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' && startsWith(github.event.workflow_run.head_branch, 'queue/')) ||
+      (github.event_name == 'workflow_run' && contains(fromJSON('["failure","cancelled","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) && startsWith(github.event.workflow_run.head_branch, 'queue/')) ||
       (github.event_name == 'delete' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'queue/')) ||
       (github.event_name == 'status' && github.event.context == 'tbd/external' && github.event.state != 'pending') }}
     runs-on: ubuntu-latest # light job

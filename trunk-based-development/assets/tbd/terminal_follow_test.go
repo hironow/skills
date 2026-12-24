@@ -115,6 +115,14 @@ func TestFollow(t *testing.T) {
 			tt.reports(t, sub, passed)
 			tt.ends(t, "success", landJobs())
 		}), code: core.ExitNoResult, says: "gh run rerun 7 で", left: 1},
+		{name: "the one before it passed too, and the job that lands died", results: []core.Result{passed}, arrange: noPatience(func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, passed)
+			tt.ends(t, "success", landJobs())
+		}), code: core.ExitNoResult, says: "検査に通った変更 1 ", left: 2},
+		{name: "it passed, the job that lands died, and GitHub does not name the run", arrange: noPatience(func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, passed)
+			writeFile(t, tt.run, "", 0o600)
+		}), code: core.ExitConfigError, says: "run が分からない", not: "gh run rerun", left: 1},
 		{name: "the external check takes too long", file: configRelPath, arrange: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			tt.ends(t, "failure", landJobs(failedBuild, rejectWaits))
 		}, code: core.ExitNoResult, says: "ci の結果が 60 分たっても出ない", left: 1},
