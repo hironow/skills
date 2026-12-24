@@ -193,6 +193,9 @@ func (s *evalState) assign(a Assignment) {
 		s.setCurrent(a.Name, nil, true)
 	}
 	for _, fields := range results {
+		if !a.EachWord && !a.isList {
+			fields = []string{strings.Join(fields, " ")}
+		}
 		switch {
 		case a.EachWord:
 			for _, field := range fields {

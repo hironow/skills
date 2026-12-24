@@ -320,6 +320,7 @@ type evalState struct {
 	readsPatch       bool
 	texts            []string
 	printed          []string
+	knownOutputs     map[string]bool
 	editedTexts      []string
 	listed           map[string]bool
 	home             string
@@ -352,6 +353,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		variableNames:  newVariableNames(),
 		written:        newWrittenFiles(),
 		listed:         make(map[string]bool),
+		knownOutputs:   make(map[string]bool),
 		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
 		directories:    in.Directories,
 		remoteBranches: in.RemoteBranches,
@@ -455,6 +457,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	s.noteSetNames(name, args)
 	s.noteRead(name, args, ev.Redirects)
 	s.passFilesOn(name, args, ev.Redirects)
+	s.printResult(name, args)
 	if strings.Contains(cmd.Value, "/") {
 		s.runFile(cmd, args, false)
 	}

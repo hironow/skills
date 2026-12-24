@@ -49,6 +49,8 @@ func isOnlyPattern(w Word) bool {
 // value here.
 func (s *evalState) knownValuesOf(e Expansion) [][]string {
 	switch {
+	case e.isOutput && s.knownOutputs[e.Name]:
+		return s.valuesOf(e)
 	case !e.IsPlain || s.ownProcess > 0 && environment()[e.Name] == nil:
 		return nil
 	case e.Name == "":

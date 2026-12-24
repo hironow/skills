@@ -53,6 +53,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.printed = outer
 			s.endProcess(leave())
 			s.keepOutput(ev.Words[0].Value, output)
+			s.knownOutputs[ev.Words[0].Value] = len(output) > 0 && s.printsKnownText(ev.Body)
 		case EventPipeline:
 			s.pipelines++
 			enter()
@@ -65,7 +66,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		case EventInput:
 			enter()
 			s.judgeCommand(ev)
-			open[len(open)-1].outputs = s.knownOutputs(ev.Redirects)
+			open[len(open)-1].outputs = s.outputsOf(ev.Redirects)
 		case EventInputEnd:
 			part := leave()
 			s.inputs = s.inputs[:part.inputs]
@@ -92,9 +93,9 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 	s.lastChange = nil
 }
 
-// knownOutputs returns the redirects of a group of commands that write files,
+// outputsOf returns the redirects of a group of commands that write files,
 // with the values that their targets have in front of it.
-func (s *evalState) knownOutputs(redirects []Redirect) []Redirect {
+func (s *evalState) outputsOf(redirects []Redirect) []Redirect {
 	files := outputFiles(redirects)
 	for i, r := range files {
 		if filled := newValueForms([]Word{r.Target}, s.valuesOf).fill([]Word{r.Target}, 0); len(filled) > 0 {
