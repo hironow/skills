@@ -21,7 +21,7 @@ const (
 
 const (
 	patIssueRef         = `(?m)(^|[^[:alnum:]_./-])#([0-9]+)`
-	patApprovalLine     = `^[[:space:]]*/tbd[[:space:]]+approve[[:space:]]+([0-9a-f]{7,40})([^0-9A-Za-z_]|$)`
+	patApprovalLine     = `^[[:space:]]*/tbd +approve +([0-9a-f]{7,40})([^0-9A-Za-z_]|$)`
 	patRevertTarget     = `This reverts commit ([0-9a-f]{7,40})`
 	patGitHubSlugURL    = `github\.com[:/]([^/\s]+)/([^/\s]+)`
 	patFixupPrefix      = `^(fixup|squash|amend)!`
@@ -100,9 +100,10 @@ func IssuesOf(msg string) []int {
 	return out
 }
 
+// ApprovalSHA reads a comment that begins with an approval. The words stand on one line with spaces between them: the
+// guard against agents sees a line break in JSON as text.
 func ApprovalSHA(body string) string {
-	collapsed := strings.Join(strings.Fields(body), " ")
-	m := regexp.MustCompile(patApprovalLine).FindStringSubmatch(collapsed)
+	m := regexp.MustCompile(patApprovalLine).FindStringSubmatch(body)
 	if len(m) < 2 {
 		return ""
 	}
