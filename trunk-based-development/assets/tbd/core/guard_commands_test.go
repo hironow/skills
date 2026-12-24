@@ -256,6 +256,22 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 	}
 }
 
+func TestDecideGuardKeepsTheDirectoryOfAProcess(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`cd /tmp & rm .githooks/pre-push`, DecisionAsk},
+		{`cd /tmp | true; rm .githooks/pre-push`, DecisionAsk},
+		{`true | cd /tmp; rm .githooks/pre-push`, DecisionAsk},
+		{`cd .githooks; { cd /tmp; ls; } | wc -l; rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /tmp && ls & rm pre-push`, DecisionAsk},
+		{`cd .githooks && rm pre-push &`, DecisionAsk},
+		{`cd .githooks && rm pre-push | cat`, DecisionAsk},
+		{`true | cd .githooks; rm pre-push`, DecisionAsk},
+
+		{`cd .githooks & rm x`, DecisionAllow},
+		{`cd .githooks && ls | wc -l`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardFollowsFunctionCalls(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`g() { git "$@"; }; g push origin "x" --force`, DecisionBlock},

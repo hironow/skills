@@ -188,7 +188,8 @@ type astBuilder struct {
 }
 
 // walkPipeline walks the commands of a pipeline. They share a number, also
-// with the commands of a pipeline inside it.
+// with the commands of a pipeline inside it. In zsh the last one runs in the
+// shell itself.
 func (b *astBuilder) walkPipeline(cmd *syntax.BinaryCmd) []ScriptEvent {
 	outer := b.pipeline
 	if outer == 0 {
@@ -196,7 +197,17 @@ func (b *astBuilder) walkPipeline(cmd *syntax.BinaryCmd) []ScriptEvent {
 		b.pipeline = b.pipelines
 	}
 	defer func() { b.pipeline = outer }()
-	return b.maybe(func() []ScriptEvent { return append(b.walkStmt(cmd.X), b.walkStmt(cmd.Y)...) })
+	events := append(b.walkApart(cmd.X), ScriptEvent{Kind: EventBranchEnter})
+	events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
+	return append(events, ScriptEvent{Kind: EventBranchExit})
+}
+
+// walkApart walks a command that runs in a process of its own. Its cd and its
+// variables do not reach the commands behind it.
+func (b *astBuilder) walkApart(st *syntax.Stmt) []ScriptEvent {
+	events := []ScriptEvent{{Kind: EventSubshellEnter}}
+	events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(st) })...)
+	return append(events, ScriptEvent{Kind: EventSubshellExit})
 }
 
 // maybe walks a part of the script that may not run, or runs in a process of its own.
@@ -218,6 +229,11 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 	if st == nil {
 		return nil
 	}
+	if st.Background || st.Coprocess {
+		apart := *st
+		apart.Background, apart.Coprocess = false, false
+		return b.walkApart(&apart)
+	}
 	var out []ScriptEvent
 	redirs := b.convertRedirects(st.Redirs)
 	switch st.Cmd.(type) {
@@ -227,6 +243,11 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 			out = append(out, ScriptEvent{Kind: EventCommand, Redirects: redirs})
 		}
 	}
+	return append(out, b.walkCommand(st, redirs)...)
+}
+
+func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEvent {
+	var out []ScriptEvent
 	switch cmd := st.Cmd.(type) {
 	case *syntax.CallExpr:
 		assignments := b.convertAssigns(cmd.Assigns)
@@ -305,9 +326,7 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		out = append(out, b.walkStmts(rest)...)
 	case *syntax.CoprocClause:
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "coproc"}}})
-		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
-		out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Stmt) })...)
-		out = append(out, ScriptEvent{Kind: EventSubshellExit})
+		out = append(out, b.walkApart(cmd.Stmt)...)
 	case nil:
 	default:
 		b.scanNode(cmd)
