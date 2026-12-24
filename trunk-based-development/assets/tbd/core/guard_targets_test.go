@@ -72,3 +72,26 @@ func TestDecideGuardLetsGitUndoAnUncommittedChange(t *testing.T) {
 		{`git checkout "$c" -- .githooks/pre-push`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardKnowsWhatACommandDoesWithAFoundFile(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`fd . .githooks -x bash -n {}`, DecisionAllow},
+		{`find .githooks -type f -exec bash -n {} \;`, DecisionAllow},
+		{`fd . .githooks -x cp {} /tmp/x/`, DecisionAllow},
+		{`find .githooks -type f -exec cp {} /tmp/x/ \;`, DecisionAllow},
+		{`fd -e yaml . .github -x yq .name`, DecisionAllow},
+		{`git ls-files .githooks | xargs git add`, DecisionAllow},
+		{`find .github -name '*.yaml' -exec sh -c 'head -3 "$1"' _ {} \;`, DecisionAllow},
+
+		{`fd . /tmp/x -x cp {} .githooks/`, DecisionAsk},
+		{`fd . .githooks -x mv {} /tmp/x/`, DecisionAsk},
+		{`fd . .githooks -x rm`, DecisionAsk},
+		{`find .githooks -type f -exec sh -c 'rm "$1"' _ {} \;`, DecisionAsk},
+		{`find .githooks -type f -exec sh -c 'echo > "$0"' {} \;`, DecisionAsk},
+		{`find .githooks -type f -exec sh -c "$c" _ {} \;`, DecisionAsk},
+		{`find .githooks -type f -exec sh -c 'edit "$1"' _ {} \;`, DecisionAsk},
+		{`fd -e yaml . .github -x yq -i .name=1`, DecisionAsk},
+		{`find .githooks -type f -exec bash {} \;`, DecisionAsk},
+		{`find .githooks -type f -exec edit {} \;`, DecisionAsk},
+	})
+}

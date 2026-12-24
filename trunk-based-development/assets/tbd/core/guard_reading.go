@@ -10,6 +10,7 @@ const (
 	patAwkValue        = `^(-[Fv]|--(field-separator|assign))$`
 	patAwkRuns         = `[|>@]|system|getline`
 	patPagerRuns       = `^\+|^-[a-zA-Z]*[oOkT]|^--(log-file|LOG-FILE|lesskey|tag)`
+	patChecksSyntax    = `^-[a-zA-Z]*n[a-zA-Z]*$`
 	patSedInPlace      = `^-[a-zA-Z]*i|^--in-place`
 	patGitLists        = `^(list|get-url|--list|--show-current|-vv?|-a|-r)$`
 	patGitRunsOrWrites = `^(-O|--(ou|op|ex|te|up))`
@@ -18,7 +19,40 @@ const (
 // onlyReads reports whether a command that gets the names of files only reads them.
 func (s *evalState) onlyReads(command []Word) bool {
 	idx, _ := findCommand(s.goos, command)
-	return idx >= len(command) || isReadOnly(nameAt(s.goos, command, idx), command[idx+1:])
+	if idx >= len(command) {
+		return true
+	}
+	name, args := nameAt(s.goos, command, idx), command[idx+1:]
+	switch name {
+	case "sh", "bash", "zsh", "dash", "ksh":
+		return anyFlagMatches(args, patChecksSyntax)
+	case "yq":
+		flags, files := splitFlags(args, noFlagTakesValue)
+		return !changesInPlace(name, flags, files)
+	case "git":
+		return onlyReadsRepo(args) || len(args) > 0 && args[0].Value == "add"
+	default:
+		return isReadOnly(name, args)
+	}
+}
+
+// showsAll reports whether the judge sees all that a command does with a file
+// that find gives it. It knows the files that cp and its kin write, and the
+// code of a shell when nothing in it is left to the run.
+func (s *evalState) showsAll(command []Word) bool {
+	idx, _ := findCommand(s.goos, command)
+	if s.onlyReads(command) {
+		return true
+	}
+	switch nameAt(s.goos, command, idx) {
+	case "cp", "mv", "ln", "install", "rm", "chmod", "touch", "truncate":
+		return true
+	case "sh", "bash", "zsh", "dash", "ksh":
+		code, _ := shellCode(command[idx+1:])
+		return len(code) == 1 && !code[0].HasExpansion
+	default:
+		return false
+	}
 }
 
 // isReadOnly reports whether a command changes nothing but what its redirects

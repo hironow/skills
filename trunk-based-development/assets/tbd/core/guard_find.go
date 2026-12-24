@@ -155,7 +155,7 @@ func (s *evalState) judgeFound(tests []Word, file foundFile, patterns map[string
 // judgeCommandOn judges a command that find or fd runs with a path in place of
 // {}. fd puts it at the end when there is no {}.
 func (s *evalState) judgeCommandOn(command []Word, file string) {
-	s.runsUnseenCode = s.runsUnseenCode || !s.onlyReads(command)
+	s.runsUnseenCode = s.runsUnseenCode || !s.showsAll(command)
 	filled := slices.Clone(command)
 	for i := range filled {
 		filled[i].Value = regexp.MustCompile(`\{[/.]*\}`).ReplaceAllLiteralString(filled[i].Value, file)
