@@ -169,7 +169,20 @@ func main() {
 
 func (r submittedRepo) approve(t *testing.T) {
 	t.Helper()
-	writeFile(t, r.approvals, fmt.Sprintf(`[{"user":{"login":"owner","type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":%[2]q}]`, time.Now().UTC().Format(time.RFC3339), "/tbd "+"approve "+r.verified), 0o600)
+	r.approveCommit(t, r.verified)
+}
+
+func (r submittedRepo) approveCommit(t *testing.T, sha string) {
+	t.Helper()
+	writeFile(t, r.approvals, fmt.Sprintf(`[{"user":{"login":"owner","type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":%[2]q}]`, time.Now().UTC().Format(time.RFC3339), "/tbd "+"approve "+sha), 0o600)
+}
+
+// submittedBefore makes a commit with the content of the queued one, as it was before the change was submitted again.
+func (r submittedRepo) submittedBefore(t *testing.T, message string) string {
+	t.Helper()
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.verified)
+	runGitOut(t, r.dir, "-c", "user.name=Somebody Else", "commit", "--amend", "--allow-empty", "-m", message)
+	return runGitOut(t, r.dir, "rev-parse", "HEAD")
 }
 
 // write posts the commands on issue 9, in this order.
@@ -615,6 +628,38 @@ func TestAnApprovalPutsTheChangeBackInTheLine(t *testing.T) {
 			}
 			if got := state.line.Ahead(2, time.Now().Unix(), state.queued) != nil; got != tc.wantAhead {
 				t.Errorf("change 1 holds the line = %v, want %v", got, tc.wantAhead)
+			}
+		})
+	}
+}
+
+func TestAnApprovalOfTheCommitBeforeTheRebaseStartsTheRunAgain(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name, message string
+		stillQueued   bool
+		wantRerun     bool
+	}{
+		{name: "the same content", message: "feat: verified #2", wantRerun: true},
+		{name: "the earlier commit is still in the queue", message: "feat: verified #2", stillQueued: true, wantRerun: true},
+		{name: "another message", message: "feat: something else #2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newSubmittedRepo(t, gh, "1-%s")
+			before := r.submittedBefore(t, tc.message)
+			if tc.stillQueued {
+				writeFile(t, r.refs, fmt.Sprintf(`[{"ref":"refs/heads/queue/0-old","object":{"sha":%q}},{"ref":"refs/heads/%s","object":{"sha":%q}}]`, before, r.branch, r.verified), 0o600)
+			}
+			r.approveCommit(t, before)
+			r.setEvent(t, "issue_comment", fmt.Sprintf(`{"issue":{"number":2},"comment":{"id":1,"body":%q}}`, "/tbd "+"approve "+before))
+			code, out, errOut := r.tbd(t, "approve-requeue")
+			if code != core.ExitOK {
+				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
+			}
+			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
+				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out)
 			}
 		})
 	}

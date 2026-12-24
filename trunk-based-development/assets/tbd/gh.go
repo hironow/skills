@@ -757,24 +757,6 @@ func (c *ghClient) matchingHeadRefs(slug, prefix string) ([]ghMatchingRef, error
 	return out, nil
 }
 
-func (c *ghClient) compareStatus(slug, base, head string) string {
-	owner, repo, err := splitRepoSlug(slug)
-	if err != nil {
-		return ""
-	}
-	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), nil, false)
-	if err != nil {
-		return ""
-	}
-	var resp struct {
-		Status string `json:"status"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return ""
-	}
-	return resp.Status
-}
-
 type ghPullRequest struct {
 	Number int    `json:"number"`
 	Title  string `json:"title"`

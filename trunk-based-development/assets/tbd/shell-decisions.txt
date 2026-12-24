@@ -24,10 +24,6 @@ cmd_apply_github.go	runApplyGitHub	len(args) > 1	branch	CLI usage: accepts at mo
 cmd_apply_github.go	runApplyGitHub	len(manual) > 0	branch	report: prints the manual follow-up section only when one or more API steps could not be applied
 cmd_apply_github.go	runApplyGitHub	prsOff	branch	report: selects success message versus manual-follow-up warning after PR-disable polling finishes
 cmd_apply_github.go	runApplyGitHub	range manual	nesting	report: prints each collected manual follow-up item to stdout
-cmd_approve_requeue.go	approveRequeueComment	gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	branch	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
-cmd_approve_requeue.go	approveRequeueComment	if gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	nesting	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
-cmd_approve_requeue.go	approveRequeueComment	matchRef == ""	branch	report: exits cleanly with a ::notice:: when no matching queue ref remains on GitHub
-cmd_approve_requeue.go	approveRequeueComment	short == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no /tbd approve token in the comment
 cmd_approve_requeue.go	requeueIfFreezeLetsPass	why != ""	branch	orchestration: the core says that the freeze still keeps the commit back
 cmd_approve_requeue.go	requeueIfReady	core.VerifyJobID(jobs)	pingpong	pingpong: the job to run again is one of the jobs that were just read
 cmd_approve_requeue.go	rerunOnce	jobID == 0	branch	orchestration: without a job, the failed jobs run again
@@ -66,6 +62,14 @@ cmd_approve_requeue.go	runApproveRequeue	if verb != "" && issue != 0	nesting	env
 cmd_approve_requeue.go	runApproveRequeue	issue != 0	branch	env/event: only a comment on an issue can be answered
 cmd_approve_requeue.go	runApproveRequeue	verb != "" && issue != 0	branch	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
 cmd_approve_requeue.go	requeueIfReady	if who == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
+cmd_approve_requeue.go	approvalCovers	err == nil && slices.ContainsFunc(shas, func(sha string) bool {\n\treturn sha == approved || whyApprovalDoesNotStick(root, approved, sha) == ""\n})	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	approvalCovers	sha == approved	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	approvalCovers	sha == approved || whyApprovalDoesNotStick(root, approved, sha) == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	approvalCovers	whyApprovalDoesNotStick(root, approved, sha) == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	approveRequeueComment	!approvalCovers(root, cfg.Trunk, approved, r.Object.SHA)	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	approveRequeueComment	!found	branch	report: prints a notice when no queue entry has the approved content
+cmd_approve_requeue.go	approveRequeueComment	approved == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no approval in the comment
+cmd_approve_requeue.go	approveRequeueComment	if !approvalCovers(root, cfg.Trunk, approved, r.Object.SHA)	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment

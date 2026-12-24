@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -38,7 +39,7 @@ func runAskApproval(args []string, stderr io.Writer) int {
 	for _, p := range plans {
 		for _, n := range p.Issues {
 			comments, err := gh.issueComments(slug, n)
-			if err == nil && !p.Requested(comments) {
+			if err == nil && !p.Requested(comments, time.Now()) {
 				err = gh.createIssueComment(slug, n, p.Request(server+"/"+slug+"/commit/"+p.SHA, refName, runURL))
 			}
 			if err != nil {

@@ -44,7 +44,7 @@ func TestTheApprovalIsRequestedOnce(t *testing.T) {
 		wantCode       int
 	}{
 		{"nobody asked", "[]", true, core.ExitOK},
-		{"asked before", fmt.Sprintf(`[{"user":{"login":"github-actions[bot]","type":"Bot"},"created_at":"x","updated_at":"x","body":%q}]`, request), false, core.ExitOK},
+		{"asked before", fmt.Sprintf(`[{"user":{"login":"github-actions[bot]","type":"Bot"},"created_at":%[1]q,"updated_at":%[1]q,"body":%[2]q}]`, time.Now().UTC().Format(time.RFC3339), request), false, core.ExitOK},
 		{"nobody can tell", "not json", false, core.ExitViolation},
 	} {
 		writeFile(t, r.calls, "", 0o600)

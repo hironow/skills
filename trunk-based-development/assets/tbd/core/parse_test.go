@@ -554,9 +554,6 @@ func TestQueueHelpers(t *testing.T) {
 	if !IsStaleRunAttempt("queued", 1, 1) || !IsStaleRunAttempt("completed", 2, 1) || IsStaleRunAttempt("completed", 1, 1) {
 		t.Error("IsStaleRunAttempt mismatch")
 	}
-	if m, ok := MatchQueueRefByPrefix([]RefHead{{Ref: "refs/heads/q", SHA: "abcdef123"}}, "abcdef1"); !ok || m.Ref != "refs/heads/q" {
-		t.Errorf("MatchQueueRefByPrefix = (%+v, %v)", m, ok)
-	}
 	if !strings.Contains(FormatApprovalNextHint("9"), "rerun 9") {
 		t.Error("FormatApprovalNextHint mismatch")
 	}

@@ -15,7 +15,7 @@ type Approval struct{ SHA, By, Why string }
 // Approvals reads what people approved on an issue since a time. Only a whole SHA names a commit: somebody can make
 // another commit with the same beginning.
 func Approvals(comments []IssueComment, since string, now time.Time, agentLogins []string) []Approval {
-	expired := now.Add(-ApprovalLife).UTC().Format(time.RFC3339)
+	expired := expiredBefore(now)
 	var approvals []Approval
 	for _, c := range comments {
 		a := Approval{SHA: ApprovalSHA(c.Body), By: c.UserLogin}
@@ -37,6 +37,8 @@ func Approvals(comments []IssueComment, since string, now time.Time, agentLogins
 	return approvals
 }
 
+func expiredBefore(now time.Time) string { return now.Add(-ApprovalLife).UTC().Format(time.RFC3339) }
+
 func IsWholeSHA(sha string) bool { return len(sha) == wholeSHALen }
 
 // rewritten reports whether the comment was edited: everybody with write access can edit the comments of others.
@@ -45,14 +47,15 @@ func (c IssueComment) rewritten() bool { return c.UpdatedAt != c.CreatedAt }
 // Request asks for the approval. It ends with the line that the person copies.
 func (p ApprovalPlan) Request(commitURL, branch, runURL string) string {
 	return fmt.Sprintf("%s\nコミット: %s （queue: `%s`、検証: %s）\n理由（id は .tbd/checkpoints.txt）:\n%s\n"+
-		"admin / maintain の人が差分を確認し、承認するなら、次の 1 行だけをそのままコピーして、この issue にコメントする。queue の検証をやり直して trunk に入る。\n```\n%s\n```",
+		"admin / maintain の人が差分を確認し、承認するなら、次の 1 行だけをそのままコピーして、この issue にコメントする。queue の検証をやり直して trunk に入る。承認は 24 時間有効で、出し直しても中身が同じなら引き継ぐ。\n```\n%s\n```",
 		p.title(), commitURL, branch, runURL, p.Why, p.command())
 }
 
-// Requested reports whether the queue asked for the approval already.
-func (p ApprovalPlan) Requested(comments []IssueComment) bool {
+// Requested reports whether the queue asked for the approval already. An answer to an older request would have expired.
+func (p ApprovalPlan) Requested(comments []IssueComment, now time.Time) bool {
+	expired := expiredBefore(now)
 	return slices.ContainsFunc(comments, func(c IssueComment) bool {
-		return c.UserType == "Bot" && !c.rewritten() && strings.HasPrefix(c.Body, p.title()) && slices.Contains(strings.Split(c.Body, "\n"), p.command())
+		return c.UserType == "Bot" && c.CreatedAt >= expired && !c.rewritten() && strings.HasPrefix(c.Body, p.title()) && slices.Contains(strings.Split(c.Body, "\n"), p.command())
 	})
 }
 

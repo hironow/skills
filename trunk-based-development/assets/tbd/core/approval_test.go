@@ -50,17 +50,20 @@ func TestApprovals(t *testing.T) {
 
 func TestTheRequestOffersALineThatApproves(t *testing.T) {
 	plan := ApprovalPlan{SHA: "abcdef1234567890abcdef1234567890abcdef12", Short: "abcdef1"}
-	request := IssueComment{UserType: "Bot", Body: plan.Request("https://github.com/o/r/commit/x", "queue/x", "run")}
+	const asked = "2026-12-18T11:00:00Z"
+	now := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
+	request := IssueComment{UserType: "Bot", CreatedAt: asked, UpdatedAt: asked, Body: plan.Request("https://github.com/o/r/commit/x", "queue/x", "run")}
 	lines := strings.Split(request.Body, "\n")
 	i := slices.IndexFunc(lines, func(l string) bool { return ApprovalSHA(l) != "" })
 	if i < 0 || ApprovalSHA(lines[i]) != plan.SHA {
 		t.Fatalf("got %q", request.Body)
 	}
-	if !plan.Requested([]IssueComment{{UserType: "Bot"}, request}) {
+	if !plan.Requested([]IssueComment{{UserType: "Bot"}, request}, now) {
 		t.Error("the request is not found again")
 	}
 	for name, change := range map[string]func(*IssueComment){
 		"a copy by a person":                 func(c *IssueComment) { c.UserType = "User" },
+		"a request of more than a day ago":   func(c *IssueComment) { c.CreatedAt, c.UpdatedAt = "2026-12-18T10:59:59Z", "2026-12-18T10:59:59Z" },
 		"a rewritten request":                func(c *IssueComment) { c.UpdatedAt = "2026-12-18T12:00:00Z" },
 		"another bot that quotes the line":   func(c *IssueComment) { c.Body = "see\n" + c.Body },
 		"a request with a longer line":       func(c *IssueComment) { c.Body = strings.ReplaceAll(c.Body, plan.SHA, plan.SHA+"0") },
@@ -68,7 +71,7 @@ func TestTheRequestOffersALineThatApproves(t *testing.T) {
 	} {
 		other := request
 		change(&other)
-		if plan.Requested([]IssueComment{other}) {
+		if plan.Requested([]IssueComment{other}, now) {
 			t.Errorf("%s stops the bot", name)
 		}
 	}

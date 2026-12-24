@@ -369,20 +369,6 @@ func IsStaleRunAttempt(status string, curAttempt, wantAttempt int) bool {
 	return status != "completed" || curAttempt != wantAttempt
 }
 
-type RefHead struct {
-	Ref string
-	SHA string
-}
-
-func MatchQueueRefByPrefix(refs []RefHead, short string) (RefHead, bool) {
-	for _, r := range refs {
-		if strings.HasPrefix(r.SHA, short) {
-			return r, true
-		}
-	}
-	return RefHead{}, false
-}
-
 func IsFinalPolicyVerdict(exitCode int) bool {
 	return exitCode == ExitViolation || exitCode == ExitAwaiting
 }

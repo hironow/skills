@@ -199,7 +199,7 @@ func (s submission) overtaken(why string, gh *ghClient, slug string, stderr io.W
 			continue
 		}
 		if approved {
-			_ = gh.createCommitComment(slug, s.sha, fmt.Sprintf("⚠ 承認されたが、このコミットは trunk に入れられない（%s）。`tbd land` をもう一度実行する（出し直したコミットには、新しい承認が要る）", why))
+			_ = gh.createCommitComment(slug, s.sha, fmt.Sprintf("⚠ 承認されたが、このコミットは trunk に入れられない（%s）。`tbd land` をもう一度実行する（24 時間以内に出し直し、中身が同じなら、この承認がそのまま効く）", why))
 		}
 		return false, nil
 	}

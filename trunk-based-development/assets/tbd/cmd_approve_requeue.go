@@ -81,12 +81,12 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 }
 
 func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, body string, issue int, stdout, stderr io.Writer) int {
-	short := core.ApprovalSHA(body)
-	if short == "" {
+	approved := core.ApprovalSHA(body)
+	if approved == "" {
 		fmt.Fprintln(stdout, "::notice::「/tbd approve <コミットの 40 桁の sha>」の形で書く")
 		return core.ExitOK
 	}
-	if !core.IsWholeSHA(short) {
+	if !core.IsWholeSHA(approved) {
 		const answer = "SHA の先頭だけでは承認できない。承認の依頼にある 40 桁の 1 行を、そのままコピーしてコメントする"
 		fmt.Fprintln(stdout, "::notice::"+answer)
 		if issue == 0 {
@@ -103,26 +103,29 @@ func approveRequeueComment(root string, cfg *core.Config, gh *ghClient, slug, bo
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
-	heads := make([]core.RefHead, len(refs))
-	for i, r := range refs {
-		heads[i] = core.RefHead{Ref: r.Ref, SHA: r.Object.SHA}
-	}
-	var matchRef, matchHead string
-	if m, ok := core.MatchQueueRefByPrefix(heads, short); ok {
-		matchRef, matchHead = m.Ref, m.SHA
-	} else {
-		for _, r := range refs {
-			if gh.compareStatus(slug, short, r.Object.SHA) == "ahead" {
-				matchRef, matchHead = r.Ref, r.Object.SHA
-				break
-			}
+	code, found := core.ExitOK, false
+	for _, r := range refs {
+		if !approvalCovers(root, cfg.Trunk, approved, r.Object.SHA) {
+			continue
 		}
+		found = true
+		code = max(code, requeueEntry(newSubmission(root, cfg, strings.TrimPrefix(r.Ref, "refs/heads/"), r.Object.SHA), gh, slug, stdout, stderr))
 	}
-	if matchRef == "" {
-		fmt.Fprintf(stdout, "::notice::%s を含む queue が無い（取り下げ済みか、trunk が進んで出し直された）\n", short)
-		return core.ExitOK
+	if !found {
+		fmt.Fprintf(stdout, "::notice::%s も、中身が同じコミットも、queue に無い（取り下げ済みか、出し直した時に中身が変わった）\n", approved)
 	}
-	return requeueEntry(newSubmission(root, cfg, strings.TrimPrefix(matchRef, "refs/heads/"), matchHead), gh, slug, stdout, stderr)
+	return code
+}
+
+// approvalCovers reports whether a queue entry has the approved commit, or one that its approval sticks to.
+func approvalCovers(root, trunk, approved, head string) bool {
+	if gitFetchCommit(root, head) != nil {
+		return false
+	}
+	shas, err := gitRevListReverse(root, []string{"origin/" + trunk + ".." + head})
+	return err == nil && slices.ContainsFunc(shas, func(sha string) bool {
+		return sha == approved || whyApprovalDoesNotStick(root, approved, sha) == ""
+	})
 }
 
 // requeueEntry starts the newest run of a queue entry again when what it waits for has come.
