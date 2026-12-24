@@ -429,3 +429,48 @@ func TestDecideGuardFollowsEveryWayToSetAVariable(t *testing.T) {
 		{`ssh host cat x > .githooks/pre-push`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardKnowsTheTargetOfAKnownVariable(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"S=/tmp/x; cat > \"$S/a.md\" <<'EOF'\nsee .githooks/pre-push\nEOF", DecisionAllow},
+		{`S="/tmp/x"; bash .tbd/bin/tbd build local > "$S/build.log"`, DecisionAllow},
+		{`cd /r && S=/tmp/x && cp .githooks/pre-push "$S/a" ; ls .githooks`, DecisionAllow},
+		{`cd /r && S=/tmp/x && cp README.md "$S/a"; ls .githooks`, DecisionAllow},
+		{`T=$(mktemp -d); cp README.md "$T/a"; ls .githooks`, DecisionAllow},
+		{`export S=/tmp/x; echo a > "$S/a.md"; cat .githooks/pre-push`, DecisionAllow},
+		{`S=/tmp/x; cd "$S" && echo a > b.md; cat /r/.githooks/pre-push`, DecisionAllow},
+		{`S=/tmp/x; echo "$(date)" > "$S/a.md"; cat .githooks/pre-push`, DecisionAllow},
+		{`for f in a b; do echo x > "/tmp/$f.md"; done; ls .githooks`, DecisionAllow},
+		{`S=/tmp/x; cat > "$S/a.md" <<< 'why --no-verify is refused'`, DecisionAllow},
+
+		{`D=.githooks; rm "$D/pre-push"`, DecisionAsk},
+		{`for d in .tbd docs; do for f in flags config.yaml; do cp x "$d/$f"; done; done`, DecisionAsk},
+		{`for c in status push; do for f in --force -q; do git $c origin "x" $f; done; done`, DecisionBlock},
+		{`W=/repo/wt; cp -r .githooks "$W/"`, DecisionAsk},
+		{`W=/repo/wt; cd "$W" && cp -r /tmp/new/.githooks .`, DecisionAsk},
+		{`a=(/tmp/x .githooks); rm -rf "${a[1]}"`, DecisionAsk},
+		{`F=new/a; cat .githooks/a; rm "${F/new/.githooks}"`, DecisionAsk},
+		{`D=$(printf '%s/pre-push' .githooks); rm "$D"`, DecisionAsk},
+		{`true && F=${F:---force}; git push origin "x" $F`, DecisionBlock},
+		{`F=; F=${F:---force}; git push origin "x" $F`, DecisionBlock},
+		{`cd "$D" || cd sub; rm "${D:-.githooks}/x"`, DecisionAsk},
+		{`D=/tmp/x; export "D=$X"; rm -rf "$D"; ls .githooks`, DecisionAsk},
+		{`D=/tmp/x; export "$N=.githooks"; rm -rf "$D"`, DecisionAsk},
+		{`: "${D:=.githooks}"; D=/tmp/x; rm -rf "$D"`, DecisionAsk},
+		{`D=/tmp/x; D+=/../.githooks; rm -rf "$D"`, DecisionAsk},
+		{`D=/tmp; read -r D; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
+		{`D=/tmp; printf -v D %s x; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
+		{`D=/tmp; rm "$D/pre-push"; D=$(cat f); ls .githooks`, DecisionAsk},
+		{`rm "$D/pre-push"; D=/tmp; ls .githooks`, DecisionAsk},
+		{`D=${D:-/tmp}; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
+		{`D=/tmp; . ./env.sh; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
+		{`D=/tmp; eval "$X"; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
+		{`D=/tmp/x,.githooks; IFS=,; rm -rf $D`, DecisionAsk},
+		{`D=/tmp/x; trap 'rm -rf "$D"' EXIT; D=.githooks`, DecisionAsk},
+		{`cd .githooks; [ -d /tmp/h ] && B=/tmp/h; cd "$B" && rm pre-push`, DecisionAsk},
+		{`cd .githooks; trap 'rm pre-push' EXIT; cd ..`, DecisionAsk},
+		{`for d in /tmp .githooks; do cd "$d"; done; rm pre-push`, DecisionAsk},
+		{`for D; do rm "$D/x"; done; ls .githooks`, DecisionAsk},
+		{`declare -n D=E; E=.githooks; rm "$D/pre-push"`, DecisionAsk},
+	})
+}

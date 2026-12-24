@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,9 +19,6 @@ type Expansion struct {
 	IsPlain    bool
 }
 
-// anyName stands for every variable in ScriptFacts.UnknownNames.
-const anyName = "="
-
 // Assignment gives a variable one value, or one value after another for the
 // words of a for loop.
 type Assignment struct {
@@ -34,6 +32,7 @@ type Assignment struct {
 const (
 	maxVariableValues = 1024
 	maxRemoteLookups  = 20
+	maxCombinations   = maxVariableValues
 	judgeCost         = 64
 	patVariableName   = `^[A-Za-z_][A-Za-z0-9_]*$`
 	patReadArray      = `^-[a-zA-Z]*a$`
@@ -53,8 +52,6 @@ func (s *evalState) spend(size int) bool {
 	return true
 }
 
-// judgeCommand judges a command as it is written, and once more for each value
-// that the script gives to its variables, the last value first.
 func (s *evalState) judgeCommand(ev ScriptEvent) {
 	if s.codeDepth > 0 && !s.spend(16) {
 		return
@@ -62,20 +59,28 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 	for _, a := range ev.Assignments {
 		s.assign(a)
 	}
-	before := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
-	s.judgeOnce(ev)
-	after := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
 	words := slices.Clone(ev.Words)
 	for _, r := range ev.Redirects {
 		words = append(words, r.Target)
 	}
-	for round := range s.countRounds(words) {
-		if !s.spend(judgeCost + s.filledSize(words, round)) {
+	if s.judgeKnownForms(ev, words) {
+		return
+	}
+	after := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	s.judgeForms(ev, newValueForms(words, s.valuesOf))
+	s.cwd, s.cwdUnresolved, s.cdCount = after.cwd, after.unresolved, after.cdCount
+}
+
+// judgeForms judges a command once for each combination of values.
+func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
+	start := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	for round := range forms.rounds {
+		if !s.spend(judgeCost + forms.size(ev, round)) {
 			return
 		}
-		filled := ScriptEvent{Kind: ev.Kind, Words: s.fillWords(ev.Words, round)}
+		filled := ScriptEvent{Kind: ev.Kind, Words: forms.fill(ev.Words, round)}
 		for _, r := range ev.Redirects {
-			for _, target := range s.fillWords([]Word{r.Target}, round) {
+			for _, target := range forms.fill([]Word{r.Target}, round) {
 				text := r.Text
 				if r.IsHereString {
 					text = target.Value
@@ -83,10 +88,9 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 				filled.Redirects = append(filled.Redirects, Redirect{Target: target, IsWrite: r.IsWrite, Text: text})
 			}
 		}
-		s.cwd, s.cwdUnresolved, s.cdCount = before.cwd, before.unresolved, before.cdCount
+		s.cwd, s.cwdUnresolved, s.cdCount = start.cwd, start.unresolved, start.cdCount
 		s.noteFilledText(filled.Words)
 		s.judgeOnce(filled)
-		s.cwd, s.cwdUnresolved, s.cdCount = after.cwd, after.unresolved, after.cdCount
 	}
 }
 
@@ -105,23 +109,34 @@ func (s *evalState) noteFilledText(words []Word) {
 }
 
 func (s *evalState) assign(a Assignment) {
-	for round := range max(1, s.countRounds(a.Words)) {
-		if !s.spend(s.filledSize(a.Words, round)) {
-			return
+	if a.IsMaybe && len(s.values[a.Name]) == 0 {
+		s.addValue(a.Name, []string{""})
+	}
+	if a.Name == "IFS" {
+		s.unknownNames[anyName] = true
+	}
+	if !s.areKnown(a.Words) {
+		s.unknownNames[a.Name] = true
+	}
+	forms := newValueForms(a.Words, s.valuesOf)
+	var results [][]string
+	for round := range max(1, forms.rounds) {
+		if !s.spend(forms.sizeOf(a.Words, round)) {
+			break
 		}
-		var fields []string
-		for _, w := range s.fillWords(a.Words, round) {
-			if a.EachWord {
-				s.addValue(a.Name, []string{w.Value})
+		results = append(results, wordValues(forms.fill(a.Words, round)))
+	}
+	for _, fields := range results {
+		if a.EachWord {
+			for _, field := range fields {
+				s.addValue(a.Name, []string{field})
 			}
-			fields = append(fields, w.Value)
+			continue
 		}
 		if old := s.values[a.Name]; a.Appends && len(old) > 0 {
 			fields = appendFields(old[len(old)-1], fields)
 		}
-		if !a.EachWord {
-			s.addValue(a.Name, fields)
-		}
+		s.addValue(a.Name, fields)
 	}
 }
 
@@ -142,6 +157,7 @@ func (s *evalState) addValue(name string, fields []string) {
 		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		kept = kept[1:]
+		s.unknownNames[name] = true
 	}
 	s.values[name] = append(kept, fields)
 }
@@ -170,7 +186,9 @@ func (s *evalState) assignWords(words []Word) {
 	for _, w := range words {
 		s.noteHooksSwitch(w.Value)
 		if name, value, _ := strings.Cut(w.Value, "="); !w.HasExpansion && reAssignment.MatchString(w.Value) {
-			s.addValue(strings.TrimSuffix(name, "+"), []string{value})
+			name = strings.TrimSuffix(name, "+")
+			s.addValue(name, []string{value})
+			s.unknownNames[name] = true
 		}
 	}
 }
@@ -325,50 +343,86 @@ func (s *evalState) callFunction(name string, body []ScriptEvent, args []Word) {
 	}
 }
 
-func (s *evalState) countRounds(words []Word) int {
-	rounds := 0
-	for _, w := range words {
-		for _, e := range w.Expansions {
-			rounds = max(rounds, len(s.valuesOf(e)))
-		}
-	}
-	return rounds
+// valueForms holds the combinations of values that words can take.
+type valueForms struct {
+	valuesOf func(Expansion) [][]string
+	counts   map[string]int
+	names    []string
+	rounds   int
+	isAll    bool
 }
 
-// filledSize returns how much text and how many words one round puts together.
-func (s *evalState) filledSize(words []Word, round int) int {
-	size := 0
-	if s.codeBytes > maxCodeBytes {
-		return size
+func newValueForms(words []Word, valuesOf func(Expansion) [][]string) valueForms {
+	f := valueForms{valuesOf: valuesOf, counts: map[string]int{}, isAll: true}
+	for _, w := range words {
+		for _, e := range w.Expansions {
+			if n := len(valuesOf(e)); n > 0 {
+				f.counts[e.Name] = max(f.counts[e.Name], n)
+			}
+		}
 	}
+	if len(f.counts) == 0 {
+		return f
+	}
+	f.names = slices.Sorted(maps.Keys(f.counts))
+	f.rounds = 1
+	most := 0
+	for _, n := range f.counts {
+		most = max(most, n)
+		f.rounds = min(f.rounds*n, maxCombinations+1)
+	}
+	if f.rounds > maxCombinations {
+		f.rounds, f.isAll = most, false
+	}
+	return f
+}
+
+func (f valueForms) pick(e Expansion, round int) []string {
+	values := f.valuesOf(e)
+	if len(values) == 0 {
+		return nil
+	}
+	for _, name := range f.names {
+		if name == e.Name || !f.isAll {
+			break
+		}
+		round /= f.counts[name]
+	}
+	return values[len(values)-1-round%len(values)]
+}
+
+func (f valueForms) size(ev ScriptEvent, round int) int {
+	size := f.sizeOf(ev.Words, round)
+	for _, r := range ev.Redirects {
+		size += f.sizeOf([]Word{r.Target}, round)
+	}
+	return size
+}
+
+// sizeOf returns how much text and how many words one round puts together.
+func (f valueForms) sizeOf(words []Word, round int) int {
+	size := 0
 	for _, w := range words {
 		size += len(w.Value) + 1
 		for _, e := range w.Expansions {
-			if values := s.valuesOf(e); len(values) > 0 {
-				for _, field := range values[max(0, len(values)-1-round)] {
-					size += len(field) + 1
-				}
+			for _, field := range f.pick(e, round) {
+				size += len(field) + 1
 			}
 		}
 	}
 	return size
 }
 
-// fillWords fills in the values of one round; round 0 has the last values.
-func (s *evalState) fillWords(words []Word, round int) []Word {
+// fill returns the words of one round. Round 0 has the last value of each
+// variable. Not all combinations are judged when there are too many.
+func (f valueForms) fill(words []Word, round int) []Word {
 	var filled []Word
 	for _, w := range words {
 		if len(w.Expansions) == 0 {
 			filled = append(filled, w)
 			continue
 		}
-		filled = append(filled, fillWord(w, func(e Expansion) []string {
-			values := s.valuesOf(e)
-			if len(values) == 0 {
-				return nil
-			}
-			return values[max(0, len(values)-1-round)]
-		})...)
+		filled = append(filled, fillWord(w, func(e Expansion) []string { return f.pick(e, round) })...)
 	}
 	return filled
 }

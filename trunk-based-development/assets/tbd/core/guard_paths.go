@@ -8,6 +8,7 @@ import (
 const (
 	patGuardPath = `(^|/)(\.githooks|\.claude)(/|$)|(^|/)\.tbd/bin(/|$)|(^|/)\.tbd/(config|config\.yaml|tbd\.lock|quarantine)$|(^|/)\.github/workflows(/|$)|(^|/)\.(tbd|github)/?$|(^|/)\.git/(config$|hooks(/|$))`
 	patWorktree  = `(^|/)\.claude/worktrees/[^/]+$`
+	patFallback  = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
 	patDataFile  = `\.(md|txt|json|jsonl|yaml|csv|log|diff|patch)$`
 )
 
@@ -162,6 +163,7 @@ func isNonDataPath(goos, resolved string) bool {
 }
 
 func mentionsGuardPath(goos, cmd string) bool {
+	cmd = regexp.MustCompile(patFallback).ReplaceAllString(cmd, " ")
 	fields := strings.FieldsFunc(slashPath(goos, cmd), func(r rune) bool {
 		switch r {
 		case ' ', '\t', '\n', '\r', '"', '\'', '`', ';', '|', '&', '<', '>', '(', ')', '=', '{', '}', ',':

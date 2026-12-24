@@ -183,6 +183,7 @@ func decideBash(in GuardInput) GuardDecision {
 	for _, l := range s.commandLines {
 		lines = append(lines, strings.Split(stripLineContinuations(l), "\n")...)
 	}
+	s.targetUnresolved = s.targetUnresolved || s.usesUnknownNames()
 	if s.onlyDataCommands(in.Script) {
 		lines = in.Script.CodeLines
 	}
@@ -262,6 +263,10 @@ type evalState struct {
 	inputs           []string
 	runsOnOtherHost  bool
 	aliases          map[string]string
+	unknownNames     map[string]bool
+	assumedNames     map[string]bool
+	ownProcess       int
+	traps            [][]Word
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
@@ -275,6 +280,8 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		values:         make(map[string][][]string),
 		functions:      make(map[string][]ScriptEvent),
 		aliases:        make(map[string]string),
+		unknownNames:   make(map[string]bool),
+		assumedNames:   make(map[string]bool),
 		runsUnseenCode: in.Script.HasUnseenCode,
 	}
 }
@@ -345,6 +352,8 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 func (s *evalState) walkSubstitutions(subs [][]ScriptEvent) {
 	outerCWD := s.cwd
 	outerUnresolved := s.cwdUnresolved || s.cdCount > 0
+	s.ownProcess++
+	defer func() { s.ownProcess-- }()
 	for _, evs := range subs {
 		s.cwd = outerCWD
 		s.cwdUnresolved = outerUnresolved
@@ -433,6 +442,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		s.callFunction(cmd.Value, body, args)
 	}
 	name := s.nameCommand(ev.Words[idx:])
+	s.noteSetNames(name, args)
 	s.noteRead(name, args, ev.Redirects)
 	switch name {
 	case "git":
@@ -497,6 +507,7 @@ func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
 	case "eval":
 		s.runsUnseenCode = true
 		s.noteUnread(args)
+		s.unknownNames[anyName] = s.unknownNames[anyName] || slices.ContainsFunc(args, func(w Word) bool { return w.HasExpansion })
 		s.judgeCode(joinWords(args, wordValue))
 	case "echo":
 		s.texts = append(s.texts, echoedText(args))
@@ -510,6 +521,7 @@ func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
 		s.defineShellAliases(args)
 	case "source", ".":
 		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
+		s.unknownNames[anyName] = true
 	case "set":
 		s.setArguments(args)
 	case "shift":
@@ -517,7 +529,9 @@ func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
 			s.arguments = append(s.arguments, s.arguments[n-1][1:])
 		}
 	case "trap":
-		s.judgeShellCode(operands(args)[:min(1, len(operands(args)))])
+		code := operands(args)[:min(1, len(operands(args)))]
+		s.judgeShellCode(code)
+		s.traps = append(s.traps, code)
 	default:
 		return false
 	}
