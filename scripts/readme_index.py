@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the generated tables of this repository's README from frontmatter.
+"""Regenerate the generated parts of this repository's README.
 
 The README's prose is written by hand; the blocks between marker comments are
 generated so they cannot drift from the skills:
@@ -7,16 +7,15 @@ generated so they cannot drift from the skills:
     <!-- skills-index:start --> ... <!-- skills-index:end -->
     <!-- credits:start -->      ... <!-- credits:end -->
 
-The index lists every skill with the first sentence of its description and
-flags (`user-invoked`, `fork of <repo>`). The credits block has one row per
-derived skill: a link to the upstream path at the compared revision, its
-license, and what changed here. All of it comes from the provenance contract in
-frontmatter (`metadata.provenance`, `metadata.upstream`,
-`metadata.upstream-license`, `metadata.changes`). A derived skill missing part
-of the contract is an error, never a blank cell.
-
-`scripts/skill_groups.toml` puts every skill into exactly one group, with one line
-about it for people. A skill that is missing there is an error.
+The index is for people: groups of skills with one line each, both read from
+`scripts/skill_groups.toml`, because a skill's `description` is written for
+agents and decides when the skill starts. A skill that is not in exactly one
+group is an error. The credits block has one row per derived skill: a link to
+the upstream path at the compared revision, its license, and what changed here.
+All of it comes from the provenance contract in frontmatter
+(`metadata.provenance`, `metadata.upstream`, `metadata.upstream-license`,
+`metadata.changes`). A derived skill missing part of the contract is an error,
+never a blank cell.
 
 `--check` compares the regenerated README with the file and exits 1 on drift.
 """
@@ -34,7 +33,6 @@ from pathlib import Path
 from console import utf8_stdout
 from frontmatter import read_skill, skill_dirs
 
-MAX_SUMMARY = 140
 # `owner/repo@sha:path` for a GitHub repository, `gist:owner/id@sha:file` for a gist
 UPSTREAM_RE = re.compile(
     r"^(?P<gist>gist:)?(?P<repo>[\w.-]+/[\w.-]+)@(?P<sha>[0-9a-f]{7,40}):(?P<path>.+)$"
@@ -58,22 +56,12 @@ class SkillGroup:
 @dataclass(frozen=True)
 class SkillEntry:
     name: str
-    summary: str
     user_invoked: bool
     provenance: str
     upstream: str | None
     upstream_license: str | None
     changes: str | None
     inspired_by: str | None = None
-
-
-def first_sentence(description: str) -> str:
-    text = " ".join(description.split())
-    m = re.search(r"(?:\.\s|。)", text)
-    sentence = text[: m.end()].strip() if m else text
-    if len(sentence) > MAX_SUMMARY:
-        sentence = sentence[: MAX_SUMMARY - 3].rstrip() + "…"
-    return sentence
 
 
 def parse_groups(text: str) -> list[SkillGroup]:
@@ -92,7 +80,6 @@ def collect(root: Path) -> list[SkillEntry]:
         entries.append(
             SkillEntry(
                 name=skill.name,
-                summary=first_sentence(str(fm.get("description", ""))),
                 user_invoked=str(fm.get("disable-model-invocation", "")).lower()
                 == "true",
                 provenance=str(meta.get("provenance") or "unknown"),
@@ -107,21 +94,6 @@ def collect(root: Path) -> list[SkillEntry]:
             )
         )
     return entries
-
-
-def _flags(entry: SkillEntry) -> str:
-    flags: list[str] = []
-    if entry.user_invoked:
-        flags.append("user-invoked")
-    if entry.provenance == "derived":
-        m = UPSTREAM_RE.match(entry.upstream or "")
-        if not m:
-            flags.append("derived (origin unknown)")
-        elif m.group("gist"):
-            flags.append(f"fork of {m.group('repo').split('/')[0]} (gist)")
-        else:
-            flags.append(f"fork of {m.group('repo')}")
-    return ", ".join(flags)
 
 
 def _cell(text: str) -> str:
@@ -151,11 +123,22 @@ def _check_groups(entries: list[SkillEntry], groups: list[SkillGroup]) -> None:
 
 
 def render_index(entries: list[SkillEntry], groups: list[SkillGroup]) -> str:
+    """How many skills there are, then one heading and one table per group."""
     _check_groups(entries, groups)
-    rows = [
-        f"| {_skill_link(e.name)} | {_cell(e.summary)} | {_flags(e)} |" for e in entries
+    by_name_only = {e.name for e in entries if e.user_invoked}
+    blocks = [
+        f"{len(entries)} skills. An agent starts a skill by itself when your request "
+        "matches it. A skill marked *By name only* starts only when you name it."
     ]
-    return "| skill | what it does | notes |\n|---|---|---|\n" + "\n".join(rows)
+    for group in groups:
+        rows = [
+            f"| {_skill_link(name)} | {_cell(summary)}"
+            f"{' *By name only.*' if name in by_name_only else ''} |"
+            for name, summary in sorted(group.summaries.items())
+        ]
+        header = "| skill | what it does |\n|---|---|\n"
+        blocks += [f"### {group.title}", header + "\n".join(rows)]
+    return "\n\n".join(blocks)
 
 
 def _upstream_link(upstream: str) -> str:

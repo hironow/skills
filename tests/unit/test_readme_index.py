@@ -2,10 +2,10 @@
 
 The skills README keeps its prose by hand; the blocks between the marker
 comments are generated from each skill's frontmatter so they cannot drift:
-the index (name, first sentence of the description, flags) and the credits
-(derived skills with upstream repository, license, and what changed; the
-skills whose origin is unconfirmed; the confirmed originals). A derived skill
-that lacks the provenance contract is an error, never a blank cell.
+the index (groups and one-line summaries from `scripts/skill_groups.toml`) and
+the credits (derived skills with upstream revision, license, and what changed).
+A derived skill that lacks the provenance contract, and a skill that is not in
+exactly one group, are errors, never a blank cell.
 """
 
 from pathlib import Path
@@ -41,7 +41,6 @@ def _skill(root: Path, name: str, frontmatter: str) -> None:
 def _entry(name: str, *, user_invoked: bool = False) -> SkillEntry:
     return SkillEntry(
         name=name,
-        summary="Does it.",
         user_invoked=user_invoked,
         provenance="original",
         upstream=None,
@@ -50,47 +49,28 @@ def _entry(name: str, *, user_invoked: bool = False) -> SkillEntry:
     )
 
 
-def test_collect_reads_first_sentence_flags_and_provenance(tmp_path: Path) -> None:
-    _skill(
-        tmp_path,
-        "alpha",
-        "name: alpha\ndescription: First sentence. Second sentence.\ndisable-model-invocation: true\n",
-    )
-    _skill(
-        tmp_path,
-        "beta",
-        "name: beta\ndescription: 日本語の一文目。二文目。\n" + DERIVED_MIT,
-    )
-    entries = collect(tmp_path)
-    assert [e.name for e in entries] == ["alpha", "beta"]
-    alpha, beta = entries
-    assert alpha == SkillEntry(
-        name="alpha",
-        summary="First sentence.",
-        user_invoked=True,
-        provenance="unknown",
-        upstream=None,
-        upstream_license=None,
-        changes=None,
-    )
-    assert beta.summary == "日本語の一文目。"
-    assert beta.provenance == "derived"
-    assert beta.upstream == "owner/repo@abc1234:skills/beta"
-    assert beta.upstream_license == "MIT"
-    assert beta.changes == "trimmed"
-
-
-def test_render_index_links_each_skill_and_marks_flags(tmp_path: Path) -> None:
+def test_collect_reads_flags_and_provenance(tmp_path: Path) -> None:
     _skill(
         tmp_path,
         "alpha",
         "name: alpha\ndescription: Does A.\ndisable-model-invocation: true\n",
     )
     _skill(tmp_path, "beta", "name: beta\ndescription: Does B.\n" + DERIVED_MIT)
-    groups = [SkillGroup(title="G", summaries={"alpha": "A.", "beta": "B."})]
-    table = render_index(collect(tmp_path), groups)
-    assert "| [`alpha`](alpha/SKILL.md) | Does A. | user-invoked |" in table
-    assert "| [`beta`](beta/SKILL.md) | Does B. | fork of owner/repo |" in table
+    alpha, beta = collect(tmp_path)
+    assert alpha == SkillEntry(
+        name="alpha",
+        user_invoked=True,
+        provenance="unknown",
+        upstream=None,
+        upstream_license=None,
+        changes=None,
+    )
+    assert beta.name == "beta"
+    assert not beta.user_invoked
+    assert beta.provenance == "derived"
+    assert beta.upstream == "owner/repo@abc1234:skills/beta"
+    assert beta.upstream_license == "MIT"
+    assert beta.changes == "trimmed"
 
 
 def test_parse_groups_keeps_the_order_of_groups() -> None:
@@ -102,6 +82,25 @@ def test_parse_groups_keeps_the_order_of_groups() -> None:
         SkillGroup(title="Second letter first", summaries={"beta": "Does B."}),
         SkillGroup(title="Then the first", summaries={"alpha": "Does A."}),
     ]
+
+
+def test_render_index_gives_each_group_a_heading_and_a_table() -> None:
+    entries = [_entry("alpha", user_invoked=True), _entry("beta"), _entry("gamma")]
+    groups = [
+        SkillGroup(title="Plan", summaries={"gamma": "Does G.", "alpha": "Does A."}),
+        SkillGroup(title="Build", summaries={"beta": "Does a | b."}),
+    ]
+    count, plan, build = render_index(entries, groups).split("\n\n### ")
+    assert count.startswith("3 skills. ")
+    assert plan.splitlines() == [
+        "Plan",
+        "",
+        "| skill | what it does |",
+        "|---|---|",
+        "| [`alpha`](alpha/SKILL.md) | Does A. *By name only.* |",
+        "| [`gamma`](gamma/SKILL.md) | Does G. |",
+    ]
+    assert build.splitlines()[-1] == "| [`beta`](beta/SKILL.md) | Does a \\| b. |"
 
 
 @pytest.mark.parametrize(
