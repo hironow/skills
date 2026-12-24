@@ -30,7 +30,7 @@ func runCheckCommits(args []string, stdout, stderr io.Writer) int {
 }
 
 func runCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string, deferApproval bool, stdout, stderr io.Writer) int {
-	res, err := evalCheckCommitsWithConfig(root, cfg, revArgs, deferApproval, stdout)
+	res, err := evalCheckCommitsWithConfig(root, cfg, revArgs, deferApproval)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd check-commits: %v\n", err)
 		return core.ExitConfigError
@@ -39,7 +39,7 @@ func runCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string, 
 	return res.ExitCode
 }
 
-func evalCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string, deferApproval bool, stdout io.Writer) (core.CheckCommitsResult, error) {
+func evalCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string, deferApproval bool) (core.CheckCommitsResult, error) {
 	shas, err := gitRevListReverse(root, revArgs)
 	if err != nil {
 		return core.CheckCommitsResult{}, err
@@ -64,14 +64,14 @@ func evalCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string,
 	res := core.CheckCommits(in)
 	if !deferApproval && res.SoftFails > 0 {
 		if slug := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); slug != "" {
-			resolveApprovals(slug, &in, stdout)
+			resolveApprovals(slug, cfg, &in)
 			res = core.CheckCommits(in)
 		}
 	}
 	return res, nil
 }
 
-func resolveApprovals(slug string, in *core.CheckCommitsInput, stdout io.Writer) {
+func resolveApprovals(slug string, cfg *core.Config, in *core.CheckCommitsInput) {
 	gh := newGHClient()
 	for i := range in.Commits {
 		c := &in.Commits[i]
@@ -82,7 +82,9 @@ func resolveApprovals(slug string, in *core.CheckCommitsInput, stdout io.Writer)
 		if len(issues) == 0 {
 			continue
 		}
-		c.ApprovedBy = approverOf(gh, slug, c.SHA, issues, "", in.AgentLogins(), stdout)
+		if who, err := gh.isApproved(slug, c.SHA, issues, "", cfg.Policy.AgentLogins); err == nil && who != "" {
+			c.ApprovedBy = who
+		}
 	}
 }
 

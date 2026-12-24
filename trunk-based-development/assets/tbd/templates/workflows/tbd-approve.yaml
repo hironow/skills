@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
   actions: write
-  issues: write
+  issues: read
 
 jobs:
   requeue:

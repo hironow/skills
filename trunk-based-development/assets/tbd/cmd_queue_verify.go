@@ -52,7 +52,7 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stdout, "trunk に対して新しいコミットがない")
 		return core.ExitViolation
 	}
-	res, err := evalCheckCommitsWithConfig(root, cfg, []string{trunk + ".." + sha}, false, stdout)
+	res, err := evalCheckCommitsWithConfig(root, cfg, []string{trunk + ".." + sha}, false)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd queue-verify: %v\n", err)
 		return core.ExitConfigError

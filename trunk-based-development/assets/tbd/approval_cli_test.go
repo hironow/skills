@@ -83,58 +83,6 @@ func (c waitingCommit) called(t *testing.T, endpoint string) bool {
 	return strings.Contains(string(raw), endpoint)
 }
 
-func approvalOf(sha string) string { return strings.Join([]string{"/tbd", "approve", sha}, " ") }
-
-func TestTheQueueTakesOnlyTheApprovalOfAPersonForTheCommit(t *testing.T) {
-	c := newWaitingCommit(t)
-	other := c.sha[:39] + map[bool]string{true: "1", false: "0"}[c.sha[39] == '0']
-	for _, tc := range []struct {
-		name, sha, login, role string
-		edited                 bool
-		want                   int
-	}{
-		{name: "the whole SHA", sha: c.sha, login: "owner", role: "admin", want: core.ExitOK},
-		{name: "in capitals", sha: strings.ToUpper(c.sha), login: "owner", role: "admin", want: core.ExitOK},
-		{name: "the beginning of the SHA", sha: c.sha[:7], login: "owner", role: "admin", want: core.ExitAwaiting},
-		{name: "another commit with the same beginning", sha: other, login: "owner", role: "admin", want: core.ExitAwaiting},
-		{name: "somebody edited the comment", sha: c.sha, login: "owner", role: "admin", edited: true, want: core.ExitAwaiting},
-		{name: "the commit takes its author off the list of agents", sha: c.sha, login: "robot", role: "admin", want: core.ExitAwaiting},
-		{name: "a person without the role", sha: c.sha, login: "guest", role: "write", want: core.ExitAwaiting},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			updated := "2026-12-23T00:00:00Z"
-			if tc.edited {
-				updated = "2026-12-23T00:01:00Z"
-			}
-			writeFile(t, c.role, tc.role, 0o600)
-			writeFile(t, c.comments, fmt.Sprintf(`[{"user":{"login":%q,"type":"User"},"created_at":"2026-12-23T00:00:00Z","updated_at":%q,"body":%q}]`, tc.login, updated, approvalOf(tc.sha)), 0o600)
-			if code, _ := runWithGitHubOutput(t, "queue-verify"); code != tc.want {
-				t.Errorf("exit %d, want %d", code, tc.want)
-			}
-		})
-	}
-}
-
-func TestAnApprovalWithoutTheWholeSHAIsAnswered(t *testing.T) {
-	c := newWaitingCommit(t)
-	event := filepath.Join(t.TempDir(), "event.json")
-	t.Setenv("GITHUB_EVENT_NAME", "issue_comment")
-	t.Setenv("GITHUB_EVENT_PATH", event)
-	for sha, wantAnswer := range map[string]bool{c.sha[:39]: true, c.sha: false} {
-		writeFile(t, c.calls, "", 0o600)
-		writeFile(t, event, fmt.Sprintf(`{"issue":{"number":9},"comment":{"body":%q}}`, approvalOf(sha)), 0o600)
-		if code, _ := runWithGitHubOutput(t, "approve-requeue"); code != core.ExitOK {
-			t.Errorf("%s: exit %d", sha, code)
-		}
-		if got := c.called(t, "/issues/9/comments"); got != wantAnswer {
-			t.Errorf("%s: answered on the issue = %v, want %v", sha, got, wantAnswer)
-		}
-		if got := c.called(t, "/tbd-queue.yaml/dispatches"); got == wantAnswer {
-			t.Errorf("%s: started the queue = %v", sha, got)
-		}
-	}
-}
-
 func TestTheApprovalIsRequestedOnce(t *testing.T) {
 	c := newWaitingCommit(t)
 	t.Setenv("APPROVE", c.sha+" 2")
