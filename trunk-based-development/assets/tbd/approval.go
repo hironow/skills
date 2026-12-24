@@ -19,7 +19,9 @@ func approverOf(root string, gh *ghClient, slug, sha string, issues []int, since
 		}
 		for _, a := range core.Approvals(comments, since, time.Now(), agentLogins) {
 			if a.Why == "" && a.SHA != sha {
-				a.Why = whyApprovalDoesNotStick(root, a.SHA, sha)
+				if a.Why, err = whyApprovalDoesNotStick(root, a.SHA, sha); err != nil {
+					a.Why = err.Error()
+				}
 			}
 			if a.Why == "" {
 				a.Why = gh.whyMayNotApprove(slug, a.By)
@@ -44,17 +46,17 @@ func (c *ghClient) whyMayNotApprove(slug, login string) string {
 	return ""
 }
 
-// whyApprovalDoesNotStick compares the commits with everything between them. Without an answer the approval does not count.
-func whyApprovalDoesNotStick(root, approved, wanted string) string {
+// whyApprovalDoesNotStick compares the commits with everything between them. With an error nobody knows whether it sticks.
+func whyApprovalDoesNotStick(root, approved, wanted string) (string, error) {
 	if err := gitFetchCommit(root, approved); err != nil {
-		return err.Error()
+		return "", err
 	}
 	contents := make([][]string, 4)
 	for i, revs := range []string{approved + "^!", wanted + "^!", approved + "^.." + wanted + "^", wanted + "^.." + approved + "^"} {
 		var err error
 		if contents[i], err = gitContents(root, revs); err != nil {
-			return err.Error()
+			return "", err
 		}
 	}
-	return core.WhyApprovalDoesNotStick(contents[0], contents[1], contents[2], contents[3])
+	return core.WhyApprovalDoesNotStick(contents[0], contents[1], contents[2], contents[3]), nil
 }

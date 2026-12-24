@@ -58,8 +58,8 @@ func TestWhyAnApprovalDoesNotStick(t *testing.T) {
 		{"the trunk changed the same file", approved, onSameFile, false},
 		{"it landed and was reverted", approved, landedAndReverted, false},
 	} {
-		if why := whyApprovalDoesNotStick(r.dir, tc.approved, tc.wanted); (why == "") != tc.sticks {
-			t.Errorf("%s: %q, want sticks %v", tc.name, why, tc.sticks)
+		if why, err := whyApprovalDoesNotStick(r.dir, tc.approved, tc.wanted); err != nil || (why == "") != tc.sticks {
+			t.Errorf("%s: %q, %v, want sticks %v", tc.name, why, err, tc.sticks)
 		}
 	}
 }

@@ -287,3 +287,34 @@ func TestAnApprovalOfTheCommitBeforeTheRebaseStartsTheRunAgain(t *testing.T) {
 		})
 	}
 }
+
+func TestAnApprovalThatCannotBeComparedIsNotIgnored(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	unknown := strings.Repeat("1", 40)
+	for _, tc := range []struct {
+		name, approved, alsoQueued string
+		wantRerun                  bool
+	}{
+		{name: "the approved commit cannot be read", approved: unknown},
+		{name: "another queued commit cannot be read", alsoQueued: unknown, wantRerun: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newSubmittedRepo(t, gh, "1-%s")
+			approved := core.FirstNonEmpty(tc.approved, r.verified)
+			if tc.alsoQueued != "" {
+				writeFile(t, r.refs, fmt.Sprintf(`[{"ref":"refs/heads/queue/0-other","object":{"sha":%q}},{"ref":"refs/heads/%s","object":{"sha":%q}}]`, tc.alsoQueued, r.branch, r.verified), 0o600)
+			}
+			r.approveCommit(t, approved)
+			r.setEvent(t, "issue_comment", fmt.Sprintf(`{"issue":{"number":2},"comment":{"id":1,"body":%q}}`, "/tbd "+"approve "+approved))
+			code, out, errOut := r.tbd(t, "approve-requeue")
+			if code != core.ExitViolation || !strings.Contains(errOut, "fetch "+unknown) || strings.Contains(out, "queue に無い") {
+				t.Errorf("exit = %d, want %d, the reason, and no other one\nout=%s\nerr=%s", code, core.ExitViolation, out, errOut)
+			}
+			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
+				t.Errorf("the run started again = %v, want %v", got, tc.wantRerun)
+			}
+		})
+	}
+}

@@ -59,20 +59,21 @@ cmd_approve_requeue.go	runApproveRequeue	if verb != "" && issue != 0	nesting	env
 cmd_approve_requeue.go	runApproveRequeue	issue != 0	branch	env/event: only a comment on an issue can be answered
 cmd_approve_requeue.go	runApproveRequeue	verb != "" && issue != 0	branch	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
 cmd_approve_requeue.go	settler.requeueIfReady	if who == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
-cmd_approve_requeue.go	approvalCovers	err == nil && slices.ContainsFunc(shas, func(sha string) bool {\n\treturn sha == approved || whyApprovalDoesNotStick(root, approved, sha) == ""\n})	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
-cmd_approve_requeue.go	approvalCovers	sha == approved	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
-cmd_approve_requeue.go	approvalCovers	sha == approved || whyApprovalDoesNotStick(root, approved, sha) == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
-cmd_approve_requeue.go	approvalCovers	whyApprovalDoesNotStick(root, approved, sha) == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
-cmd_approve_requeue.go	settler.requeueApproved	!approvalCovers(s.root, s.cfg.Trunk, approved, r.Object.SHA)	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
-cmd_approve_requeue.go	settler.requeueApproved	!found	branch	report: prints a notice when no queue entry has the approved content
 cmd_approve_requeue.go	settler.requeueApproved	approved == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no approval in the comment
-cmd_approve_requeue.go	settler.requeueApproved	if !approvalCovers(s.root, s.cfg.Trunk, approved, r.Object.SHA)	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_approve_requeue.go	settler.requeue	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started
 cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "delete"	nesting	the event picks the function
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "delete"	branch	the event picks the function
 cmd_approve_requeue.go	settler.requeue	!judged	branch	core tells whether a newer attempt judged the submission
 cmd_approve_requeue.go	settler.requeue	if code == core.ExitOK	nesting	orchestration: a change gets its place in the line back only when its run started
 cmd_approve_requeue.go	settler.requeue	judged	branch	core tells whether a newer attempt judged the submission
+cmd_approve_requeue.go	approvalCovers	err != nil || slices.Contains(shas, approved)	branch	orchestration: the queue entry has the approved commit itself, so there is nothing to compare
+cmd_approve_requeue.go	approvalCovers	err != nil || why == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	approvalCovers	if err != nil || why == ""	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	approvalCovers	why == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	settler.requeueApproved	!covers	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	settler.requeueApproved	!found && code == core.ExitOK	branch	report: says that the queue has no such commit only when every entry could be read
+cmd_approve_requeue.go	settler.requeueApproved	code == core.ExitOK	branch	report: says that the queue has no such commit only when every entry could be read
+cmd_approve_requeue.go	settler.requeueApproved	if !covers	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+s.slug+"/commit/"+p.SHA, branch, runURL)	pingpong	the core writes the text of the request that the shell posts

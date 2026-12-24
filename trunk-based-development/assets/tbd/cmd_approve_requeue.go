@@ -107,27 +107,40 @@ func (s settler) requeueApproved(body string, issue int) int {
 	}
 	code, found := core.ExitOK, false
 	for _, r := range refs {
-		if !approvalCovers(s.root, s.cfg.Trunk, approved, r.Object.SHA) {
+		branch := strings.TrimPrefix(r.Ref, "refs/heads/")
+		covers, err := approvalCovers(s.root, s.cfg.Trunk, approved, r.Object.SHA)
+		if err != nil {
+			fmt.Fprintf(s.stderr, "✗ TBD: %s の承認が %s に効くか確かめられない（SHA の書き間違いか、一時的な失敗。変更は queue で待っている）: %v\n", approved, branch, err)
+			code = core.ExitViolation
+		}
+		if !covers {
 			continue
 		}
 		found = true
-		code = max(code, s.requeueEntry(strings.TrimPrefix(r.Ref, "refs/heads/"), r.Object.SHA))
+		code = max(code, s.requeueEntry(branch, r.Object.SHA))
 	}
-	if !found {
+	if !found && code == core.ExitOK {
 		fmt.Fprintf(s.stdout, "::notice::%s も、中身が同じコミットも、queue に無い（取り下げ済みか、出し直した時に中身が変わった）\n", approved)
 	}
 	return code
 }
 
 // approvalCovers reports whether a queue entry has the approved commit, or one that its approval sticks to.
-func approvalCovers(root, trunk, approved, head string) bool {
-	if gitFetchCommit(root, head) != nil {
-		return false
+func approvalCovers(root, trunk, approved, head string) (bool, error) {
+	if err := gitFetchCommit(root, head); err != nil {
+		return false, err
 	}
 	shas, err := gitRevListReverse(root, []string{"origin/" + trunk + ".." + head})
-	return err == nil && slices.ContainsFunc(shas, func(sha string) bool {
-		return sha == approved || whyApprovalDoesNotStick(root, approved, sha) == ""
-	})
+	if err != nil || slices.Contains(shas, approved) {
+		return err == nil, err
+	}
+	for _, sha := range shas {
+		why, err := whyApprovalDoesNotStick(root, approved, sha)
+		if err != nil || why == "" {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 // requeueEntry starts the newest run of a queue entry again when what it waits for has come.
