@@ -16,15 +16,19 @@ type openPart struct {
 	printed int
 	outputs []Redirect
 
-	knewInput bool
-	at        int
+	knewInput     bool
+	knewArguments bool
+	at            int
+	body          *unknownParts
 }
 
 func (s *evalState) walkEvents(events []ScriptEvent) {
 	var open []openPart
+	var body *unknownParts
 	at := 0
 	enter := func() {
-		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed), nil, s.knowsInput, at})
+		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed), nil, s.knowsInput, s.knowsArguments, at, body})
+		body = nil
 	}
 	leave := func() openPart {
 		last := open[len(open)-1]
@@ -47,6 +51,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			}
 		case EventDefine:
 			s.defineFunction(ev.Words[0].Value, shellFunction{body: ev.Body}, ev.isCertain)
+			body = s.startBody(ev.Words[0].Value)
 		case EventLoop:
 			s.walkLoop(ev.Body)
 		case EventSubstitution:
@@ -95,7 +100,9 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			last.after, last.changes = &change.done, len(s.journal)
 			s.workDirs = change.failed
 		case EventBranchExit:
-			s.endBranch(leave(), ev.isFinal)
+			part := leave()
+			s.endBranch(part, ev.isFinal)
+			s.endBody(part.body, part.changes)
 		}
 	}
 	s.lastChange = nil
@@ -137,7 +144,7 @@ func (s *evalState) keepOutput(name string, texts []string) {
 func (s *evalState) endProcess(p openPart) {
 	s.judgeTraps(p.traps)
 	s.undoChanges(p.changes)
-	s.workDirs = p.dirs
+	s.workDirs, s.knowsArguments = p.dirs, p.knewArguments
 }
 
 // endBranch keeps what the shell has when the branch ran and when it did not.

@@ -10,6 +10,8 @@ const (
 // walkLoop judges the body of a loop again as long as a pass changes what the
 // next one sees: a variable or the directory.
 func (s *evalState) walkLoop(body []ScriptEvent) {
+	s.loopDepth++
+	defer func() { s.loopDepth-- }()
 	copies := copyingAssignments(body)
 	for pass := 1; pass <= maxUnknownPasses; pass++ {
 		changes, before, unknown := len(s.journal), s.workDirs, len(s.unknownNames)

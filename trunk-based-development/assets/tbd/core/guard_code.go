@@ -18,6 +18,7 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 	for _, name := range sc.UnknownNames {
 		s.unknownNames[name] = true
 	}
+	s.hasUnseenCalls = sc.sharesFunctions
 	s.walkEvents(sc.Events)
 	s.isAnyMoment = true
 	s.judgeTraps(0)
@@ -28,6 +29,7 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 		s.judgePatches()
 	}
 	s.judgeXargsCommands()
+	s.runsUnseenCode = s.runsUnseenCode || s.hasUnknownBody && s.hasUnseenCalls
 }
 
 // judgeXargsCommands judges each command that xargs runs with each text of the
@@ -200,6 +202,7 @@ func (s *evalState) judgeCode(code string) {
 	for _, name := range facts.UnknownNames {
 		s.unknownNames[name] = true
 	}
+	s.hasUnseenCalls = s.hasUnseenCalls || facts.sharesFunctions
 	s.commandLines = append(append(s.commandLines, facts.Lines...), facts.Substitutions...)
 	changes := len(s.journal)
 	s.codeDepth++
@@ -216,16 +219,17 @@ func (s *evalState) judgeShellCode(words []Word, args ...Word) {
 		code = words[0].Value
 		s.noteUnread(words)
 	}
-	outer, outerStart := s.workDirs, s.processStart
+	outer, outerStart, knewArguments := s.workDirs, s.processStart, s.knowsArguments
 	traps, changes := len(s.traps), len(s.journal)
 	s.replaceArguments(argumentLists(args), true)
+	s.knowsArguments = areArgumentsKnown(args)
 	s.ownProcess++
 	s.processStart = len(s.journal)
 	s.judgeCode(code)
 	s.judgeTraps(traps)
 	s.ownProcess--
 	s.undoChanges(changes)
-	s.workDirs, s.processStart = outer, outerStart
+	s.workDirs, s.processStart, s.knowsArguments = outer, outerStart, knewArguments
 }
 
 // noteUnread records that code holds parts that only the run decides.
@@ -462,7 +466,7 @@ func isJudgedOperand(name string) bool {
 // other words, and these are judged as commands of their own.
 func handsOver(name string) bool {
 	switch name {
-	case "sh", "bash", "zsh", "fish", "dash", "ksh", "eval", "xargs":
+	case "sh", "bash", "zsh", "fish", "dash", "ksh", "eval", "xargs", "function":
 		return true
 	default:
 		return false

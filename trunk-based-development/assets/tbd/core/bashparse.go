@@ -52,6 +52,7 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	facts.Substitutions = b.substText
 	facts.HasUnseenCode = b.hasUnseenCode
 	facts.UnknownNames = b.unknownNames
+	facts.sharesFunctions = b.sharesFunctions
 	facts.TooLarge = b.exceedsBraces || b.nestsTooDeep
 	return facts
 }
@@ -199,17 +200,19 @@ type astBuilder struct {
 	maybeDepth    int
 	branchDepth   int
 	unknownNames  []string
-	isReadonly    map[string]bool
-	isInner       bool
-	isInFunction  bool
-	namesOnly     bool
-	isPattern     bool
-	pipeline      int
-	pipelines     int
-	braceWords    int
-	exceedsBraces bool
-	nesting       int
-	nestsTooDeep  bool
+
+	sharesFunctions bool
+	isReadonly      map[string]bool
+	isInner         bool
+	isInFunction    bool
+	namesOnly       bool
+	isPattern       bool
+	pipeline        int
+	pipelines       int
+	braceWords      int
+	exceedsBraces   bool
+	nesting         int
+	nestsTooDeep    bool
 
 	fallbackAssigns []Assignment
 }
@@ -461,8 +464,7 @@ func (b *astBuilder) walkFor(cmd *syntax.ForClause) []ScriptEvent {
 			items.Replaces = items.Replaces || b.branchDepth == 0 && isLiteral(w)
 		}
 		if len(loop.Items) == 0 {
-			b.unknownNames = append(b.unknownNames, items.Name)
-			all := Expansion{End: len("$@"), Name: argumentList, Quoted: true, EachField: true}
+			all := Expansion{End: len("$@"), Name: argumentList, Quoted: true, EachField: true, IsPlain: true}
 			items.Words = []Word{{Value: "$@", HasExpansion: true, Expansions: []Expansion{all}}}
 		}
 		out = append(out, ScriptEvent{Kind: EventAssign, Assignments: []Assignment{items}})
@@ -589,6 +591,7 @@ func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) [
 		flag := ""
 		if a.Name == nil && a.Value != nil {
 			flag = a.Value.Lit()
+			b.sharesFunctions = b.sharesFunctions || flag == "" || strings.HasPrefix(flag, "-") && strings.Contains(flag, "f")
 		}
 		changesValues = changesValues || strings.HasPrefix(flag, "-") && strings.ContainsAny(flag, "niluA")
 		locksValues = locksValues || strings.HasPrefix(flag, "-") && strings.Contains(flag, "r")

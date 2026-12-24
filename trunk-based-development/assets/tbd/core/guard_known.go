@@ -49,7 +49,7 @@ func isOnlyPattern(w Word) bool {
 // value here.
 func (s *evalState) knownValuesOf(e Expansion) [][]string {
 	switch {
-	case e.isOutput && s.knownOutputs[e.Name]:
+	case e.isOutput && s.knownOutputs[e.Name] || s.isKnownArgument(e):
 		return s.valuesOf(e)
 	case !e.IsPlain || s.ownProcess > 0 && environment()[e.Name] == nil && !s.isSetInProcess(e.Name):
 		return nil
@@ -123,6 +123,7 @@ func changesByItself(name string) bool {
 
 // noteSetNames records the variables that read and its kin set at run time.
 func (s *evalState) noteSetNames(command string, args []Word) {
+	s.hasUnseenCalls = s.hasUnseenCalls || (command == "mapfile" || command == "readarray") && anyFlagMatches(args, `^-[a-zA-Z]*C`) || command == "compgen"
 	switch command {
 	case "read":
 		if s.readsKnownList() && readsLine(args) {

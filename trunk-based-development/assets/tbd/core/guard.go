@@ -93,10 +93,12 @@ type ScriptFacts struct {
 	Events        []ScriptEvent
 	HasUnseenCode bool
 	UnknownNames  []string
-	IsUnparsed    bool
-	TooLarge      bool
-	source        string
-	parts         []sourcePart
+
+	sharesFunctions bool
+	IsUnparsed      bool
+	TooLarge        bool
+	source          string
+	parts           []sourcePart
 }
 
 type RemoteBranchKey struct {
@@ -341,6 +343,10 @@ type evalState struct {
 	inputs           []string
 	ownInputs        []Redirect
 	knowsInput       bool
+	knowsArguments   bool
+	loopDepth        int
+	hasUnknownBody   bool
+	hasUnseenCalls   bool
 	runsOnOtherHost  bool
 	aliases          map[string]string
 	unknownNames     map[string]bool
@@ -454,9 +460,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.callFunctions(cmd.Value, args, ev.Redirects)
 	}
 	name := s.nameCommand(ev.Words, idx)
-	if !isReadOnly(name, args) && !handsOver(name) {
-		s.otherCommands++
-	}
+	s.noteOtherCommand(cmd, name, args)
 	s.noteSetNames(name, args)
 	s.noteRead(name, args, ev.Redirects)
 	s.passFilesOn(name, args, ev.Redirects)
@@ -549,6 +553,7 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 	case "alias":
 		s.defineShellAliases(args)
 	case "source", ".":
+		s.hasUnseenCalls = true
 		s.readsCode = s.readsCode || len(args) > 0 && (isProcessSubstitution(args[0]) || isStandardInput(args[0].Value))
 		if len(args) > 0 {
 			s.runFile(args[0], args[1:], true)

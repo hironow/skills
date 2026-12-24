@@ -94,6 +94,8 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 		arguments = rotations(arguments[0])
 	}
 	outer, changes, inputs, returns := s.current[argumentList], len(s.journal), len(s.inputs), len(s.returnDirs)
+	knewArguments := s.knowsArguments
+	s.knowsArguments = !call.isLast && areArgumentsKnown(args)
 	s.replaceArguments(arguments, true)
 	s.inputs = appendTexts(s.inputs, redirects)
 	s.activeCalls = append(s.activeCalls, call)
@@ -104,6 +106,7 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 	s.inputs = s.inputs[:inputs]
 	s.joinChanges(changes)
 	s.setCurrent(argumentList, outer, false)
+	s.knowsArguments = knewArguments
 	for _, dirs := range s.returnDirs[returns:] {
 		s.workDirs = s.or(dirs)
 	}
@@ -164,13 +167,16 @@ func (s *evalState) setArguments(args []Word, isCertain bool) {
 		switch v := args[i].Value; {
 		case v == "--":
 			s.replaceArguments(argumentLists(args[i+1:]), isCertain)
+			s.knowsArguments = (isCertain || s.knowsArguments) && areArgumentsKnown(args)
 			return
 		case strings.HasPrefix(v, "-") || strings.HasPrefix(v, "+"):
 			if strings.HasSuffix(v, "o") {
 				i++
 			}
+			s.hasUnseenCalls = s.hasUnseenCalls || strings.Contains(v, "a") || strings.HasPrefix(args[min(i, len(args)-1)].Value, "a")
 		default:
 			s.replaceArguments(argumentLists(args[i:]), isCertain)
+			s.knowsArguments = (isCertain || s.knowsArguments) && areArgumentsKnown(args)
 			return
 		}
 	}
