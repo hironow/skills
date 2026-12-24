@@ -2,6 +2,7 @@ package core
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,6 +19,68 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 	for i := 0; s.readsCode && i < len(s.texts); i++ {
 		s.judgeShellCode([]Word{{Value: s.texts[i]}})
 	}
+	for _, command := range s.xargsCommands {
+		for _, text := range s.texts {
+			if s.codeBytes > maxCodeBytes {
+				return
+			}
+			s.judgeRunCommand(fillXargs(command, text))
+		}
+	}
+}
+
+// fillXargs returns the command that xargs runs when it reads text.
+func fillXargs(command []Word, text string) []Word {
+	if i := slices.IndexFunc(command, func(w Word) bool { return strings.Contains(w.Value, "{}") }); i >= 0 {
+		filled := slices.Clone(command)
+		filled[i].Value = strings.ReplaceAll(filled[i].Value, "{}", text)
+		return filled
+	}
+	filled := slices.Clip(command)
+	for _, v := range strings.Fields(text) {
+		filled = append(filled, Word{Value: v, Source: v})
+	}
+	return filled
+}
+
+// judgeRunCommand judges words that another command runs as a command.
+func (s *evalState) judgeRunCommand(words []Word) {
+	for _, w := range words {
+		s.codeBytes += len(w.Source)
+	}
+	if s.codeDepth == maxCodeDepth || s.codeBytes > maxCodeBytes {
+		s.runsUnseenCode = true
+		return
+	}
+	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	s.codeDepth++
+	s.judgeCommand(ScriptEvent{Kind: EventCommand, Words: words})
+	s.codeDepth--
+	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
+}
+
+// judgeOperandCommand judges the command among the operands of a command that
+// the guard does not know, such as flock or uv run. It may run on another machine.
+func (s *evalState) judgeOperandCommand(name string, args []Word) {
+	start := slices.IndexFunc(args, func(w Word) bool {
+		return w.Value == "--" || w.Source == w.Value && isJudgedOperand(w.Value)
+	})
+	if start < 0 || takesNoCommand(name) {
+		return
+	}
+	words := args[start:]
+	switch words[0].Value {
+	case "--":
+		words = words[1:]
+	case "sh", "bash", "zsh", "fish", "dash", "ksh":
+		if shellCode(words[1:]) == nil {
+			return
+		}
+	}
+	outer := s.mayRunElsewhere
+	s.mayRunElsewhere = true
+	s.judgeRunCommand(words)
+	s.mayRunElsewhere = outer
 }
 
 // judgeCode judges a text that a command runs in the same shell. Code inside
@@ -206,6 +269,28 @@ func (s *evalState) judgeRebaseCommands(args []Word) {
 		default:
 			s.judgeShellCode(args[min(i+1, len(args)):min(i+2, len(args))])
 		}
+	}
+}
+
+func isJudgedOperand(name string) bool {
+	switch name {
+	case "git", "gh", "sh", "bash", "zsh", "fish", "dash", "ksh", "sed", "perl",
+		"rm", "rmdir", "unlink", "shred", "truncate", "touch", "tee", "chmod", "mv", "cp":
+		return true
+	default:
+		return false
+	}
+}
+
+// takesNoCommand reports whether the operands of a command are only text,
+// patterns, names or files.
+func takesNoCommand(name string) bool {
+	switch name {
+	case "cat", "echo", "printf", "mkdir", "ls", "wc", "head", "tail", "pwd", "true",
+		"grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack", "man", "which", "whereis", "type", "hash", "test", "[":
+		return true
+	default:
+		return false
 	}
 }
 

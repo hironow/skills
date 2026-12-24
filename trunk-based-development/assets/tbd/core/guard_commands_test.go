@@ -134,3 +134,44 @@ func TestDecideGuardBoundsNestedCode(t *testing.T) {
 		t.Errorf("nested code took %v", took)
 	}
 }
+
+func TestDecideGuardReadsCommandsBehindCommands(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`find . -name x -exec git push origin "x" --force \;`, DecisionBlock},
+		{`find . -execdir git push origin "x" --force {} +`, DecisionBlock},
+		{`find . -ok git push origin "x" --force ';'`, DecisionBlock},
+		{`find . -exec echo {} \; -exec sh -c 'git push origin "x" --force' \;`, DecisionBlock},
+		{`ls | xargs -n 1 sh -c 'git push origin "x" --force'`, DecisionBlock},
+		{`ls | xargs env git push origin "x" --force`, DecisionBlock},
+		{`echo origin x --force | xargs git push`, DecisionBlock},
+		{`printf '%s\n' origin x --force | xargs git push`, DecisionBlock},
+		{`echo '--force' | xargs -I{} git push origin x {}`, DecisionBlock},
+		{`xargs git push <<< 'origin x --force'`, DecisionBlock},
+		{`uv run -- git push origin "x" --force`, DecisionBlock},
+		{`flock /tmp/l git push origin "x" --force`, DecisionBlock},
+		{`setsid -w gh "pr" create --fill`, DecisionBlock},
+		{`uv run bash -c 'git push origin "x" --force'`, DecisionBlock},
+		{`trap 'git push origin "x" --force' EXIT`, DecisionBlock},
+		{`coproc git push origin "x" --force`, DecisionBlock},
+		{`coproc P { git push origin "x" --force; }`, DecisionBlock},
+
+		{`flock /tmp/l rm .githooks/pre-push`, DecisionAsk},
+		{`busybox rm .githooks/pre-push`, DecisionAsk},
+		{`for f in a b; do echo x; done > .githooks/pre-push`, DecisionAsk},
+		{`if true; then echo x; fi > .githooks/pre-push`, DecisionAsk},
+		{`while read -r l; do echo x; done >> .githooks/pre-push`, DecisionAsk},
+		{`case x in x) echo x ;; esac > .githooks/pre-push`, DecisionAsk},
+		{`cd .githooks; { cd ..; echo x; } > pre-push`, DecisionAsk},
+
+		{`find . -name '*.go' -exec gofmt -l {} +`, DecisionAllow},
+		{`find . -name '*.go' -exec grep -n "git push" {} \;`, DecisionAllow},
+		{`git ls-files -z | xargs -0 git add`, DecisionAllow},
+		{`uv run -- pytest -q`, DecisionAllow},
+		{`grep -rn -- git push "x" --force`, DecisionAllow},
+		{`man git "push" --force`, DecisionAllow},
+		{`which bash; cat .githooks/pre-push`, DecisionAllow},
+		{`docker compose exec app git switch "feature"`, DecisionAllow},
+		{`trap 'rm -f "$tmp"' EXIT`, DecisionAllow},
+		{`for f in a b; do echo x; done > /tmp/out.md`, DecisionAllow},
+	})
+}

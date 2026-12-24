@@ -232,6 +232,8 @@ type evalState struct {
 	texts            []string
 	codeDepth        int
 	codeBytes        int
+	xargsCommands    [][]Word
+	mayRunElsewhere  bool
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
@@ -410,6 +412,8 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		s.texts = append(s.texts, strings.ReplaceAll(joinWords(args, wordValue), `\n`, "\n"))
 	case "source", ".":
 		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
+	case "trap":
+		s.judgeShellCode(operands(args)[:min(1, len(operands(args)))])
 	case "xargs":
 		s.runsUnseenCode = true
 		s.judgeXargs(args)
@@ -422,6 +426,8 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 			s.cwdUnresolved = true
 			s.cdCount++
 		}
+	default:
+		s.judgeOperandCommand(commandName(s.goos, cmd.Value), args)
 	}
 }
 
@@ -470,11 +476,10 @@ func commandName(goos, word string) string {
 func findCommand(goos string, words []Word) (int, []Word) {
 	var wrappers []Word
 	wrapper := ""
-	reAssignment := regexp.MustCompile(patAssignment)
 	i := 0
 	for i < len(words) {
 		w := words[i].Value
-		if reAssignment.MatchString(w) {
+		if strings.Contains(w, "=") && regexp.MustCompile(patAssignment).MatchString(w) {
 			i++
 			continue
 		}
@@ -879,7 +884,7 @@ done:
 }
 
 func (s *evalState) checkRemoteOnlyName(name Word) {
-	if s.cwdUnresolved || name.HasExpansion || hasExpansionText(name.Value) {
+	if s.mayRunElsewhere || s.cwdUnresolved || name.HasExpansion || hasExpansionText(name.Value) {
 		return
 	}
 	dir := s.cwd
@@ -918,21 +923,32 @@ func (s *evalState) judgeXargs(args []Word) {
 	return
 found:
 	seg := args[i:]
+	s.xargsCommands = append(s.xargsCommands, seg)
 	idx, _ := findCommand(s.goos, seg)
-	if idx >= len(seg) || s.nameCommand(seg[idx:]) != "git" {
+	if idx < len(seg) && s.nameCommand(seg[idx:]) == "git" {
+		s.judgeGit(seg[idx+1:], true)
 		return
 	}
-	s.judgeGit(seg[idx+1:], true)
+	s.judgeRunCommand(seg)
 }
 
 func (s *evalState) judgeFind(args []Word) {
-	for _, a := range args {
+	start := len(args)
+	for i, a := range args {
 		switch a.Value {
-		case "-exec", "-execdir", "-ok", "-okdir", "-delete":
+		case "-delete":
 			s.runsUnseenCode = true
-			return
+		case "-exec", "-execdir", "-ok", "-okdir":
+			s.runsUnseenCode = true
+			start = min(start, i+1)
+		case ";", "+":
+			if i > start && (a.Value == ";" || args[i-1].Value == "{}") {
+				s.judgeRunCommand(args[start:i])
+				start = len(args)
+			}
 		}
 	}
+	s.judgeRunCommand(args[start:])
 }
 
 func (s *evalState) changeDirectory(args []Word) {

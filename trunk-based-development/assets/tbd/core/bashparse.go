@@ -182,11 +182,14 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 	}
 	var out []ScriptEvent
 	redirs := b.convertRedirects(st.Redirs)
-	switch cmd := st.Cmd.(type) {
-	case nil:
+	switch st.Cmd.(type) {
+	case *syntax.CallExpr, *syntax.DeclClause:
+	default:
 		if len(redirs) > 0 {
 			out = append(out, ScriptEvent{Kind: EventCommand, Redirects: redirs})
 		}
+	}
+	switch cmd := st.Cmd.(type) {
 	case *syntax.CallExpr:
 		for _, a := range cmd.Assigns {
 			b.scanNode(a)
@@ -200,14 +203,8 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
 		out = append(out, b.walkStmts(cmd.Stmts)...)
 		out = append(out, ScriptEvent{Kind: EventSubshellExit})
-		if len(redirs) > 0 {
-			out = append(out, ScriptEvent{Kind: EventCommand, Redirects: redirs})
-		}
 	case *syntax.Block:
 		out = append(out, b.walkStmts(cmd.Stmts)...)
-		if len(redirs) > 0 {
-			out = append(out, ScriptEvent{Kind: EventCommand, Redirects: redirs})
-		}
 	case *syntax.BinaryCmd:
 		out = append(out, b.walkStmt(cmd.X)...)
 		out = append(out, b.walkStmt(cmd.Y)...)
@@ -247,11 +244,14 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
 		out = append(out, b.walkStmt(cmd.Body)...)
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
+	case *syntax.CoprocClause:
+		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "coproc"}}})
+		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
+		out = append(out, b.walkStmt(cmd.Stmt)...)
+		out = append(out, ScriptEvent{Kind: EventSubshellExit})
+	case nil:
 	default:
 		b.scanNode(cmd)
-		if len(redirs) > 0 {
-			out = append(out, ScriptEvent{Kind: EventCommand, Redirects: redirs})
-		}
 	}
 	return out
 }
