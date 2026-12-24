@@ -34,6 +34,9 @@ func TestDecideGuardKnowsThatADirectoryCanBeMissing(t *testing.T) {
 		{`cd .githooks; if false; then f() { cd /tmp; }; fi; f; rm pre-push`, DecisionAsk},
 		{`cd .githooks; f() { cd /tmp; }; unset -f f; f; rm pre-push`, DecisionAsk},
 		{`cd .githooks; f() { cd /tmp; }; unset -f "$n"; f; rm pre-push`, DecisionAsk},
+		{`cd /none; ! cd .githooks && f() { :; } || rm pre-push`, DecisionAsk},
+		{`cd /none; ! cd .githooks && true | f() { :; } || rm pre-push`, DecisionAsk},
+		{`cd /none; ! cd .githooks && f() { :; } && g() { :; } || rm pre-push`, DecisionAsk},
 
 		{`cd .githooks; cd /none; cd /tmp; rm pre-push`, DecisionAllow},
 		{`cd .githooks; cd ..; rm notes.txt`, DecisionAllow},
@@ -52,6 +55,8 @@ func TestDecideGuardKnowsThatADirectoryCanBeMissing(t *testing.T) {
 		{`pushd "$x"; ls; popd; rm notes.txt; ls .githooks`, DecisionAllow},
 		{`pushd "$x"; pushd "$y"; popd; popd; rm notes.txt; ls .githooks`, DecisionAllow},
 		{`cd /none; rm notes.txt`, DecisionAllow},
+		{`cd .githooks; cd /none && f() { :; } | rm pre-push`, DecisionAllow},
+		{`cd .githooks; cd /none && f() { :; } && rm pre-push`, DecisionAllow},
 		{`cd /none; cd -; rm notes.txt`, DecisionAllow},
 		{`cd /none; git push origin HEAD:refs/heads/queue/x; rm notes.txt`, DecisionAllow},
 	} {

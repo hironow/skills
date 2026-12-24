@@ -51,6 +51,14 @@ func TestDecideGuardKnowsWhatFindReaches(t *testing.T) {
 func TestDecideGuardKnowsWhatAListOfFilesHolds(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`find . -name pre-push | xargs rm`, DecisionAsk},
+		{`D=$1; find $D -name pre-push | xargs rm`, DecisionAsk},
+		{`D=$X; find $D -name pre-push -delete`, DecisionAsk},
+		{`D=$(cat x); grep -rl hook $D | xargs sed -i s/a/b/`, DecisionAsk},
+		{`D=$X; f() { find $1 -name pre-push | xargs rm; }; f $D`, DecisionAsk},
+		{`for d in $dirs; do find $d -name pre-push | xargs rm; done`, DecisionAllow},
+		{`D=${1:-src}; find $D -name pre-push | xargs rm`, DecisionAllow},
+		{`D=$(mktemp -d); find $D -name pre-push | xargs rm`, DecisionAllow},
+		{`f() { local d=$1; find $d -name pre-push | xargs rm; }; f src`, DecisionAllow},
 		{`find "$d" -name '*.go' -exec gofmt -w {} +; ls .githooks`, DecisionAsk},
 		{`cd "$d"; find . -name '*.go' -exec gofmt -w {} +; ls .githooks`, DecisionAsk},
 		{`find . -name '*.go' -exec cp {} "$d" \;; ls .githooks`, DecisionAsk},

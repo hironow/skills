@@ -49,6 +49,8 @@ func TestDecideGuardJudgesAFunctionWhereItIsCalled(t *testing.T) {
 		{`f() { read D; }; f; rm "$D"; ls .githooks`, DecisionAsk},
 		{`while :; do f .githooks; f() { rm "$1/pre-push"; }; done`, DecisionAsk},
 		{`() { rm "$1/pre-push"; } .githooks`, DecisionAsk},
+		{`f() { rm "$1"; }; true || g() { f() { :; }; }; g; f .githooks/pre-push`, DecisionAsk},
+		{`f() { rm "$1"; } || g() { f() { :; }; }; g || f .githooks/pre-push`, DecisionAsk},
 	})
 }
 

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,8 @@ const (
 	maxRotations = 64
 
 	maxFunctionBodies = 16
+
+	patOnlyUnknown = `^(\$\w+|\$\(\))+$`
 )
 
 type shellFunction struct {
@@ -29,7 +32,7 @@ type functionCall struct {
 // takes the others away.
 func (s *evalState) defineFunction(name string, fn shellFunction, isCertain bool) {
 	s.hasOtherFunction = s.hasOtherFunction || s.codeDepth > 0 || fn.isAlias
-	if fn.isCertain = isCertain && s.codeDepth == 0; fn.isCertain {
+	if fn.isCertain = isCertain && s.codeDepth == 0 && s.openBodies == 0; fn.isCertain {
 		s.functions[name] = nil
 	}
 	if len(s.functions[name]) == maxFunctionBodies {
@@ -116,21 +119,39 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 // argumentLists returns the arguments with all words in their places, and
 // without the words of which nothing may be left.
 func argumentLists(args []Word) [][]string {
-	kept := slices.DeleteFunc(slices.Clone(args), func(w Word) bool { return w.wasSplit && w.HasExpansion && knownText(w) == "" })
+	kept := slices.DeleteFunc(slices.Clone(args), canBeEmpty)
 	if len(kept) == len(args) {
 		return [][]string{wordValues(args)}
 	}
 	return [][]string{wordValues(args), wordValues(kept)}
 }
 
-// mayVanish reports whether the shell can drop a word: only an expansion without
-// quotes stands in it, and its value can be empty. A loop gives its variable no
-// empty word. The body of a function counts where a call gives it its arguments.
+// mayVanish reports whether the shell can drop a word. The body of a function
+// counts where a call gives it its arguments.
 func (s *evalState) mayVanish(w Word) bool {
-	if !w.wasSplit || !w.HasExpansion || knownText(w) != "" || s.openBodies > 0 {
-		return false
+	return s.openBodies == 0 && canBeEmpty(w)
+}
+
+// canBeEmpty reports whether only expansions without quotes stand in a word. The
+// value of a variable can be one that is not known either, such as "$1".
+func canBeEmpty(w Word) bool {
+	return w.wasSplit && (w.HasExpansion && knownText(w) == "" || regexp.MustCompile(patOnlyUnknown).MatchString(w.Value))
+}
+
+// withLoopWords returns the words of a command. A loop gives its variable one
+// word each time, and never an empty one.
+func (s *evalState) withLoopWords(words []Word) []Word {
+	isLoopWord := func(w Word) bool {
+		return w.wasSplit && len(w.Expansions) == 1 && s.isLoopWord[w.Expansions[0].Name] && knownText(w) == ""
 	}
-	return !s.isLoopWord[strings.Trim(w.Value, "${}")]
+	if !slices.ContainsFunc(words, isLoopWord) {
+		return words
+	}
+	words = slices.Clone(words)
+	for i, w := range words {
+		words[i].wasSplit = w.wasSplit && !isLoopWord(w)
+	}
+	return words
 }
 
 // orCurrentDirectory adds the current directory to the places where a search

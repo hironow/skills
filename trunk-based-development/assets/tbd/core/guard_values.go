@@ -75,6 +75,7 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 		s.unknownNames[anyName] = splitsAnew
 	}
 	ev.Redirects = s.fillHeredocs(ev.Redirects)
+	ev.Words = s.withLoopWords(ev.Words)
 	words := slices.Clone(ev.Words)
 	for _, r := range ev.Redirects {
 		words = append(words, r.Target)

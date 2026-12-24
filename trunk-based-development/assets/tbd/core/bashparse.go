@@ -372,6 +372,7 @@ func joinsPipeline(link *syntax.BinaryCmd) bool {
 
 // listLinks returns the operators of a list from the last one to the first one.
 func listLinks(cmd *syntax.BinaryCmd) []*syntax.BinaryCmd {
+	cmd = leftToRight(cmd)
 	links := []*syntax.BinaryCmd{cmd}
 	for {
 		st := cmd.X
@@ -382,6 +383,60 @@ func listLinks(cmd *syntax.BinaryCmd) []*syntax.BinaryCmd {
 		cmd = inner
 		links = append(links, cmd)
 	}
+}
+
+// leftToRight returns a list in the order in which the shell reads it. The parser
+// takes `a && f() { b; } || c` as `a && (f() { b; } || c)`.
+func leftToRight(cmd *syntax.BinaryCmd) *syntax.BinaryCmd {
+	var before, last *syntax.Stmt
+	var link syntax.BinCmdOperator
+	join := func(x *syntax.Stmt, op syntax.BinCmdOperator, y *syntax.Stmt) *syntax.Stmt {
+		return &syntax.Stmt{Position: x.Position, Cmd: &syntax.BinaryCmd{Op: op, X: x, Y: y}}
+	}
+	for i, part := range partsOf(cmd) {
+		switch {
+		case i == 0:
+			last = part.command
+		case part.op != syntax.AndStmt && part.op != syntax.OrStmt:
+			last = join(last, part.op, part.command)
+		case before == nil:
+			before, link, last = last, part.op, part.command
+		default:
+			before, link, last = join(before, link, last), part.op, part.command
+		}
+	}
+	if before != nil {
+		last = join(before, link, last)
+	}
+	return last.Cmd.(*syntax.BinaryCmd)
+}
+
+// listPart is a command of a list with the operator in front of it.
+type listPart struct {
+	op      syntax.BinCmdOperator
+	command *syntax.Stmt
+}
+
+func partsOf(cmd *syntax.BinaryCmd) []listPart {
+	var parts []listPart
+	var add func(op syntax.BinCmdOperator, st *syntax.Stmt)
+	add = func(op syntax.BinCmdOperator, st *syntax.Stmt) {
+		list, isList := st.Cmd.(*syntax.BinaryCmd)
+		if fn, ok := st.Cmd.(*syntax.FuncDecl); ok {
+			if body, ok := fn.Body.Cmd.(*syntax.BinaryCmd); ok {
+				list, isList = liftFunction(fn, body), true
+			}
+		}
+		if !isList || len(st.Redirs) > 0 || st.Negated || st.Background || st.Coprocess {
+			parts = append(parts, listPart{op, st})
+			return
+		}
+		add(op, list.X)
+		add(list.Op, list.Y)
+	}
+	add(cmd.Op, cmd.X)
+	add(cmd.Op, cmd.Y)
+	return parts
 }
 
 // isFinal reports whether no command behind a statement runs after it. Outside
@@ -577,7 +632,7 @@ func (b *astBuilder) walkFor(cmd *syntax.ForClause) []ScriptEvent {
 func (b *astBuilder) walkFunction(cmd *syntax.FuncDecl) []ScriptEvent {
 	var out []ScriptEvent
 	if list, ok := cmd.Body.Cmd.(*syntax.BinaryCmd); ok {
-		return b.walkCommand(liftFunction(cmd, list), nil)
+		return b.walkList(liftFunction(cmd, list))
 	}
 	body := b.walkFunctionBody(cmd.Body)
 	out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
@@ -592,12 +647,12 @@ func (b *astBuilder) walkFunction(cmd *syntax.FuncDecl) []ScriptEvent {
 
 // liftFunction parts the body of a function from the commands behind it: the
 // parser takes `f() { a; } && b` as a function with the body `{ a; } && b`.
-func liftFunction(fn *syntax.FuncDecl, body *syntax.BinaryCmd) *syntax.Stmt {
+func liftFunction(fn *syntax.FuncDecl, body *syntax.BinaryCmd) *syntax.BinaryCmd {
 	list := *body
 	inner := *fn
 	inner.Body = body.X
 	list.X = &syntax.Stmt{Position: body.X.Position, Cmd: &inner}
-	return &syntax.Stmt{Position: fn.Position, Cmd: &list}
+	return &list
 }
 
 // walkLoop keeps the body of a loop together, because each pass sees what the

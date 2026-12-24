@@ -51,6 +51,8 @@ func TestDecideGuardReadsAScriptThatTheCommandWrites(t *testing.T) {
 		{`echo 'git push origin "x" --force' > "$S/a.sh"; bash "$S/a.sh"`, DecisionBlock},
 		{`echo 'rm .githooks/pre-push' > /tmp/a.sh; bash /tmp/a.sh`, DecisionAsk},
 		{`echo 'rm "$1"' > /tmp/a.sh; bash /tmp/a.sh .githooks/pre-push`, DecisionAsk},
+		{`set -- --force; echo 'git push origin x $1' > /tmp/a.sh; source /tmp/a.sh $D`, DecisionBlock},
+		{`set -- --force; echo 'git push origin x $1' > /tmp/a.sh; source /tmp/a.sh a`, DecisionAllow},
 		{"cat > /tmp/a.sh <<'EOF'\ngit push origin \"x\" \\\n  --force\nEOF\nbash /tmp/a.sh", DecisionBlock},
 		{"cat > /tmp/a.sh <<EOF\nf=--force\ngit push origin \"x\" \\$f\nEOF\ntimeout 5 bash /tmp/a.sh", DecisionBlock},
 		{"F=--force; cat > /tmp/f <<EOF\n$F\nEOF\ngit push origin \"x\" $(cat /tmp/f)", DecisionBlock},

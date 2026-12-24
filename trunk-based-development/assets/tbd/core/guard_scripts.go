@@ -115,8 +115,10 @@ func (s *evalState) runFile(file Word, args []Word, isSameShell bool) {
 			s.judgeCode(text)
 		default:
 			outer, knewArguments := s.current[argumentList], s.knowsArguments
-			s.replaceArguments(argumentLists(args), true)
-			s.knowsArguments = s.areArgumentsKnown(args)
+			lists := argumentLists(args)
+			keepsOuter := slices.ContainsFunc(lists, func(list []string) bool { return len(list) == 0 })
+			s.replaceArguments(lists, !keepsOuter)
+			s.knowsArguments = !keepsOuter && s.areArgumentsKnown(args)
 			s.judgeCode(text)
 			s.setCurrent(argumentList, outer, false)
 			s.knowsArguments = knewArguments
