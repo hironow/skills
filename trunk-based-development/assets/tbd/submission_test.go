@@ -20,21 +20,16 @@ type submittedRepo struct {
 }
 
 // submissionGH is a fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
-type submissionGH struct{ calls, approvals, comments, role, run, jobs, checkRuns, refs string }
+type submissionGH struct {
+	made                                                         queueLandRepo // the repository that each test gets a copy of
+	calls, approvals, comments, role, run, jobs, checkRuns, refs string
+}
 
 func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
 	t.Helper()
-	r := submittedRepo{queueLandRepo: newQueueLandRepo(t), submissionGH: gh}
+	r := submittedRepo{queueLandRepo: gh.made.copy(t), submissionGH: gh}
 	r.branch = "queue/" + fmt.Sprintf(branchFormat, r.verified[:12])
 	runGitOut(t, r.dir, "push", "--quiet", "origin", r.verified+":refs/heads/"+r.branch, ":refs/heads/queue/x")
-	now := time.Now().Unix()
-	if err := updateLine(r.dir, "queue/", func(l core.Line, _ []string) core.Line {
-		l, _, _ = l.Join("one", "", now, nil)
-		l, _, _ = l.Join("two", "", now, nil)
-		return l.Submit(1, r.verified, now)
-	}); err != nil {
-		t.Fatal(err)
-	}
 	writeFile(t, r.calls, "", 0o600)
 	writeFile(t, r.approvals, "[]", 0o600)
 	writeFile(t, r.comments, "[]", 0o600)
@@ -59,8 +54,16 @@ func (r submittedRepo) setRun(t *testing.T, status, conclusion string) {
 
 func newSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
+	made, now := newQueueLandRepo(t), time.Now().Unix()
+	if err := updateLine(made.dir, "queue/", func(l core.Line, _ []string) core.Line {
+		l, _, _ = l.Join("one", "", now, nil)
+		l, _, _ = l.Join("two", "", now, nil)
+		return l.Submit(1, made.verified, now)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
-	gh := submissionGH{calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), comments: filepath.Join(dir, "comments"), role: filepath.Join(dir, "role"), run: filepath.Join(dir, "run"), jobs: filepath.Join(dir, "jobs"), checkRuns: filepath.Join(dir, "check-runs"), refs: filepath.Join(dir, "refs")}
+	gh := submissionGH{made: made, calls: filepath.Join(dir, "calls"), approvals: filepath.Join(dir, "approvals"), comments: filepath.Join(dir, "comments"), role: filepath.Join(dir, "role"), run: filepath.Join(dir, "run"), jobs: filepath.Join(dir, "jobs"), checkRuns: filepath.Join(dir, "check-runs"), refs: filepath.Join(dir, "refs")}
 	t.Setenv("PATH", buildFakeGH(t, fmt.Sprintf(`package main
 
 import (

@@ -34,6 +34,20 @@ func newQueueLandRepo(t *testing.T) queueLandRepo {
 	return r
 }
 
+// copy gives a test its own repository in less time than the git commands that make one.
+func (r queueLandRepo) copy(t *testing.T) queueLandRepo {
+	t.Helper()
+	dir, bare := filepath.Join(t.TempDir(), "work"), filepath.Join(t.TempDir(), "remote.git")
+	for from, to := range map[string]string{r.dir: dir, r.bare: bare} {
+		if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGitOut(t, dir, "remote", "set-url", "origin", bare)
+	r.dir, r.bare = dir, bare
+	return r
+}
+
 func (r queueLandRepo) remoteRef(t *testing.T, ref string) string {
 	t.Helper()
 	sha, _, _ := strings.Cut(runGitOut(t, r.dir, "ls-remote", "origin", ref), "\t")
@@ -70,6 +84,7 @@ func main() {
 			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ] || { echo '"+reason+"' >&2; exit 1; }\n", 0o755)
 		}
 	}
+	made := newQueueLandRepo(t)
 	for _, tc := range []struct {
 		name       string
 		arrange    func(*testing.T, queueLandRepo)
@@ -135,7 +150,7 @@ func main() {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newQueueLandRepo(t)
+			r := made.copy(t)
 			if tc.arrange != nil {
 				tc.arrange(t, r)
 			}
