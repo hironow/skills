@@ -22,7 +22,7 @@ This skill enforces trunk-based development on GitHub with one trunk (`main`) an
 Two modes:
 
 - **Operating mode** — whenever you touch code in a repository that has `.tbd/config.yaml`, follow "Operating rules".
-- **Install mode** — for "adopt TBD", "make this trunk based", "stop using PRs", or "check TBD drift", begin at "Start here".
+- **Install mode** — for "adopt TBD", "make this trunk based", "stop using PRs", "check TBD drift", or "upgrade TBD", begin at "Start here".
 
 Speak Japanese with the user. The `tbd` CLI prints Japanese diagnostics.
 
@@ -223,11 +223,10 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 
 Upgrade a v2 repository in one commit, because the `tbd-*.yaml` workflows and the binary rely on each other's version:
 
-1. Get the new release's binary and `tbd.lock` as in "Start here", and, into another directory, the binary of the release that `.tbd/tbd.lock` still names.
-2. Run `tbd init` of each binary, with the repository's `--mode`, `--runs-on` and `--light-runs-on`, in an empty scratch Git repository of its own. The difference between the two is what the release changed.
-3. Replace `.tbd/tbd.lock` with the new one and run `tbd drift`. Copy each `TBD-DRIFT-CHANGED` and `TBD-DRIFT-MISSING` file from the new scratch repository, except two that hold the repository's own settings: in `.claude/settings.json` add or correct only the entry that the line names (copy the file when it is missing altogether), and correct `.tbd/config.yaml` by hand.
-4. `drift` cannot tell a stale workflow from a fitted one (both print `TBD-DRIFT-FITTED`, which does not count as drift), so take over what the release changed in each such file, and keep the repository's own changes. Delete the managed files that the new release dropped.
-5. Run the repository's own checks, and land the commit with a person's approval. Then an admin runs `tbd apply-github` when the release changed the GitHub settings, every clone runs `tbd setup`, and every machine updates its installed copy of this skill.
+1. From a clean checkout, run `bash .tbd/bin/tbd upgrade X.Y.Z` with the newest version ("Start here" says where the releases are). It checks the release against its lock, replaces the lock and the parts together, keeps the repository's own changes, runs `drift`, and lists what is left to do. It never commits or pushes. A release older than `0.1.0-rc.4` has no `upgrade`: there, get the new binary and its `tbd.lock` as in "Start here", and run that binary in the repository: `"$dir/tbd-linux-amd64" upgrade --lock "$dir/tbd.lock"`.
+   - Exit `0`: upgraded. Exit `1`: conflicts or drift are left. Exit `2`: it stopped, and nothing changed.
+2. Resolve each conflict that it names so that both the release's change and the repository's own survive, then run `bash .tbd/bin/tbd drift`. `drift` cannot tell a stale workflow from a fitted one, so also read the printed difference between each workflow and its template: only the repository's own changes belong in it.
+3. Run the repository's own checks, and land the lock and the parts as one commit with a person's approval. Then an admin runs `tbd apply-github` when the release changed the GitHub settings, every clone runs `tbd setup`, and every machine updates its installed copy of this skill.
 
 Verify managed files at any time (read-only):
 
@@ -243,7 +242,7 @@ bash .tbd/bin/tbd drift [--runs-on '<label>'] [--light-runs-on '<label>']
 
 - **Local / hooks:** `version`, `guard-tool`, `commit-msg`, `pre-push`, `check-commits`, `red-gate`, `build`, `land`, `release`.
 - **CI:** `build-needed`, `called-checks`, `external-check`, `queue-verify`, `queue-land`, `queue-reject`, `ask-approval`, `approve-requeue`, `trunk-policy`, `on-red`, `on-green`, `report-flaky`, `guard`, `audit`.
-- **Setup / maintenance:** `detect`, `init`, `setup`, `drift`, `apply-github`, `badge`.
+- **Setup / maintenance:** `detect`, `init`, `setup`, `drift`, `upgrade`, `apply-github`, `badge`.
 
 Workflow templates stay minimal: `tbd-queue.yaml`, `tbd-approve.yaml`, `tbd-trunk.yaml`, `tbd-guard.yaml`, and `tbd-audit.yaml` read `GITHUB_EVENT_PATH` directly inside `tbd` instead of interpolating untrusted fields such as `github.event.comment.body` into shell `run:` or `env:` blocks. Each job runs `.tbd/bin/ensure-gh` (pinned version and `sha256`, fail-closed exit `2`).
 
