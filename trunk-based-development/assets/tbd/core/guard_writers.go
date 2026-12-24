@@ -140,7 +140,7 @@ func (s *evalState) writeCopiedNames(target Word, files []Word) {
 		if s.collectOnly {
 			addAncestorDirs(s.goos, s.seenDirs, copied)
 		}
-		if repoRoot(s.goos, copied, s.dotGitDirs) != "" && isGuardPath(s.goos, copied, s.dotGitDirs) {
+		if s.repoRoot(copied) != "" && s.isGuardPath(copied) {
 			s.writesGuardrail = true
 		}
 	}
@@ -150,7 +150,7 @@ func (s *evalState) writeCopiedNames(target Word, files []Word) {
 func (s *evalState) judgePatches() {
 	for _, text := range s.texts {
 		for _, m := range regexp.MustCompile(patPatchedFile).FindAllStringSubmatch(text, -1) {
-			if pathPattern(s.goos, patGuardPath).MatchString(strings.TrimSpace(m[1])) {
+			if s.guardPath.MatchString(strings.TrimSpace(m[1])) {
 				s.writesGuardrail = true
 			}
 		}

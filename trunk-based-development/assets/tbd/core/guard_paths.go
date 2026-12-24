@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path"
 	"regexp"
 	"strings"
 )
@@ -9,8 +10,20 @@ const (
 	patGuardPath = `(^|/)(\.githooks|\.claude)(/|$)|(^|/)\.tbd/bin(/|$)|(^|/)\.tbd/(config|config\.yaml|tbd\.lock|quarantine)$|(^|/)\.github/workflows(/|$)|(^|/)\.(tbd|github)/?$|(^|/)\.git/(config$|hooks(/|$))`
 	patWorktree  = `(^|/)\.claude/worktrees/[^/]+$`
 	patFallback  = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
-	patDataFile  = `\.(md|txt|json|jsonl|yaml|csv|log|diff|patch)$`
 )
+
+// guardPaths tells which paths belong to the guard rails. It holds its patterns
+// ready, because one command can name thousands of paths.
+type guardPaths struct {
+	goos       string
+	dotGitDirs map[string]bool
+	guardPath  *regexp.Regexp
+	worktree   *regexp.Regexp
+}
+
+func newGuardPaths(goos string, dotGitDirs map[string]bool) guardPaths {
+	return guardPaths{goos: goos, dotGitDirs: dotGitDirs, guardPath: pathPattern(goos, patGuardPath), worktree: pathPattern(goos, patWorktree)}
+}
 
 // ignoresCase reports whether the system's usual file system finds a file by
 // its name in any letter case.
@@ -62,7 +75,10 @@ func slashPath(goos, p string) string {
 	if goos != "windows" {
 		return p
 	}
-	return regexp.MustCompile(`\\+`).ReplaceAllString(p, "/")
+	for strings.Contains(p, `\\`) {
+		p = strings.ReplaceAll(p, `\\`, `\`)
+	}
+	return strings.ReplaceAll(p, `\`, "/")
 }
 
 func isAbsOrTilde(goos, p string) bool {
@@ -116,16 +132,14 @@ func resolvePath(goos, cwd, target string) string {
 	return strings.Join(kept, "/")
 }
 
-func repoRoot(goos, p string, dotGitDirs map[string]bool) string {
-	reWorktree := pathPattern(goos, patWorktree)
-	reGuardPath := pathPattern(goos, patGuardPath)
+func (g guardPaths) repoRoot(p string) string {
 	dir := parentDir(p)
 	root := ""
 	for dir != "" {
-		if dotGitDirs[dir] {
+		if g.dotGitDirs[dir] {
 			if root != "" {
 				inside := strings.TrimPrefix(root, strings.TrimSuffix(dir, "/")+"/")
-				if reWorktree.MatchString(inside) || !reGuardPath.MatchString(inside+"/") {
+				if g.worktree.MatchString(inside) || !g.guardPath.MatchString(inside+"/") {
 					return root
 				}
 			}
@@ -133,20 +147,20 @@ func repoRoot(goos, p string, dotGitDirs map[string]bool) string {
 		}
 		dir = parentDir(dir)
 	}
-	if root != "" && !reWorktree.MatchString(root) && reGuardPath.MatchString(strings.TrimSuffix(parentDir(root), "/")+"/") {
+	if root != "" && !g.worktree.MatchString(root) && g.guardPath.MatchString(strings.TrimSuffix(parentDir(root), "/")+"/") {
 		return ""
 	}
 	return root
 }
 
-func isGuardPath(goos, p string, dotGitDirs map[string]bool) bool {
+func (g guardPaths) isGuardPath(p string) bool {
 	rel := p
-	if isAbsPath(goos, p) {
-		if root := repoRoot(goos, p, dotGitDirs); root != "" {
+	if isAbsPath(g.goos, p) {
+		if root := g.repoRoot(p); root != "" {
 			rel = strings.TrimPrefix(p, strings.TrimSuffix(root, "/")+"/")
 		}
 	}
-	return pathPattern(goos, patGuardPath).MatchString(rel)
+	return g.guardPath.MatchString(rel)
 }
 
 func isNonDataPath(goos, resolved string) bool {
@@ -159,12 +173,17 @@ func isNonDataPath(goos, resolved string) bool {
 	if strings.Contains(resolved, "/.") {
 		return true
 	}
-	return !regexp.MustCompile(patDataFile).MatchString(resolved)
+	switch path.Ext(resolved) {
+	case ".md", ".txt", ".json", ".jsonl", ".yaml", ".csv", ".log", ".diff", ".patch":
+		return false
+	default:
+		return true
+	}
 }
 
-func mentionsGuardPath(goos, cmd string) bool {
+func (g guardPaths) mentionsGuardPath(cmd string) bool {
 	cmd = regexp.MustCompile(patFallback).ReplaceAllString(cmd, " ")
-	fields := strings.FieldsFunc(slashPath(goos, cmd), func(r rune) bool {
+	fields := strings.FieldsFunc(slashPath(g.goos, cmd), func(r rune) bool {
 		switch r {
 		case ' ', '\t', '\n', '\r', '"', '\'', '`', ';', '|', '&', '<', '>', '(', ')', '=', '{', '}', ',':
 			return true
@@ -172,9 +191,8 @@ func mentionsGuardPath(goos, cmd string) bool {
 			return false
 		}
 	})
-	reGuardPath := pathPattern(goos, patGuardPath)
 	for _, f := range fields {
-		if reGuardPath.MatchString(f) || reGuardPath.MatchString(resolvePath(goos, "", f)) {
+		if g.guardPath.MatchString(f) || g.guardPath.MatchString(resolvePath(g.goos, "", f)) {
 			return true
 		}
 	}

@@ -100,9 +100,8 @@ func (s *evalState) noteFilledText(words []Word) {
 	if idx < len(words) && isUnknownCommand(commandName(s.goos, words[idx].Value)) {
 		s.commandLines = append(s.commandLines, joinWords(words[idx:], wordSource))
 	}
-	reHumanText := regexp.MustCompile(patHumanTrailer + "|" + patHumanComment)
 	for _, w := range words {
-		if len(w.Expansions) == 0 && w.wasFilled && reHumanText.MatchString(w.Value) {
+		if len(w.Expansions) == 0 && w.wasFilled && s.humanText.MatchString(w.Value) {
 			s.commandLines = append(s.commandLines, w.Value)
 		}
 	}

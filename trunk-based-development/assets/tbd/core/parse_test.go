@@ -361,20 +361,20 @@ func TestGuardPathsWindows(t *testing.T) {
 		"C:/dev/.claude/worktrees/w": true,
 		"C:/outside/.github":         true,
 	}
-	if isGuardPath("windows", "C:/dev/.claude/worktrees/w/src/app.py", dotGit) {
+	if newGuardPaths("windows", dotGit).isGuardPath("C:/dev/.claude/worktrees/w/src/app.py") {
 		t.Error("expected worktree file to be allowed")
 	}
-	if !isGuardPath("windows", "C:/dev/.claude/worktrees/w/.githooks/pre-push", dotGit) {
+	if !newGuardPaths("windows", dotGit).isGuardPath("C:/dev/.claude/worktrees/w/.githooks/pre-push") {
 		t.Error("expected worktree hook to be guarded")
 	}
-	if isGuardPath("windows", "C:/outside/.github/ci.yaml", dotGit) {
+	if newGuardPaths("windows", dotGit).isGuardPath("C:/outside/.github/ci.yaml") {
 		t.Error("expected standalone .github repo file to be allowed")
 	}
 	rootDotGit := map[string]bool{"C:/": true}
-	if !isGuardPath("windows", "C:/.githooks/pre-push", rootDotGit) {
+	if !newGuardPaths("windows", rootDotGit).isGuardPath("C:/.githooks/pre-push") {
 		t.Error("expected drive-root repo hook to be guarded")
 	}
-	if isGuardPath("windows", "C:/app.go", rootDotGit) {
+	if newGuardPaths("windows", rootDotGit).isGuardPath("C:/app.go") {
 		t.Error("expected drive-root repo file to be allowed")
 	}
 	if isNonDataPath("windows", "C:/work/dev/notes.md") {

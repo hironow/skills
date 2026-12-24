@@ -180,7 +180,7 @@ func DecideGuard(in GuardInput) GuardDecision {
 		return GuardDecision{Kind: DecisionAllow}
 	case isEditTool(in.ToolName):
 		resolved := resolvePath(in.GOOS, "", in.FilePath)
-		if isGuardPath(in.GOOS, resolved, in.DotGitDirs) {
+		if newGuardPaths(in.GOOS, in.DotGitDirs).isGuardPath(resolved) {
 			return askDecision("TBD のガードレール（" + in.FilePath + "）を変更しようとしている。人が確認し、コミットには人が Reviewed-by: を付ける")
 		}
 		return GuardDecision{Kind: DecisionAllow}
@@ -218,7 +218,7 @@ func decideBash(in GuardInput) GuardDecision {
 		return askDecision(guardrailChangeReason)
 	}
 	if s.runsUnseenCode || s.targetUnresolved || in.Script.TooLarge {
-		if s.visitsGuardrail || mentionsGuardPath(in.GOOS, in.Command) {
+		if s.visitsGuardrail || s.mentionsGuardPath(in.Command) {
 			return askDecision(guardrailChangeReason)
 		}
 	}
@@ -255,8 +255,8 @@ type gitFacts struct {
 
 type evalState struct {
 	gitFacts
-	goos             string
-	dotGitDirs       map[string]bool
+	guardPaths
+	humanText        *regexp.Regexp
 	remoteBranches   map[RemoteBranchKey]string
 	collectOnly      bool
 	seenDirs         map[string]bool
@@ -295,8 +295,8 @@ type evalState struct {
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
 	return &evalState{
-		goos:           in.GOOS,
-		dotGitDirs:     in.DotGitDirs,
+		guardPaths:     newGuardPaths(in.GOOS, in.DotGitDirs),
+		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
 		remoteBranches: in.RemoteBranches,
 		collectOnly:    collectOnly,
 		seenDirs:       make(map[string]bool),
@@ -319,7 +319,7 @@ func (s *evalState) initCWD(cwd string) {
 		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
 		return
 	}
-	if isGuardPath(s.goos, s.cwd+"/", s.dotGitDirs) {
+	if s.isGuardPath(s.cwd + "/") {
 		s.visitsGuardrail = true
 	}
 }
@@ -402,7 +402,7 @@ func (s *evalState) writeTarget(w Word) {
 		addAncestorDirs(s.goos, s.seenDirs, resolved)
 		return
 	}
-	if isGuardPath(s.goos, resolved, s.dotGitDirs) {
+	if s.isGuardPath(resolved) {
 		s.writesGuardrail = true
 	}
 	if isNonDataPath(s.goos, resolved) {
@@ -426,7 +426,7 @@ func (s *evalState) enterDirectory(w Word) {
 		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
 		return
 	}
-	if isGuardPath(s.goos, s.cwd+"/", s.dotGitDirs) {
+	if s.isGuardPath(s.cwd + "/") {
 		s.visitsGuardrail = true
 	}
 }

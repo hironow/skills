@@ -240,10 +240,14 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"long list":           "a=(" + strings.Repeat("a ", 8000) + ")\n" + strings.Repeat("git add \"${a[@]}\"\n", 500),
 		"many values":         manyValues + "; do :; done\n" + strings.Repeat("x="+strings.Repeat("$a", 1000)+"\n", 5),
 		"many values in push": manyValues + "; do\n" + strings.Repeat("git push origin $a\n", 2000) + "done",
+		"many copied files":   strings.Repeat("cp"+strings.Repeat(" a", 7000)+" .\n", 4),
+		"many linked files":   "ln" + strings.Repeat(" a", 8000) + " .",
+		"many unpacked files": strings.Repeat("tar x"+strings.Repeat(" a", 7000)+"\n", 4),
+		"many removed files":  strings.Repeat("rm"+strings.Repeat(" a", 7000)+"\n", 4),
 		"many texts":          strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
 		start := time.Now()
-		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)}
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
 		ResolveGuardLookups(in)
 		DecideGuard(in)
 		if took := time.Since(start); took > time.Second {
