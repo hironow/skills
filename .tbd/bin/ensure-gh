@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+fail() { printf 'ensure-gh: %s\n' "$*" >&2; exit 2; }
+if command -v gh >/dev/null 2>&1; then gh --version | head -n1; exit 0; fi
+ver="2.106.0"
+case "$(uname -m)" in
+  x86_64|amd64)
+    arch=amd64
+    sha="a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033"
+    ;;
+  aarch64|arm64)
+    arch=arm64
+    sha="5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67"
+    ;;
+  *) fail "unsupported arch: $(uname -m)" ;;
+esac
+[[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fail "sha256 is not pinned for linux_${arch}"
+name="gh_${ver}_linux_${arch}"
+dir="${RUNNER_TEMP:-/tmp}/tbd-gh-${ver}"
+url="https://github.com/cli/cli/releases/download/v${ver}/${name}.tar.gz"
+mkdir -p "$dir" || fail "cannot create temp dir"
+tmp=$(mktemp "${dir}/.${name}.XXXXXX") || fail "cannot create temp file"
+trap 'rm -f "$tmp"' EXIT
+curl -fsSL -o "$tmp" "$url" || fail "download failed: ${url}"
+if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp" | awk '{print $1}')
+elif command -v shasum >/dev/null 2>&1; then got=$(shasum -a 256 "$tmp" | awk '{print $1}')
+else fail "sha256sum or shasum is required"; fi
+[ "$got" = "$sha" ] || fail "sha256 mismatch for ${name}.tar.gz"
+tar -xzf "$tmp" -C "$dir" || fail "extract failed"
+rm -f "$tmp"
+trap - EXIT
+echo "${dir}/${name}/bin" >> "${GITHUB_PATH:-/dev/null}"
+"${dir}/${name}/bin/gh" --version | head -n1

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+fail() { printf 'tbd: %s\n' "$*" >&2; exit 2; }
+if [ -n "${TBD_BIN:-}" ] && [ -z "${TBD_AGENT:-}" ] && [ -z "${CLAUDECODE:-}" ]; then
+  [ -x "$TBD_BIN" ] || fail "TBD_BIN is not executable: $TBD_BIN"
+  exec "$TBD_BIN" "$@"
+fi
+root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "not inside a git repository"
+lock="$root/.tbd/tbd.lock"
+[ -f "$lock" ] || fail "missing $lock"
+case "$(uname -s)" in
+  Linux) os=linux; ext="" ;;
+  Darwin) os=darwin; ext="" ;;
+  MINGW*|MSYS*|CYGWIN*) os=windows; ext=".exe" ;;
+  *) fail "unsupported OS: $(uname -s)" ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) fail "unsupported arch: $(uname -m)" ;;
+esac
+parsed=$(awk -v key="sha256_${os}_${arch}" '
+  { sub(/\r$/, "") }
+  /^[[:space:]]*($|#)/ { next }
+  !/^[a-z0-9_]+=[A-Za-z0-9._\/+-]+$/ { exit 2 }
+  { i = index($0, "="); k = substr($0, 1, i - 1); v = substr($0, i + 1) }
+  k != "version" && k != "release_repo" && k != "tag_prefix" &&
+    k != "sha256_linux_amd64" && k != "sha256_linux_arm64" &&
+    k != "sha256_darwin_arm64" && k != "sha256_windows_amd64" { exit 2 }
+  seen[k]++ { exit 2 }
+  { val[k] = v }
+  END {
+    if (!val["version"] || !val["release_repo"] || !val["tag_prefix"] || !val[key]) exit 2
+    if (val[key] !~ /^[0-9a-f]{64}$/) exit 2
+    printf "%s\n%s\n%s\n%s\n", val["version"], val["release_repo"], val["tag_prefix"], val[key]
+  }' "$lock") || fail "invalid $lock"
+IFS=$'\n' read -r -d '' ver repo prefix sha < <(printf '%s\0' "$parsed") || true
+[ -n "${sha:-}" ] || fail "missing digest for ${os}/${arch}"
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/tbd/${ver}/${sha}"
+bin="${dir}/tbd${ext}"
+if [ ! -x "$bin" ]; then
+  mkdir -p "$dir" || fail "cannot create cache dir"
+  tmp=$(mktemp "${dir}/.tbd.XXXXXX") || fail "cannot create temp file"
+  trap 'rm -f "$tmp"' EXIT
+  url="https://github.com/${repo}/releases/download/${prefix}${ver}/tbd-${os}-${arch}${ext}"
+  curl -fsSL -o "$tmp" "$url" || fail "download failed: ${url}"
+  if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp" | awk '{print $1}')
+  elif command -v shasum >/dev/null 2>&1; then got=$(shasum -a 256 "$tmp" | awk '{print $1}')
+  else fail "sha256sum or shasum is required"; fi
+  [ "$got" = "$sha" ] || fail "sha256 mismatch for tbd-${os}-${arch}${ext}"
+  chmod 0755 "$tmp" || fail "cannot chmod binary"
+  mv -f "$tmp" "$bin" || fail "cannot install binary"
+  trap - EXIT
+fi
+exec "$bin" "$@"

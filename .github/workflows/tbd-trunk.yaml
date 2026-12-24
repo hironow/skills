@@ -1,7 +1,5 @@
 name: tbd-trunk
-# trunk に入った後の検証。queue モードは land ジョブが起動し、事後ステージ（TBD_POSTLAND_CMD）を走らせる。
-# direct モードは trunk への全 push でフルビルドする。赤なら作者に通知して自動 revert、
-# 緑なら last-green を前進させる。
+# Post-land verification on trunk and release branches; advances refs/tbd/last-green or auto-reverts.
 on:
   push:
     branches: [main, "release/**"]
@@ -13,7 +11,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: tbd-trunk-${{ github.sha }} # SHA ごとなので互いに取り消し合わない
+  group: tbd-trunk-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -22,19 +20,18 @@ jobs:
     timeout-minutes: 30
     outputs:
       flaky: ${{ steps.build.outputs.flaky }}
+      judged: ${{ steps.build.outputs.judged }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
-      # ツールチェーンは入れない: queue モードで TBD_POSTLAND_CMD が空なので使わず、入れると導入の一時的な失敗が
-      # 緑のコミットの自動 revert を招く。事後ステージか direct モードにするときに tbd-queue.yaml と同じ手順を足す
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
+      # No toolchain: build.postland_cmd is empty, and a failed install here would leave a green commit without a result.
+      # Add the steps from tbd-queue.yaml when a post-land command is set.
       - name: Post-land build
         id: build
-        run: bash .tbd/bin/build.sh postland
+        run: bash .tbd/bin/tbd build postland
 
   policy:
     if: github.event_name == 'push' && github.ref_name == 'main'
@@ -45,54 +42,36 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
       - name: Check pushed commits
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          FORCED: ${{ github.event.forced }}
-        run: |
-          if [[ $BEFORE =~ ^0+$ ]]; then range=("$AFTER" -n 1); else range=("$BEFORE..$AFTER"); fi
-          # TBD を持ち込む push（直前の trunk に .tbd/config が無い）は、導入手順の人のレビューで確認済み
-          if [[ ! $BEFORE =~ ^0+$ ]] && ! git cat-file -e "$BEFORE:.tbd/config" 2>/dev/null; then
-            echo "TBD を導入する push。ポリシーは導入時の人のレビュー（Reviewed-by か導入 PR）で確認済みとして見ない"; exit 0
-          fi
-          rc=0
-          bash .tbd/bin/check-commits.sh "${range[@]}" > policy.txt 2>&1 || rc=$?
-          if [ "$FORCED" = true ]; then echo "✗ trunk への force push" >> policy.txt; rc=1; fi
-          cat policy.txt
-          if [ "$rc" -ne 0 ]; then
-            { echo "### ✗ TBD ポリシー違反"; echo '```'; cat policy.txt; echo '```'; } > body.md
-            gh api "repos/$GITHUB_REPOSITORY/commits/$AFTER/comments" -F body=@body.md > /dev/null
-            exit 1
-          fi
+        run: bash .tbd/bin/tbd trunk-policy
 
   red:
     needs: build
-    if: failure() && needs.build.result == 'failure'
+    # A job that times out ends as cancelled, not as failure.
+    if: always() && needs.build.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # revert を push するので checkout の認証情報を残す
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
+      - name: Tell people that the check gave no result
+        if: needs.build.result != 'failure' || needs.build.outputs.judged != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
+        run: bash .tbd/bin/tbd on-red no-result
       - name: Notify and auto-revert
+        if: needs.build.result == 'failure' && needs.build.outputs.judged == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RED_SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
           AUTO_REVERT: ${{ vars.TBD_AUTO_REVERT || 'true' }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash .tbd/bin/on-red.sh
+        run: bash .tbd/bin/tbd on-red
 
   green:
     needs: build
@@ -100,24 +79,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # last-green タグを push するので checkout の認証情報を残す
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
       - name: Advance last-green
         env:
           GH_TOKEN: ${{ github.token }}
-          GREEN_SHA: ${{ github.sha }}
-        run: bash .tbd/bin/on-green.sh
+        run: bash .tbd/bin/tbd on-green
       - name: Report flaky test
         if: needs.build.outputs.flaky == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
           STAGE: postland
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash .tbd/bin/report-flaky.sh
+        run: bash .tbd/bin/tbd report-flaky

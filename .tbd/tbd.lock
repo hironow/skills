@@ -1,0 +1,8 @@
+# Managed by tbd. Do not edit manually.
+version=0.1.0-rc.3
+release_repo=hironow/skills
+tag_prefix=tbd/v
+sha256_linux_amd64=67cff197ce79f6e18ad559ef62ce8299d835fda2588091fec3c9198bd10d502b
+sha256_linux_arm64=81ca3eb2d1cf138058c169e2c305d903d4756d7beb24294a2afde79a01971dff
+sha256_darwin_arm64=2a5363e0dab37519f9972764d34229e2396896efb74f15972f22728719856bce
+sha256_windows_amd64=058006ea34bbc36df9623145dc086aee54c629f77b5f086a337cab66c928f473

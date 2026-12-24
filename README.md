@@ -1,5 +1,7 @@
 # skills
 
+![trunk-based: queue](.tbd/badge.svg) [![tbd-trunk](https://github.com/hironow/skills/actions/workflows/tbd-trunk.yaml/badge.svg)](https://github.com/hironow/skills/actions/workflows/tbd-trunk.yaml)
+
 A personal collection of agent skills: 44 skills, one directory each, with a `SKILL.md` (YAML frontmatter plus instructions) and, where useful, `references/`, `templates/`, `assets/`, or `scripts/`. They follow the [Agent Skills](https://agentskills.io/specification) layout and are read by Claude Code, pi, Codex, and Gemini. The top-level `scripts/`, `tests/`, and `docs/` directories are not skills; they hold the maintenance tooling (see [Maintaining](#maintaining)) and the repository docs.
 
 ## How this repository is used
@@ -20,8 +22,8 @@ Third-party skills are not vendored here; they are declared in the same lock. Th
 
 ## Changing a skill
 
-1. Work on `main` (no branches; run `bash .tbd/bin/setup-local.sh` once after cloning), edit, and run `just check` (see [Maintaining](#maintaining)). After adding, removing, or re-sourcing a skill, run `just readme-index` and commit the regenerated tables with the change.
-2. Land small commits that reference an issue with `git land` (`.tbd/bin/land.sh`): it pushes to a `queue/*` ref, CI (`tbd-verify`) runs the same `just check` on that exact commit, and a bot fast-forwards `main`. This repository uses trunk-based development: no pull requests, and `main` is not pushed to directly. Commits that touch a path in `TBD_SENSITIVE_PATHS` (`.tbd/config`) or exceed the size limit need the owner's approval: they wait in the queue until the owner comments `/tbd approve <sha>` on the issue, unless the owner already added a `Reviewed-by:` trailer (plus `TBD-Large-Change:` for size).
+1. Work on `main` (no branches; run `bash .tbd/bin/tbd setup` once after cloning), edit, and run `just check` (see [Maintaining](#maintaining)). After adding, removing, or re-sourcing a skill, run `just readme-index` and commit the regenerated tables with the change.
+2. Land small commits that reference an issue with `git land` (`.tbd/bin/tbd land`): it pushes to a `queue/*` ref, CI (`tbd-verify`) runs the same `just check` on that exact commit, and a bot fast-forwards `main`. This repository uses trunk-based development: no pull requests, and `main` is not pushed to directly. Commits that touch a path in `policy.sensitive_paths` (`.tbd/config.yaml`) or exceed the size limit need the owner's approval: they wait in the queue until the owner comments `/tbd approve <sha>` (all 40 digits) on the issue, unless the owner already added a `Reviewed-by:` trailer (plus `TBD-Large-Change:` for size).
 3. In dotfiles run `just skills-update` (store refresh + re-place); `just audit-consumers` here shows whether every home resolves to the new bytes.
 4. When a skill overlaps with an installed third-party skill, compare the two (`just compare <fork> <upstream-clone>`, then an independent reader) and keep one, or make the two descriptions mutually exclusive.
 

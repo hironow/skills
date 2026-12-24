@@ -1,11 +1,9 @@
 name: tbd-queue
-# コミットキュー: queue/* に出されたコミットを検証し、通ったものだけで trunk を早送りする（bot が唯一の反映者）。
-# trunk の ruleset が required status check「tbd-verify」を要求するので、検証されていないコミットは trunk に入れない。
-# runner ラベル / timeout-minutes / SHA pin は m4k3-co の規約（consume-hub-actions）。個人リポジトリでは install.sh が ubuntu-latest に置き換える。
+# Commit queue: verifies queue/* commits and fast-forwards trunk on success.
 on:
   push:
     branches: ["queue/**"]
-  workflow_dispatch: # 自動 revert や /tbd approve（tbd-approve）の後など、GITHUB_TOKEN から queue の検証をやり直すのに使う
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,11 +12,11 @@ permissions:
 
 jobs:
   tbd-verify:
-    name: tbd-verify # trunk の ruleset が要求するチェック名。変えるなら apply-github.sh も合わせる
+    name: tbd-verify
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env: # ci.yaml と同じ: uv の index を PyPI に固定する
+    env: # pin uv's index to PyPI
       UV_INDEX: ""
       UV_EXTRA_INDEX_URL: ""
       UV_FIND_LINKS: ""
@@ -28,17 +26,16 @@ jobs:
       flaky: ${{ steps.build.outputs.flaky }}
       awaiting: ${{ steps.policy.outputs.awaiting }}
       approve: ${{ steps.policy.outputs.approve }}
-      judged: ${{ steps.judged.outputs.judged }}
+      reasons: ${{ steps.policy.outputs.reasons }}
+      judged: ${{ steps.policy.outputs.judged == 'true' || steps.build.outputs.judged == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
-      # ツールチェーン（ci.yaml と同じ）: uv は公式インストーラ、just は uv tool で入れる（ubuntu の apt 版は古い）
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
+      # uv from its official installer, just from uv (Ubuntu's apt version is too old)
       - name: Install uv and just
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -50,43 +47,32 @@ jobs:
         id: policy
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/queue-verify.sh
+        run: bash .tbd/bin/tbd queue-verify
       - name: Build
         id: build
-        run: bash .tbd/bin/build.sh verify
-      # 合格でも不合格でも、検証が結果を出したらここまで来る。ランナーが途中で落ちると来ない。
-      # reject は、これが無い失敗を「不合格」ではなく「結果が出なかった」として扱う
-      - name: Verdict reached
-        id: judged
-        if: always()
-        run: echo "judged=true" >> "$GITHUB_OUTPUT"
+        run: bash .tbd/bin/tbd build verify
 
   land:
     needs: tbd-verify
+    if: ${{ !cancelled() && needs.tbd-verify.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # trunk を早送りし queue を消すので checkout の認証情報を残す
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
       - name: Fast-forward trunk
         env:
           GH_TOKEN: ${{ github.token }}
-          LAND_SHA: ${{ github.sha }}
-        run: bash .tbd/bin/queue-land.sh
+        run: bash .tbd/bin/tbd queue-land
       - name: Report flaky test
         if: needs.tbd-verify.outputs.flaky == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
           STAGE: queue
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash .tbd/bin/report-flaky.sh
+        run: bash .tbd/bin/tbd report-flaky
 
   reject:
     needs: tbd-verify
@@ -95,47 +81,24 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
+        with:
+          fetch-depth: 0
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
       - name: Drop the queue entry and tell the author
         if: needs.tbd-verify.outputs.awaiting != 'true' && needs.tbd-verify.outputs.judged == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          git push --quiet origin --delete "refs/heads/$GITHUB_REF_NAME" || true
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
-            -f body="✗ queue（\`$GITHUB_REF_NAME\`）で不合格のため trunk に入れなかった: $RUN_URL" > /dev/null || true
-      # 検証が結果を出す前に止まった（ランナーの喪失など）なら、不合格にせず queue を残す。やり直すかは人が決める
-      # （自動ではやり直さない: 資源を使い切ってランナーが落ちる不具合を隠さないため）
+        run: bash .tbd/bin/tbd queue-reject drop
       - name: Keep the queue entry when the check gave no result
         if: needs.tbd-verify.outputs.judged != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
-            -f body="⚠ queue（\`$GITHUB_REF_NAME\`）の検証が結果を出す前に止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから \`gh run rerun $GITHUB_RUN_ID --failed\` で検証をやり直す: $RUN_URL" > /dev/null || true
-      # 人の承認待ちだけなら queue を残し、コミットが参照する issue に承認の仕方を書く（同じコミットは 1 回だけ）
+        run: bash .tbd/bin/tbd queue-reject no-result
       - name: Keep the queue entry and ask for approval
         if: needs.tbd-verify.outputs.awaiting == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVE: ${{ needs.tbd-verify.outputs.approve }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SERVER: ${{ github.server_url }}
-        run: |
-          while read -r sha issues; do
-            [ -n "$sha" ] || continue
-            short=${sha:0:7}
-            for n in $issues; do
-              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" --paginate --jq '.[].body' |
-                grep -q "TBD-AWAITING-APPROVAL $short" && continue
-              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="⏳ 人の承認待ち（TBD-AWAITING-APPROVAL $short）
-          コミット: $SERVER/$GITHUB_REPOSITORY/commit/$sha （queue: \`$GITHUB_REF_NAME\`、検証: $RUN_URL）
-          admin / maintain の人が差分を確認し、承認するなら次の 1 行だけをこの issue にコメントする。queue の検証をやり直して trunk に入る。
-          /tbd approve $short" > /dev/null
-            done
-          done <<<"$APPROVE"
+          REASONS: ${{ needs.tbd-verify.outputs.reasons }}
+        run: bash .tbd/bin/tbd ask-approval

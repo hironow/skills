@@ -1,67 +1,33 @@
 name: tbd-approve
-# 人の承認: issue に「/tbd approve <sha>」とコメントしたら、そのコミットを含む queue の検証をやり直す。
-# 承認者の権限（admin / maintain）は tbd-verify（check-commits.sh）が確かめる。ここは検証を起動し直すだけで、何も書き換えない。
+# Re-runs failed awaiting-only queue runs when an approval comment arrives.
 on:
   issue_comment:
     types: [created]
+  workflow_run:
+    workflows: [tbd-queue]
+    types: [completed]
 
 permissions:
   contents: read
   actions: write
+  issues: write
 
 jobs:
   requeue:
-    if: ${{ contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User' }} # 書式の判定は lib.sh の approval_sha
+    if: >-
+      ${{ (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' && startsWith(github.event.workflow_run.head_branch, 'queue/')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # 承認前の検証が終わるのを最大 25 分待つ
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
           sparse-checkout: .tbd
-      - name: Ensure gh # ランナーに gh が無いことがある（m4k3-co のプールなど）
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
+      - name: Re-run the queue entry whose check waits only for an approval that has come
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/ensure-gh.sh
-      - name: Re-run the queue entry that holds the approved commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BODY: ${{ github.event.comment.body }}
-          QUEUE_PREFIX: queue/ # .tbd/config の TBD_QUEUE_PREFIX と合わせる
-        run: |
-          # shellcheck source=/dev/null
-          . .tbd/bin/lib.sh
-          short=$(approval_sha "$BODY" || true)
-          if [ -z "$short" ]; then echo "::notice::「/tbd approve <コミットの sha>」の形で書く"; exit 0; fi
-          ref=""
-          while read -r r head; do
-            [ -n "$r" ] || continue
-            if [ "${head#"$short"}" != "$head" ]; then ref=$r; break; fi
-            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$short...$head" --jq .status 2>/dev/null || true)
-            if [ "$status" = ahead ]; then ref=$r; break; fi
-          done < <(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$QUEUE_PREFIX" --jq '.[] | "\(.ref) \(.object.sha)"')
-          if [ -z "$ref" ]; then
-            echo "::notice::$short を含む queue が無い（取り下げ済みか、trunk が進んで出し直された。新しいコミットを承認する）"
-            exit 0
-          fi
-          # 承認待ちで落ちた実行を re-run する。新しい実行を起こすと、required check が古い失敗を見て trunk に入れない。
-          # 承認前の検証がまだ走っている（ランナー待ちを含む）なら、終わるのを待つ
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tbd-queue.yaml/runs?head_sha=$head&per_page=1" \
-                  --jq '.workflow_runs[0].id // empty')
-          if [ -z "$run" ]; then
-            echo "▶ ${ref#refs/heads/} の検証を起動する"
-            gh workflow run tbd-queue.yaml --ref "${ref#refs/heads/}"
-            exit 0
-          fi
-          for _ in $(seq 1 100); do
-            st=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.status) \(.conclusion)"')
-            [[ $st == completed* ]] && break
-            sleep 15
-          done
-          case "$st" in
-            "completed failure" | "completed cancelled")
-              echo "▶ ${ref#refs/heads/} の検証（run $run）をやり直す"
-              gh run rerun "$run" --failed ;;
-            "completed success") echo "::notice::run $run は承認を見て通っている（やり直し不要）" ;;
-            *) echo "::warning::run $run がまだ終わらない。終わったら gh run rerun $run --failed でやり直す" ;;
-          esac
+        run: bash .tbd/bin/tbd approve-requeue
