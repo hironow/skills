@@ -236,6 +236,9 @@ func (s *evalState) noteUnread(code []Word) {
 }
 
 func (s *evalState) judgeShell(args []Word) {
+	if checksSyntax(args) {
+		return
+	}
 	code, operands := shellCode(args)
 	before := s.otherCommands
 	if code != nil {

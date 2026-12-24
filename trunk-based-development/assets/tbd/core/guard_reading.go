@@ -24,8 +24,6 @@ func (s *evalState) onlyReads(command []Word) bool {
 	}
 	name, args := nameAt(s.goos, command, idx), command[idx+1:]
 	switch name {
-	case "sh", "bash", "zsh", "dash", "ksh":
-		return anyFlagMatches(args, patChecksSyntax)
 	case "yq":
 		flags, files := splitFlags(args, noFlagTakesValue)
 		return !changesInPlace(name, flags, files)
@@ -88,7 +86,13 @@ func isReadOnly(name string, args []Word) bool {
 	case "sort", "tree":
 		return !anyFlagMatches(args, `^-[a-zA-Z]*o|^--(o|co)`)
 	case "rg":
-		return !anyFlagMatches(args, `^--pre`)
+		return !anyFlagMatches(args, `^--(pre|hos)`)
+	case "ag", "ack":
+		return !anyFlagMatches(args, `^--(pager|output)`)
+	case "actionlint":
+		return !anyFlagMatches(args, `^--?(shellcheck|pyflakes)`)
+	case "sh", "bash", "zsh", "dash", "ksh":
+		return checksSyntax(args)
 	case "uniq", "xxd":
 		return len(outputOperands(name, args)) == 0
 	case "sed":
@@ -106,6 +110,16 @@ func isReadOnly(name string, args []Word) bool {
 	default:
 		return isDataCommand(name) || isSearchCommand(name) || isReader(name)
 	}
+}
+
+// checksSyntax reports whether a shell only reads its script: -n stands in front
+// of the script.
+func checksSyntax(args []Word) bool {
+	end := slices.IndexFunc(args, func(w Word) bool { return !strings.HasPrefix(w.Value, "-") })
+	if end < 0 {
+		end = len(args)
+	}
+	return anyFlagMatches(args[:end], patChecksSyntax)
 }
 
 // onlyEditsText reports whether the scripts of sed neither run a command nor
@@ -140,10 +154,19 @@ func onlyReadsRepo(args []Word) bool {
 		return false
 	}
 	switch args[0].Value {
-	case "status", "log", "show", "diff", "ls-files", "ls-tree", "rev-parse", "rev-list", "merge-base", "blame", "describe", "shortlog", "cat-file", "grep":
-		return !anyFlagMatches(args, patGitRunsOrWrites)
 	case "remote", "branch", "worktree", "stash":
 		return len(args) > 1 && regexp.MustCompile(patGitLists).MatchString(args[1].Value)
+	default:
+		return isGitReader(args[0].Value) && !anyFlagMatches(args, patGitRunsOrWrites)
+	}
+}
+
+// isGitReader reports whether a command of git changes no file, branch or setting.
+func isGitReader(command string) bool {
+	switch command {
+	case "status", "log", "show", "diff", "ls-files", "ls-tree", "rev-parse", "rev-list", "merge-base", "blame", "describe", "shortlog", "cat-file", "grep",
+		"for-each-ref", "name-rev", "check-ignore", "check-attr", "hash-object", "diff-tree", "diff-index", "diff-files", "count-objects", "cherry", "range-diff":
+		return true
 	default:
 		return false
 	}
@@ -158,7 +181,9 @@ func anyFlagMatches(args []Word, pattern string) bool {
 func isReader(name string) bool {
 	switch name {
 	case "test", "[", "[[", ":", "false", "stat", "file", "du", "diff", "cmp", "comm", "cut", "tr", "nl", "tac", "od", "strings", "jq",
-		"md5sum", "sha1sum", "sha256sum", "cksum", "basename", "dirname", "realpath", "readlink", "date", "sleep", "seq", "uname", "mktemp":
+		"md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "basename", "dirname", "realpath", "readlink", "date", "sleep", "seq", "uname", "mktemp",
+		"shellcheck", "yamllint", "fold", "column", "paste", "join", "expand", "unexpand", "rev", "fmt", "numfmt", "hexdump",
+		"zcat", "gzcat", "bzcat", "xzcat", "zgrep", "nproc", "whoami", "id", "df", "ps", "printenv":
 		return true
 	default:
 		return false

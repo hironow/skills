@@ -404,16 +404,17 @@ func gitArguments(args []Word) (rest []Word, isLoud bool) {
 	case showsHelp(args[0].Value, args[1:]):
 		return args, false
 	}
+	runsAddress := slices.ContainsFunc(args, func(w Word) bool { return strings.Contains(w.Value, "ext::") })
 	switch args[0].Value {
 	case "config":
 		flags, names := configArguments(args[1:])
 		return args, !readsConfig(flags, names)
-	case "add", "blame", "cat-file", "cherry-pick", "describe", "diff", "for-each-ref", "grep", "log", "ls-files", "ls-remote", "merge-base", "notes", "reset", "rev-parse", "revert", "shortlog", "show", "status", "tag":
-		return args, slices.ContainsFunc(args, func(w Word) bool { return strings.Contains(w.Value, "ext::") })
+	case "add", "cherry-pick", "ls-remote", "notes", "reset", "revert", "tag":
+		return args, runsAddress
 	case "branch", "checkout", "commit", "fetch", "push", "restore", "stash", "switch", "worktree":
-		return args, hasUnknownArgument(args[1:]) || slices.ContainsFunc(args, func(w Word) bool { return strings.Contains(w.Value, "ext::") })
+		return args, runsAddress || hasUnknownArgument(args[1:])
 	default:
-		return args, true
+		return args, runsAddress || !isGitReader(args[0].Value)
 	}
 }
 
