@@ -76,12 +76,23 @@ func (s *evalState) showsAll(command []Word) bool {
 	if s.onlyReads(command) {
 		return true
 	}
-	switch nameAt(s.goos, command, idx) {
-	case "cp", "mv", "ln", "install", "rm", "chmod", "touch", "truncate":
+	switch name := nameAt(s.goos, command, idx); name {
+	case "install":
 		return true
 	case "sh", "bash", "zsh", "dash", "ksh":
 		code, _ := shellCode(command[idx+1:])
 		return len(code) == 1 && !code[0].HasExpansion
+	default:
+		return changesOnlyItsFiles(name) && name != "tee"
+	}
+}
+
+// changesOnlyItsFiles reports whether a command changes nothing but the files
+// that its arguments name.
+func changesOnlyItsFiles(name string) bool {
+	switch name {
+	case "cp", "mv", "ln", "rm", "chmod", "touch", "truncate", "mkdir", "tee":
+		return true
 	default:
 		return false
 	}

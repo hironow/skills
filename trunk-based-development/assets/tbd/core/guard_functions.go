@@ -101,7 +101,7 @@ func (o valueOperator) isKnownSlice() bool {
 // does. One that only the run names can be a function.
 func (s *evalState) noteOtherCommand(cmd Word, name string, args []Word) {
 	s.hasUnseenCalls = s.hasUnseenCalls || cmd.HasExpansion
-	if !isReadOnly(name, args) && !handsOver(name) && len(s.functions[cmd.Value]) == 0 {
+	if !isReadOnly(name, args) && !changesOnlyItsFiles(name) && !handsOver(name) && len(s.functions[cmd.Value]) == 0 {
 		s.otherCommands++
 	}
 }
