@@ -36,6 +36,30 @@ func (s *evalState) onlyReads(command []Word) bool {
 	}
 }
 
+// runsNoCode reports whether a command that gets the names of files runs no
+// code. It can still change the files.
+func (s *evalState) runsNoCode(command []Word) bool {
+	if s.onlyReads(command) {
+		return true
+	}
+	idx, _ := findCommand(s.goos, command)
+	name := nameAt(s.goos, command, idx)
+	return name == "yq" || isQuiet(name, command[idx+1:])
+}
+
+// findsQuietly reports whether find writes no list into a file and runs no code
+// with the files that it finds.
+func (s *evalState) findsQuietly(args []Word) bool {
+	for i, a := range args {
+		if runsCommand(a.Value) {
+			if command, _ := foundCommand(args[i+1:]); !s.runsNoCode(command) {
+				return false
+			}
+		}
+	}
+	return !slices.ContainsFunc(args, func(w Word) bool { return strings.HasPrefix(w.Value, "-fprint") || w.Value == "-fls" })
+}
+
 // showsAll reports whether the judge sees all that a command does with a file
 // that find gives it. It knows the files that cp and its kin write, and the
 // code of a shell when nothing in it is left to the run.

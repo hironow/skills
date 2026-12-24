@@ -206,7 +206,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	}
 	c.args = ev.Words[idx+1:]
 	c.name = nameAt(s.goos, ev.Words, idx)
-	c.isWritten = c.isWritten || c.name == "tee" && len(operands(c.args)) > 0 || c.name == "sed" && anyFlagMatches(c.args, patSedInPlace) || copiesInput(c.name, c.args)
+	c.isWritten = c.isWritten || writesOperands(c.name, c.args)
 	switch {
 	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || setsDefault(c.args):
 		c.isLoud = true
@@ -226,9 +226,11 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	case isSearchCommand(c.name):
 		c.isLoud = !isReadOnly(c.name, c.args)
 		c.texts = wordRanges(c.args)
+	case c.name == "find":
+		c.isLoud, c.texts = !s.findsQuietly(c.args), quotedRanges(c.args)
 	case c.name == "xargs":
 		command, _ := xargsCommand(c.args)
-		c.isLoud, c.texts = !s.onlyReads(command), quotedRanges(c.args)
+		c.isLoud, c.texts = !s.runsNoCode(command), quotedRanges(c.args)
 	default:
 		c.isLoud = !isQuiet(c.name, c.args)
 		c.texts = quotedRanges(c.args)
@@ -255,6 +257,11 @@ func quotedRanges(words []Word) []byteRange {
 	return ranges
 }
 
+// writesOperands reports whether a command puts a text into a file that it names.
+func writesOperands(name string, args []Word) bool {
+	return name == "tee" && len(operands(args)) > 0 || name == "sed" && anyFlagMatches(args, patSedInPlace) || copiesInput(name, args)
+}
+
 // copiesInput reports whether a command puts its input into a file.
 func copiesInput(name string, args []Word) bool {
 	return (name == "cp" || name == "install") && slices.ContainsFunc(args, func(w Word) bool { return isStandardInput(w.Value) })
@@ -270,7 +277,7 @@ func setsDefault(args []Word) bool {
 func isQuiet(name string, args []Word) bool {
 	switch name {
 	case "tee", "mkdir", "rm", "rmdir", "mv", "cp", "touch", "chmod", "ln", "function", "which", "type", "exit", "return", "break", "continue", "shift", "wait",
-		"export", "declare", "typeset", "local", "readonly", "unset":
+		"export", "declare", "typeset", "local", "readonly", "unset", "gofmt", "goimports", "gofumpt", "shfmt", "prettier":
 		return true
 	case "sed":
 		return onlyEditsText(args)

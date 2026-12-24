@@ -90,7 +90,7 @@ func (s *evalState) judgeFind(args []Word) {
 		starts = []Word{{Value: "."}}
 	}
 	var named []string
-	changes := false
+	changes, runsCode := false, false
 	for i, a := range tests {
 		switch next := tests[min(i+1, len(tests)-1)]; {
 		case a.Value == "-delete":
@@ -98,6 +98,7 @@ func (s *evalState) judgeFind(args []Word) {
 		case runsCommand(a.Value):
 			command, _ := foundCommand(tests[i+1:])
 			changes = changes || !s.onlyReads(command)
+			runsCode = runsCode || !s.runsNoCode(command)
 			s.judgeRunCommand(command)
 		case a.Value == "-fprint" || a.Value == "-fprint0" || a.Value == "-fprintf" || a.Value == "-fls":
 			s.writeTarget(next)
@@ -109,7 +110,9 @@ func (s *evalState) judgeFind(args []Word) {
 	}
 	patterns := map[string]filePattern{}
 	for _, start := range starts {
-		s.runsUnseenCode = s.runsUnseenCode || changes && (start.HasExpansion || s.cwdUnresolved && !isAbsOrTilde(s.goos, start.Value))
+		isUnknown := start.HasExpansion || s.cwdUnresolved && !isAbsOrTilde(s.goos, start.Value)
+		s.runsUnseenCode = s.runsUnseenCode || runsCode && isUnknown
+		s.targetUnresolved = s.targetUnresolved || changes && isUnknown
 		for _, file := range s.railsBelow(start, named...) {
 			if !s.spend(judgeCost) {
 				return

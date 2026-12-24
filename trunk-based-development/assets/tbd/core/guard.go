@@ -1134,7 +1134,8 @@ func (s *evalState) judgeXargs(args []Word) {
 	if len(seg) == 0 {
 		return
 	}
-	s.runsUnseenCode = s.runsUnseenCode || !s.onlyReads(seg)
+	s.runsUnseenCode = s.runsUnseenCode || !s.runsNoCode(seg)
+	s.targetUnresolved = s.targetUnresolved || !s.onlyReads(seg)
 	for i := range seg {
 		seg[i].Value = strings.ReplaceAll(seg[i].Value, placeholder, "{}")
 	}

@@ -91,3 +91,30 @@ func TestDecideGuardKnowsTheVariablesThatNameNoProgram(t *testing.T) {
 		{`GIT_SEQUENCE_EDITOR='git merge x' git rebase origin/main`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardTellsACommandThatWritesFilesFromCode(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`rg -l a src | xargs sed -i 's/a/b/'; grep -rn 'core.hooksPath x' docs`, DecisionAllow},
+		{`rg -l a src | xargs sed -i 's/git merge/git rebase/'`, DecisionAllow},
+		{`cat list | xargs rm; grep -rn 'git merge' docs`, DecisionAllow},
+		{`go list ./... | xargs gofmt -w; grep -rn 'git merge' docs`, DecisionAllow},
+		{`find $d -name '*.bak' -delete; grep -rn 'git merge' docs`, DecisionAllow},
+		{`find $d -name '*.bak' -exec rm {} +; grep -rn 'git merge' docs`, DecisionAllow},
+		{`fd -e bak . $d -x rm; grep -rn 'git merge' docs`, DecisionAllow},
+
+		{`echo x | xargs echo 'git merge' | xargs -I{} sh -c '{}'`, DecisionBlock},
+		{`echo merge x | xargs echo git | xargs -I{} sh -c '{}'`, DecisionBlock},
+		{`ls | xargs sed -i 's/x/git merge x/'`, DecisionBlock},
+		{`printf '.git%s\n' hooks/pre-push | xargs rm`, DecisionAsk},
+		{`cat list | xargs rm; ls .githooks`, DecisionAsk},
+		{`cat list | xargs sed -i 's/a/b/'; ls .githooks`, DecisionAsk},
+		{`find $d -name '*.bak' -delete; ls .githooks`, DecisionAsk},
+		{`find $d -name '*.bak' -exec rm {} +; ls .githooks`, DecisionAsk},
+		{`fd -e bak . $d -x rm; ls .githooks`, DecisionAsk},
+		{`cat list | xargs sh; grep -rn 'git merge main' docs`, DecisionBlock},
+		{`cat list | xargs sed -i -f x; grep -rn 'git merge main' docs`, DecisionBlock},
+		{`cat list | xargs sed -i 's/a/b/e'; grep -rn 'git merge main' docs`, DecisionBlock},
+		{`find $d -name x -exec sh {} +; grep -rn 'git merge main' docs`, DecisionBlock},
+		{`fd -e x . $d -x sh; grep -rn 'git merge main' docs`, DecisionBlock},
+	})
+}

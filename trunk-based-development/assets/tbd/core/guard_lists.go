@@ -41,7 +41,8 @@ func (s *evalState) judgeFd(args []Word) {
 	}
 	seesHidden := anyLineMatches(flags, `^-[a-zA-Z]*[Hu]|^--(hidden|unrestricted)$`)
 	for _, start := range starts {
-		s.runsUnseenCode = s.runsUnseenCode || start.HasExpansion && !s.onlyReads(command)
+		s.runsUnseenCode = s.runsUnseenCode || start.HasExpansion && !s.runsNoCode(command)
+		s.targetUnresolved = s.targetUnresolved || start.HasExpansion && !s.onlyReads(command)
 		for _, file := range s.railsBelow(start) {
 			below := strings.TrimPrefix(file.path, start.Value)
 			switch {
