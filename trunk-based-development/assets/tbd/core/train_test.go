@@ -156,8 +156,31 @@ func TestJoinTrain(t *testing.T) {
 	if _, c, got := dropped.JoinTrain("p1", "w", start); got != JoinWaiting || c.Number != 1 {
 		t.Errorf("after the drop: got outcome %d of change %d", got, c.Number)
 	}
-	if later, _, _ := dropped.JoinTrain("p2", "w", start+forgetAfter); placesOf(later) != "2" {
-		t.Errorf("a month later the line is %q", placesOf(later))
+	for after, want := range map[int64]string{forgetAfter - 1: "1 2", forgetAfter: "2"} {
+		if later, _, _ := dropped.JoinTrain("p2", "w", start+after); placesOf(later) != want {
+			t.Errorf("%d seconds later the line is %q, want %q", after, placesOf(later), want)
+		}
+	}
+	if month, _, _ := line.JoinTrain("p2", "w", start+forgetAfter); placesOf(month) != "c1 2" {
+		t.Errorf("a month later a submission is forgotten: %q", placesOf(month))
+	}
+}
+
+func TestStepsLeaveTheirInputAlone(t *testing.T) {
+	line, _, _ := trainOf("", "", "").JoinTrain("p4", "w", start)
+	before := slices.Clone(line.Changes)
+	line.JoinTrain("p5", "w", start+forgetAfter)
+	line.Stack(4, Submission{SHA: "c4", Base: "c3"})
+	line.Report(1, "c1", ResultFailed).Settle("trunk", queuedSubmissions(line), start+1)
+	if !slices.Equal(before, line.Changes) {
+		t.Fatalf("got %+v, want %+v", line.Changes, before)
+	}
+}
+
+func TestOnlyTheRunOfTheSubmissionReports(t *testing.T) {
+	line := trainOf("")
+	if got := line.Report(1, "older", ResultPassed); !slices.Equal(got.Changes, line.Changes) {
+		t.Errorf("an old run wrote its result: %+v", got.Changes)
 	}
 }
 
