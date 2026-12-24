@@ -127,6 +127,7 @@ func appendFields(old, added []string) []string {
 }
 
 func (s *evalState) addValue(name string, fields []string) {
+	s.noteHooksSwitch(name + "=" + strings.Join(fields, " "))
 	kept := slices.DeleteFunc(s.values[name], func(v []string) bool { return slices.Equal(v, fields) })
 	if len(kept) == maxVariableValues {
 		s.runsUnseenCode = true

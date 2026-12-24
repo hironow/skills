@@ -106,6 +106,8 @@ const (
 	patHooksPathKey     = `^(?i:core\.hooksPath)`
 	patConfigValue      = `^(-f|--(file|blob|type|default|comment|value|url))$`
 	patConfigWrites     = `^(-e|--(edit|unset|unset-all|add|replace-all|(remove|rename)-section))$`
+	patConfigCommands   = `^(get|set|unset|list|edit|(remove|rename)-section)$`
+	patConfigSections   = `^--(rem|ren)[a-z-]*$`
 	patGhValue          = `^(-R|--repo)$`
 	patWorktreeNoBranch = `^(--detach|-[fq]*d[dfq]*)$`
 	patWorktreeValue    = `^(-[fq]*[bB]|--reason)$`
@@ -213,6 +215,7 @@ type gitFacts struct {
 	opensPR          bool
 	forcesPush       bool
 	branchesWorktree bool
+	fetchesBranch    bool
 	merges           bool
 	writesCommitText bool
 }
@@ -245,6 +248,7 @@ type evalState struct {
 	values           map[string][][]string
 	functions        map[string][]ScriptEvent
 	arguments        [][]string
+	aliases          map[string]string
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
@@ -257,6 +261,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		seenRemotes:    make(map[RemoteBranchKey]bool),
 		values:         make(map[string][][]string),
 		functions:      make(map[string][]ScriptEvent),
+		aliases:        make(map[string]string),
 		runsUnseenCode: in.Script.HasUnseenCode,
 	}
 }
@@ -391,6 +396,9 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 	if code := prefixCode(s.goos, ev.Words, idx); code != nil {
 		s.judgeShellCode(code)
 	}
+	for _, w := range ev.Words[:min(idx, len(ev.Words))] {
+		s.noteHooksSwitch(w.Value)
+	}
 	for _, w := range wrappers {
 		s.commands = append(s.commands, w.Value)
 		if w.HasCmdSubst {
@@ -445,6 +453,12 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 		s.writeAllOperands(args)
 	case "cp", "install", "ln":
 		s.writeDestination(args)
+	case "dd":
+		for _, a := range args {
+			if file, ok := strings.CutPrefix(a.Value, "of="); ok {
+				s.writeTarget(Word{Value: file, HasExpansion: a.HasExpansion})
+			}
+		}
 	case "sed":
 		s.writeInPlaceFiles(args, "ef")
 	case "perl":
@@ -743,10 +757,11 @@ func isGitFlagWithValue(flag string) bool {
 }
 
 func (s *evalState) judgeGitSetting(setting string) {
-	name, _, _ := strings.Cut(setting, "=")
+	name, value, _ := strings.Cut(setting, "=")
 	if strings.EqualFold(name, "core.hooksPath") {
 		s.changesHooksPath = true
 	}
+	s.defineAlias(name, value)
 }
 
 func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends bool) {
@@ -755,8 +770,11 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		takesValue = patCommitValue
 	}
 	flags, targets := splitFlags(args, takesValue)
-	if slices.ContainsFunc(flags, func(f string) bool { return abbreviates(f, "--no-verify", "--no-veri") }) {
+	if hasFlag(flags, "--no-verify", "--no-veri") {
 		s.skipsVerify = true
+	}
+	if value, ok := s.aliases[strings.ToLower(sub)]; ok {
+		s.runAlias(value, args)
 	}
 	switch sub {
 	case "config":
@@ -767,8 +785,19 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		}
 	case "rm", "mv":
 		s.writeAllOperands(args)
-	case "branch", "checkout", "switch":
+	case "branch", "switch":
 		s.judgeBranchCreation(sub, args, xargsAppends)
+	case "checkout":
+		s.judgeBranchCreation(sub, args, xargsAppends)
+		s.judgeRestoredPaths(sub, args)
+	case "restore":
+		s.judgeRestoredPaths(sub, args)
+	case "fetch", "pull":
+		s.judgeFetch(sub, args)
+	case "update-ref":
+		s.judgeUpdateRef(args)
+	case "symbolic-ref":
+		s.judgeSymbolicRef(args)
 	case "push":
 		s.judgePush(args)
 	case "commit":
@@ -798,8 +827,15 @@ func abbreviates(word, flag, shortest string) bool {
 
 func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
 	flags, operands := splitFlags(args, patConfigValue)
-	if len(operands) > 0 && operands[0].Value == "get" {
+	if len(operands) > 1 && regexp.MustCompile(patConfigCommands).MatchString(operands[0].Value) {
+		flags = append(flags, "--"+operands[0].Value)
 		operands = operands[1:]
+	}
+	if len(operands) > 1 {
+		s.defineAlias(operands[0].Value, operands[1].Value)
+	}
+	if len(operands) > 0 && strings.EqualFold(operands[0].Value, "core") && anyLineMatches(flags, patConfigSections) {
+		s.changesHooksPath = true
 	}
 	reHooksPathKey := regexp.MustCompile(patHooksPathKey)
 	if !slices.ContainsFunc(operands, func(w Word) bool { return reHooksPathKey.MatchString(w.Value) }) {
@@ -810,16 +846,25 @@ func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
 }
 
 func (s *evalState) judgeGh(args []Word) {
-	_, operands := splitFlags(args, patGhValue)
+	flags, operands := splitFlags(args, patGhValue)
 	if len(operands) > 1 && operands[0].Value == "pr" && (operands[1].Value == "create" || operands[1].Value == "new") {
 		s.opensPR = true
+	}
+	if len(operands) > 0 && operands[0].Value == "api" {
+		s.judgeGhAPI(args)
+	}
+	if len(operands) > 0 && operands[0].Value == "alias" {
+		s.judgeGhAlias(flags, operands[1:])
 	}
 }
 
 func (s *evalState) judgePush(args []Word) {
 	flags, targets := splitFlags(args, patPushValue)
-	if anyLineMatches(flags, patPushForces) {
+	if anyLineMatches(flags, patPushForces) || hasFlag(flags, "--mirror", "--m") {
 		s.forcesPush = true
+	}
+	if len(targets) > 1 && targets[0].Value == "." {
+		s.createsBranch = true
 	}
 	for _, t := range targets {
 		if strings.HasPrefix(t.Value, "+") {
@@ -850,7 +895,7 @@ func splitFlags(args []Word, takesValue string) (flags []string, rest []Word) {
 		case a.Value == "--":
 			return flags, append(rest, args[i+1:]...)
 		case strings.HasPrefix(a.Value, "-"):
-			flags = append(flags, a.Value)
+			flags = append(flags, flagText(a))
 			valueNext = reTakesValue.MatchString(a.Value)
 		default:
 			rest = append(rest, a)
@@ -866,8 +911,6 @@ func (s *evalState) judgeBranchCreation(sub string, args []Word, xargsAppends bo
 	guess := true
 	var names []Word
 	reBranchKeeps := regexp.MustCompile(patBranchKeeps)
-	reCheckoutCreates := regexp.MustCompile(patCheckoutCreates)
-	reSwitchCreates := regexp.MustCompile(patSwitchCreates)
 	for _, a := range args {
 		if valueNext {
 			valueNext = false
@@ -900,7 +943,7 @@ func (s *evalState) judgeBranchCreation(sub string, args []Word, xargsAppends bo
 			case v == "--no-guess" || v == "--detach" || v == "-p" || v == "--patch":
 				guess = false
 			case strings.HasPrefix(v, "-"):
-				if reCheckoutCreates.MatchString(v) {
+				if checkoutCreates(a) {
 					s.createsBranch = true
 					return
 				}
@@ -914,7 +957,7 @@ func (s *evalState) judgeBranchCreation(sub string, args []Word, xargsAppends bo
 			case v == "--no-guess" || v == "--detach" || v == "-d":
 				guess = false
 			case strings.HasPrefix(v, "-"):
-				if reSwitchCreates.MatchString(v) {
+				if switchCreates(a) {
 					s.createsBranch = true
 					return
 				}

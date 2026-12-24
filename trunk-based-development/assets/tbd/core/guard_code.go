@@ -274,7 +274,7 @@ func (s *evalState) judgeRebaseCommands(args []Word) {
 // isUnknownCommand reports whether only the line rules judge a command.
 func isUnknownCommand(name string) bool {
 	switch name {
-	case "set", "shift", "eval", "trap", "xargs", "find", "cd", "pushd", "popd", "chown", "chgrp", "install", "ln", "source", ".":
+	case "dd", "set", "shift", "eval", "trap", "xargs", "find", "cd", "pushd", "popd", "chown", "chgrp", "install", "ln", "source", ".":
 		return false
 	default:
 		return !isJudgedOperand(name) && !takesNoCommand(name)

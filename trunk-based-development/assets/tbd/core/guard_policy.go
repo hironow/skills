@@ -116,6 +116,9 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 	if anyLineMatches(lines, patBranchNew) {
 		return blockDecision("ブランチは作らない"), true
 	}
+	if git.fetchesBranch {
+		return blockDecision("fetch でローカルのブランチを作らない・書き換えない。git fetch origin main で origin/main を更新する"), true
+	}
 	if git.createsBranch {
 		return blockDecision("ブランチは作らない。作業の切り替えは git stash、並行作業は git worktree add --detach"), true
 	}

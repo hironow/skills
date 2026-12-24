@@ -1,0 +1,149 @@
+package core
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const (
+	patFetchValue    = `^(-[josX]|--(upload-pack|jobs|depth|shallow-since|shallow-exclude|deepen|refmap|server-option|negotiation-tip|filter|cleanup|strategy|strategy-option))$`
+	patNoBranchName  = `^(tags/|remotes/|\$)`
+	patUpdateRef     = `^-m$`
+	patRestoreValue  = `^(-s|--(source|conflict|pathspec-from-file))$`
+	patMergesOnPull  = `^(--no-(reb[a-z]*|ff)$|--reb[a-z]*=(false|no|off|0)$)`
+	patSwitchesHooks = `^(HUSKY=0|LEFTHOOK=(0|false))$`
+	patPullsPath     = `(^|/)repos/[^/]+/[^/]+/pulls/?$`
+	patAPISends      = `(^|\s)(-f|-F|--field|--raw-field|--input|(?i:-X\s*POST|--method[ =]POST))`
+	patAPIReads      = `(^|\s)(?i:-X\s*GET|--method[ =]GET)(\s|$)`
+)
+
+// hasFlag reports whether one of the flags is flag, or a beginning of it that
+// is at least as long as shortest.
+func hasFlag(flags []string, flag, shortest string) bool {
+	return slices.ContainsFunc(flags, func(f string) bool {
+		name, _, _ := strings.Cut(f, "=")
+		return abbreviates(name, flag, shortest)
+	})
+}
+
+// flagText returns a flag without the expansion that is glued to its end.
+func flagText(w Word) string {
+	if w.HasExpansion {
+		text, _, _ := strings.Cut(w.Value, "$")
+		return text
+	}
+	return w.Value
+}
+
+func checkoutCreates(flag Word) bool {
+	flags := []string{flagText(flag)}
+	return regexp.MustCompile(patCheckoutCreates).MatchString(flag.Value) || hasFlag(flags, "--orphan", "--or") || hasFlag(flags, "--track", "--tr")
+}
+
+func switchCreates(flag Word) bool {
+	flags := []string{flagText(flag)}
+	return regexp.MustCompile(patSwitchCreates).MatchString(flag.Value) || hasFlag(flags, "--create", "--cr") || hasFlag(flags, "--force-create", "--force-") ||
+		hasFlag(flags, "--orphan", "--or") || hasFlag(flags, "--track", "--t")
+}
+
+func (s *evalState) judgeFetch(sub string, args []Word) {
+	flags, targets := splitFlags(args, patFetchValue)
+	if sub == "pull" && anyLineMatches(flags, patMergesOnPull) && !hasFlag(flags, "--ff-only", "--ff-") {
+		s.merges = true
+	}
+	for i, t := range targets {
+		_, destination, ok := strings.Cut(t.Value, ":")
+		if i > 0 && ok && isBranchDestination(destination) {
+			s.fetchesBranch = true
+		}
+	}
+}
+
+// isBranchDestination reports whether git fetch writes a local branch when a
+// refspec ends in name. A name that starts with an expansion is not known.
+func isBranchDestination(name string) bool {
+	if full, ok := strings.CutPrefix(name, "refs/"); ok {
+		return strings.HasPrefix(full, "heads/")
+	}
+	return name != "" && !regexp.MustCompile(patNoBranchName).MatchString(name)
+}
+
+func (s *evalState) judgeUpdateRef(args []Word) {
+	flags, targets := splitFlags(args, patUpdateRef)
+	if len(targets) > 1 && strings.HasPrefix(targets[0].Value, "refs/heads/") && !slices.Contains(flags, "-d") {
+		s.createsBranch = true
+	}
+}
+
+func (s *evalState) judgeSymbolicRef(args []Word) {
+	_, targets := splitFlags(args, patUpdateRef)
+	if len(targets) > 1 && strings.HasPrefix(targets[1].Value, "refs/heads/") && targets[1].Value != "refs/heads/main" {
+		s.createsBranch = true
+	}
+}
+
+// judgeRestoredPaths judges the files that restore and checkout write from
+// another commit. Without one they only undo a change that is not committed.
+func (s *evalState) judgeRestoredPaths(sub string, args []Word) {
+	flags, targets := splitFlags(args, patRestoreValue)
+	switch {
+	case sub == "checkout" && len(targets) > 1:
+		if at := slices.IndexFunc(args, func(w Word) bool { return w.Value == "--" }); at >= 0 {
+			if _, before := splitFlags(args[:at], patRestoreValue); len(before) == 0 {
+				return
+			}
+		}
+		s.writeAllOperands(targets[1:])
+	case sub == "restore" && (hasFlag(flags, "--source", "--so") || anyLineMatches(flags, `^-[a-zA-Z]*s`)):
+		stagedOnly := hasFlag(flags, "--staged", "--st") || anyLineMatches(flags, `^-[a-zA-Z]*S`)
+		if !stagedOnly || hasFlag(flags, "--worktree", "--w") || anyLineMatches(flags, `^-[a-zA-Z]*W`) {
+			s.writeAllOperands(targets)
+		}
+	}
+}
+
+// defineAlias records a git alias and judges its command as it stands.
+func (s *evalState) defineAlias(key, value string) {
+	name, ok := strings.CutPrefix(strings.ToLower(key), "alias.")
+	if !ok {
+		return
+	}
+	s.aliases[name] = value
+	s.runAlias(value, nil)
+}
+
+func (s *evalState) runAlias(value string, args []Word) {
+	code, isShell := strings.CutPrefix(value, "!")
+	if !isShell {
+		code = "git " + value
+	}
+	s.judgeShellCode([]Word{{Value: code + " " + joinWords(args, wordSource)}})
+}
+
+func (s *evalState) judgeGhAPI(args []Word) {
+	text := joinWords(args, wordValue)
+	sends := regexp.MustCompile(patAPISends).MatchString(text) && !regexp.MustCompile(patAPIReads).MatchString(text)
+	rePulls := regexp.MustCompile(patPullsPath)
+	if strings.Contains(text, "createPullRequest") || sends && slices.ContainsFunc(args, func(w Word) bool { return rePulls.MatchString(w.Value) }) {
+		s.opensPR = true
+	}
+}
+
+func (s *evalState) judgeGhAlias(flags []string, operands []Word) {
+	if len(operands) < 3 || operands[0].Value != "set" {
+		return
+	}
+	code, isShell := strings.CutPrefix(operands[2].Value, "!")
+	if !isShell && !hasFlag(flags, "--shell", "--shell") && !slices.Contains(flags, "-s") {
+		code = "gh " + code
+	}
+	s.judgeShellCode([]Word{{Value: code}})
+}
+
+// noteHooksSwitch records an environment setting that turns the hooks off.
+func (s *evalState) noteHooksSwitch(setting string) {
+	if regexp.MustCompile(patSwitchesHooks).MatchString(setting) {
+		s.changesHooksPath = true
+	}
+}
