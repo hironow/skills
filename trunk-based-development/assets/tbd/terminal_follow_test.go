@@ -155,6 +155,79 @@ func TestFollow(t *testing.T) {
 	}
 }
 
+// passedBehindADeadJob is a change that passed, on top of another one that passed and that nobody lands.
+func passedBehindADeadJob(t *testing.T) (trainTerminal, change, core.LineChange) {
+	t.Helper()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", core.ResultPassed)
+	c, err := tt.readChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := tt.submit(&c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.reports(t, sub, core.ResultPassed)
+	tt.ends(t, "success", landJobs())
+	tt.patience = 0
+	return tt, c, sub
+}
+
+func TestNobodyWatchesAfterTheTerminalGaveUp(t *testing.T) {
+	t.Parallel()
+	tt, c, sub := passedBehindADeadJob(t)
+	if code, again := tt.follow(c, sub); code != core.ExitNoResult || again {
+		t.Fatalf("exit %d, again %v\n%s", code, again, tt.errOut)
+	}
+	if got, fate := tt.state(t).line.Fate(sub); fate != core.FateWaits || !got.Unwatched {
+		t.Errorf("the line says %+v, want that no terminal waits for it", got)
+	}
+}
+
+func TestTheTerminalGoesOnWhenItsChangeIsDroppedMeanwhile(t *testing.T) {
+	t.Parallel()
+	tt, c, sub := passedBehindADeadJob(t)
+	before := tt.remoteRef(t, core.LineRef)
+	tt.updateLine(t, func(l core.Line) core.Line {
+		return l.Drop(sub, []string{core.SubmissionName(sub.Number, sub.SHA)}, 0).Line
+	})
+	after := tt.remoteRef(t, core.LineRef)
+	runGitOut(t, tt.bare, "update-ref", core.LineRef, before)
+	tt.duringThePush(t, "[ -e won ] || { git update-ref "+core.LineRef+" "+after+" && git update-ref -d refs/heads/"+tt.branchOf(sub)+"; }\n: > won")
+	if code, again := tt.follow(c, sub); code != core.ExitOK || !again {
+		t.Errorf("exit %d, again %v, want that the change is submitted again\n%s", code, again, tt.errOut)
+	}
+}
+
+func TestAnApprovalComesWhileTheTerminalLooks(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "guarded/x")
+	c, err := tt.readChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := tt.submit(&c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.reports(t, sub, core.ResultAsked)
+	tt.setRun(t, "in_progress", "")
+	approved := make(chan struct{})
+	go func() {
+		defer close(approved)
+		for looked := tt.callsTo(t, "/tbd-queue.yaml/runs?"); tt.callsTo(t, "/tbd-queue.yaml/runs?") == looked; {
+			time.Sleep(10 * time.Millisecond)
+		}
+		tt.lands(t, sub)
+		tt.ends(t, "success", landJobs())
+	}()
+	code, _ := tt.follow(c, sub)
+	<-approved
+	if says := tt.out.String() + tt.errOut.String(); code != core.ExitOK || !strings.Contains(says, "✓ trunk に入った") {
+		t.Errorf("exit %d in\n%s", code, says)
+	}
+}
+
 func TestTheOwnRunLandsWhatIsBelow(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", core.ResultPassed)

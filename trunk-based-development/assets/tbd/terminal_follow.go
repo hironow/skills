@@ -79,16 +79,44 @@ func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 		case core.FateGone:
 			return t.explainGone(c, sub), false
 		case core.FateNeedsPerson:
-			return t.explainWait(sub), false
+			run, failed, err := t.readFailedRun(sub)
+			if t.changedSince(sub) {
+				continue
+			}
+			return t.explainWait(sub, run, failed, err), false
 		case core.FateWaits:
 		}
 		if wait := state.line.WaitsFor(sub.Number); wait != "" {
 			f.sayOnce("⏸ 検査は終わった。次を待つ: " + wait)
 		}
-		if stuck := f.standIn(state, sub); stuck.SHA != "" {
+		if stuck := f.standIn(state, sub); stuck.SHA != "" && t.stopWaiting(sub) {
 			return t.explainStuck(stuck), false
 		}
 	}
+}
+
+// changedSince reports whether sub got another result while the terminal read about its run: somebody can approve it then.
+func (t terminal) changedSince(sub core.LineChange) bool {
+	state, err := readLine(t.root, t.cfg.QueuePrefix)
+	if err != nil {
+		return false
+	}
+	now, fate := state.line.Fate(sub)
+	return fate != core.FateNeedsPerson || now.Result != sub.Result
+}
+
+// stopWaiting notes that nobody waits for sub any more, so that a job tells its author when it has to be submitted again. It
+// reports false when sub is not in the queue any more, and there is something to do right now.
+func (t terminal) stopWaiting(sub core.LineChange) bool {
+	fate := core.FateWaits
+	err := updateLine(t.root, t.cfg.QueuePrefix, func(l core.Line) core.Line {
+		l, fate = l.Unwatch(sub)
+		return l
+	})
+	if err != nil {
+		fmt.Fprintf(t.stderr, "! TBD: 端末が待つのをやめることを列に書けなかった: %v\n", err)
+	}
+	return fate == core.FateWaits
 }
 
 func (f *follower) sayOnce(text string) {
@@ -218,9 +246,8 @@ func (t terminal) explainGone(c change, sub core.LineChange) int {
 }
 
 // explainWait tells what a person has to do for a submission that stays in the queue.
-func (t terminal) explainWait(sub core.LineChange) int {
+func (t terminal) explainWait(sub core.LineChange, run ghWorkflowRun, failed core.FailedRun, err error) int {
 	branch := t.branchOf(sub)
-	run, failed, err := t.readFailedRun(sub)
 	if err != nil {
 		fmt.Fprintf(t.stderr, "! TBD: run を読めない。%s は queue に残してある: %v\n", branch, err)
 	}

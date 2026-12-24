@@ -396,3 +396,14 @@ func TestALateEventKeepsTheVerdict(t *testing.T) {
 		}
 	}
 }
+
+func TestUnwatch(t *testing.T) {
+	line := trainOf("", "")
+	got, fate := line.Unwatch(line.Changes[1])
+	if fate != FateWaits || got.Changes[0].Unwatched || !got.Changes[1].Unwatched {
+		t.Errorf("fate %d, changes %+v, want only the second one without a terminal", fate, got.Changes)
+	}
+	if got, fate := line.Unwatch(LineChange{Number: 2, SHA: "old"}); fate != FateDropped || got.Changes[1].Unwatched {
+		t.Errorf("fate %d, changes %+v, want that a newer submission stays watched", fate, got.Changes)
+	}
+}

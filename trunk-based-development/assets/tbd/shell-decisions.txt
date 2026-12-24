@@ -617,4 +617,10 @@ terminal_follow.go	terminal.explainWait	core.FormatApprovalNextHint(strconv.Form
 terminal_follow.go	terminal.explainStuck	err == nil && run.ID == 0	branch	a run without an ID does not exist
 terminal_follow.go	terminal.explainStuck	run.ID == 0	branch	I/O result: GitHub has no run
 terminal_follow.go	terminal.follow	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
-terminal_follow.go	terminal.follow	if stuck.SHA != ""	nesting	an empty commit means that nothing is stuck
+terminal_follow.go	terminal.changedSince	fate != core.FateNeedsPerson || now.Result != sub.Result	branch	compares two answers of core
+terminal_follow.go	terminal.changedSince	now.Result != sub.Result	branch	compares two answers of core
+terminal_follow.go	terminal.follow	if stuck.SHA != "" && t.stopWaiting(sub)	nesting	an empty commit means that nothing is stuck, and core tells what became of the submission
+terminal_follow.go	terminal.follow	if t.changedSince(sub)	nesting	compares two answers of core
+terminal_follow.go	terminal.follow	stuck.SHA != "" && t.stopWaiting(sub)	branch	an empty commit means that nothing is stuck, and core tells what became of the submission
+terminal_follow.go	terminal.follow	t.changedSince(sub)	branch	compares two answers of core
+terminal_follow.go	terminal.stopWaiting	fate == core.FateWaits	branch	core tells what became of the submission

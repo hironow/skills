@@ -135,7 +135,8 @@ func TestTheTerminalReadsTheLogsOfTheRun(t *testing.T) {
 			if tc.result == "" {
 				code = l.explainGone(change{head: sub.SHA}, sub)
 			} else {
-				code = l.explainWait(sub)
+				run, failed, err := l.readFailedRun(sub)
+				code = l.explainWait(sub, run, failed, err)
 			}
 			out, errOut := outBuf.String(), errBuf.String()
 			if code != tc.wantCode {
