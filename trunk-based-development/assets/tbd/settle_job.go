@@ -172,6 +172,10 @@ func (s settler) pushUnnumbered(branch, sha string) (landed bool, err error) {
 	kind := line.MoveUnnumbered(sha, state.Heads[branch] == sha, onTop, red)
 	switch kind {
 	case core.MoveWithdraw:
+		// Another job can have landed it. That one starts the workflows after the landing.
+		if onTrunk, err := gitCheckAncestor(s.root, sha, trunk); err != nil || onTrunk {
+			return false, err
+		}
 		return false, fmt.Errorf("%s は %w", branch, errNotQueued)
 	case core.MoveSetAside:
 		return false, fmt.Errorf("trunk が赤いので反映しない。%s は queue に残してある", branch)

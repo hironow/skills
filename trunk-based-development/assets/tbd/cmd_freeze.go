@@ -52,8 +52,8 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 	return code
 }
 
-// landUnnumberedAfterFreeze lands the commits without a place in the line whose run ended before the command. A run that goes on
-// lands its commit itself.
+// landUnnumberedAfterFreeze lands the commits without a place in the line whose checks have passed. Their runs can have read the
+// line while the freeze stood, also a run that is about to end.
 func (s settler) landUnnumberedAfterFreeze(line core.Line) error {
 	refs, err := s.gh.matchingHeadRefs(s.slug, s.cfg.QueuePrefix)
 	for _, r := range refs {
@@ -61,11 +61,11 @@ func (s settler) landUnnumberedAfterFreeze(line core.Line) error {
 		if !line.FreesUnnumbered(s.changeOf(branch, sha)) {
 			continue
 		}
-		run, runErr := s.gh.newestQueueRun(s.slug, branch, sha)
-		if runErr == nil && core.ClassifyApproveRun(run.Status, run.Conclusion) == core.ApproveRunSucceeded {
-			runErr = s.landUnnumbered(branch, sha)
+		runs, landErr := s.gh.listCheckRuns(s.slug, sha, core.VerifyCheckContext, core.GitHubActionsAppID)
+		if verified := core.EvalExternalCheck(core.GitHubActionsAppID, core.VerifyCheckContext, runs); verified.Done && verified.ExitCode == core.ExitOK {
+			landErr = s.landUnnumbered(branch, sha)
 		}
-		err = errors.Join(err, runErr)
+		err = errors.Join(err, landErr)
 	}
 	return err
 }

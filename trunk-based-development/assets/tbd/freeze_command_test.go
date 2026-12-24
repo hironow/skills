@@ -20,6 +20,7 @@ func TestFreezeCommands(t *testing.T) {
 		branch     string
 		commands   []string // the last one is the event
 		run        string   // the conclusion of the run, or empty while it goes on
+		verified   string   // the conclusion of tbd-verify, or empty while it goes on
 		arrange    func(*testing.T, submittedRepo)
 		wantFrozen bool
 		wantLanded bool
@@ -31,12 +32,13 @@ func TestFreezeCommands(t *testing.T) {
 		{name: "designate another commit", commands: []string{"freeze", "designate 1111111"}, arrange: passed, wantFrozen: true, wantAnswer: "1111111"},
 		{name: "unfreeze", commands: []string{"freeze", "unfreeze"}, arrange: passed, wantLanded: true, wantAnswer: "凍結していない"},
 		{name: "unfreeze, and the run goes on", commands: []string{"freeze", "unfreeze"}, wantAnswer: "凍結していない"},
-		{name: "unfreeze, no number", branch: "%s", run: "success", commands: []string{"freeze", "unfreeze"}, wantLanded: true, wantAnswer: "凍結していない"},
+		{name: "unfreeze, no number", branch: "%s", run: "success", verified: "success", commands: []string{"freeze", "unfreeze"}, wantLanded: true, wantAnswer: "凍結していない"},
 		{name: "unfreeze, no number, and the run goes on", branch: "%s", commands: []string{"freeze", "unfreeze"}, wantAnswer: "凍結していない"},
-		{name: "unfreeze, no number, and the run failed", branch: "%s", run: "failure", commands: []string{"freeze", "unfreeze"}, wantAnswer: "凍結していない"},
-		{name: "designate another commit, no number", branch: "%s", run: "success", commands: []string{"freeze", "designate 1111111"}, wantFrozen: true, wantAnswer: "1111111"},
+		{name: "unfreeze, no number, and the run is about to end", branch: "%s", verified: "success", commands: []string{"freeze", "unfreeze"}, wantLanded: true, wantAnswer: "凍結していない"},
+		{name: "unfreeze, no number, and the run failed", branch: "%s", run: "failure", verified: "failure", commands: []string{"freeze", "unfreeze"}, wantAnswer: "凍結していない"},
+		{name: "designate another commit, no number", branch: "%s", run: "success", verified: "success", commands: []string{"freeze", "designate 1111111"}, wantFrozen: true, wantAnswer: "1111111"},
 		{
-			name: "unfreeze, no number, and the trunk refuses the push", branch: "%s", run: "success", commands: []string{"freeze", "unfreeze"},
+			name: "unfreeze, no number, and the trunk refuses the push", branch: "%s", run: "success", verified: "success", commands: []string{"freeze", "unfreeze"},
 			arrange: func(t *testing.T, r submittedRepo) {
 				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ]\n", 0o755)
 			},
@@ -73,6 +75,8 @@ func TestFreezeCommands(t *testing.T) {
 			t.Parallel()
 			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
 			r.setRun(t, map[bool]string{true: "in_progress", false: "completed"}[tc.run == ""], tc.run)
+			writeFile(t, r.checkRuns, fmt.Sprintf(`{"check_runs":[{"id":5,"status":%q,"conclusion":%q,"app":{"id":%d}}]}`,
+				map[bool]string{true: "in_progress", false: "completed"}[tc.verified == ""], tc.verified, core.GitHubActionsAppID), 0o600)
 			commands := make([]string, len(tc.commands))
 			for i, c := range tc.commands {
 				commands[i] = strings.ReplaceAll(c, "SHA", r.verified[:12])

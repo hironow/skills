@@ -214,6 +214,7 @@ cmd_freeze.go	settler.obeyFreezeCommand	!slices.ContainsFunc(commands, func(c co
 cmd_freeze.go	settler.obeyFreezeCommand	c.ID == commentID	branch	report: the comment that started this job was not taken as a command
 cmd_freeze.go	settler.obeyFreezeCommand	s.cfg.Mode != "queue"	branch	config: a freeze needs the queue, so the other mode is told that it cannot freeze
 cmd_freeze.go	settler.landUnnumberedAfterFreeze	line.FreesUnnumbered(s.changeOf(branch, sha))	pingpong	the core decides which commits may pass now; the shell goes through the queue
+cmd_freeze.go	settler.landUnnumberedAfterFreeze	core.EvalExternalCheck(core.GitHubActionsAppID, core.VerifyCheckContext, runs)	pingpong	reads the check of the commit, and core judges it
 cmd_guard.go	findTagBranch	gitIsAncestor(root, sha, b)	branch	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	findTagBranch	if gitIsAncestor(root, sha, b)	nesting	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	guardReleaseBranch	!gitIsAncestor(root, after, trunk)	branch	git adapter: rejects a newly created release branch whose head is not reachable from origin/<trunk>
@@ -532,6 +533,7 @@ settle_job.go	settler.landUnnumbered	switch	nesting	orchestration: turns the way
 settle_job.go	settler.pushUnnumbered	state.Heads[branch] == sha	branch	compares what git read; core.MoveUnnumbered decides
 settle_job.go	settler.land	c.Number == 0	branch	core.ChangeNumber says whether the commit has a place in the line
 settle_job.go	settler.reject	c.Number != 0	branch	core.ChangeNumber says whether the commit has a place in the line
+settle_job.go	settler.pushUnnumbered	err != nil || onTrunk	branch	git tells whether another job landed the commit
 stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
 stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error

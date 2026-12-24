@@ -175,6 +175,19 @@ func TestLandUnnumbered(t *testing.T) {
 	}
 }
 
+func TestAnotherJobLandsTheUnnumberedCommitFirst(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), "")
+	branch, sha := r.pushUnnumberedCommit(t)
+	r.duringThePush(t, "git update-ref refs/heads/main "+sha+" && git update-ref -d refs/heads/"+branch)
+	if err := r.land(branch, sha); err != nil {
+		t.Fatalf("err = %v\n%s%s", err, r.out, r.errOut)
+	}
+	if got := r.callsTo(t, "/dispatches\n"); got != 0 {
+		t.Errorf("started %d workflows, which the other job does", got)
+	}
+}
+
 func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
