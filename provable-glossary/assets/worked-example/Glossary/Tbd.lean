@@ -10,7 +10,7 @@ namespace Glossary.Tbd
 
 inductive Term where
   | trunk | change | changeNumber | line | checkResult | stale | approval | hold | waitReason | landing
-  | freeze | urgent | designation | approver | withdrawal | trunkRed
+  | freeze | urgent | designation | approver | withdrawal | trunkRed | mergeTrain | stickyApproval
   deriving DecidableEq, Repr
 
 inductive Ctx where
@@ -59,6 +59,12 @@ def terms : List (Entry Term Ctx) := [
   { id := withdrawal, label := "取り下げ", context := .queue,
     gloss := "反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。",
     defDeps := [change, landing], anchors := [tbd "cmd_approve_requeue.go" "取り下げ済み"] },
+  { id := mergeTrain, label := "merge train", context := .queue,
+    gloss := "先に入った変更の上に積んで、同時に検査する変更の並び。下の変更が抜けたら、上の変更は積み直して検査し直す。言葉は GitLab に合わせた。実装はまだ無い。",
+    defDeps := [change, line, checkResult], assoc := [stale] },
+  { id := stickyApproval, label := "sticky approval", context := .queue,
+    gloss := "rebase で SHA が変わっても、中身が同じコミットになら使える承認。言葉は Gerrit に合わせた。実装はまだ無い。",
+    defDeps := [approval, stale] },
   { id := trunkRed, label := "赤", context := .incident, role := some .stop,
     gloss := "trunk-red の issue が開いている間、直しのほかは検査に合格させないこと。直しは、revert か、その issue を参照するコミットだけの変更。",
     defDeps := [trunk, change], assoc := [checkResult], anchors := [tbd "cmd_red_gate.go" "func runRedGateWithConfig("] },
@@ -102,6 +108,8 @@ def order (main invariant : String) : QuintRef := { file := "Spec/tbd_order.qnt"
 def wait (main invariant : String) : QuintRef := { file := "Spec/tbd_wait.qnt", main, invariant }
 def frozen (main invariant : String) : QuintRef := { file := "Spec/tbd_freeze.qnt", main, invariant }
 def withdrawn (main invariant : String) : QuintRef := { file := "Spec/tbd_withdraw.qnt", main, invariant }
+def mergeTrainSpec (main invariant : String) : QuintRef := { file := "Spec/tbd_merge_train.qnt", main, invariant }
+def sticky (main invariant : String) : QuintRef := { file := "Spec/tbd_sticky_approval.qnt", main, invariant }
 def red (main invariant : String) : QuintRef := { file := "Spec/tbd_red.qnt", main, invariant }
 
 def claims : List (Claim Term) := [
@@ -145,6 +153,66 @@ def claims : List (Claim Term) := [
   { about := [withdrawal, landing],
     statement := "trunk を進める push で queue の枝も一緒に消し、枝が無ければ両方とも断られるなら、人が run をやり直しても、取り下げた変更は反映されない",
     verdict := .proved, evidence := .holds (withdrawn "with_entry" "withdrawnNeverLands") },
+  -- merge train
+
+  { about := [mergeTrain, withdrawal, landing],
+    statement := "上の変更の検査が通った時に、下の変更もまとめて反映しても、取り下げた変更は反映されない",
+    verdict := .counterexample, evidence := .violated (mergeTrainSpec "land_together" "withdrawnNeverLands") },
+
+  { about := [mergeTrain, checkResult],
+    statement := "検査に落ちた変更を、下の変更の結果を待たずに不合格にしても、不合格になるのは、それ自身に問題がある変更だけである",
+    verdict := .counterexample, evidence := .violated (mergeTrainSpec "fail_at_once" "onlyBadIsRejected") },
+
+  { about := [mergeTrain, landing],
+    statement := "検査を終えた run が、列の先頭を 1 つ反映して終わっても、検査に通った変更が列に取り残されることはない",
+    verdict := .counterexample, evidence := .violated (mergeTrainSpec "one_each" "nobodyIsLeft") },
+
+  { about := [mergeTrain, withdrawal],
+    statement := "取り下げた変更を列に残したままにしても、上に積んだ変更が列に取り残されることはない",
+    verdict := .counterexample, evidence := .violated (mergeTrainSpec "withdrawn_stays" "nobodyIsLeft") },
+
+  { about := [mergeTrain, freeze],
+    statement := "凍結を解いた job が列を見なくても、検査に通った変更が列に取り残されることはない",
+    verdict := .counterexample, evidence := .violated (mergeTrainSpec "unfreeze_only" "nobodyIsLeft") },
+
+  { about := [mergeTrain, freeze, designation, withdrawal],
+    statement := "凍結中に、ほかの変更の上に積んだコミットを指定してそのまま反映しても、取り下げた変更は反映されない",
+    verdict := .counterexample, evidence := .violated (mergeTrainSpec "designated_on_top" "withdrawnNeverLands") },
+
+  { about := [mergeTrain, landing, withdrawal, freeze],
+    statement := "検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は上に積んだ変更ごと外すなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い",
+    verdict := .proved, evidence := .holds (mergeTrainSpec "merge_train" "mergeTrainHolds") },
+
+  { about := [mergeTrain, landing],
+    statement := "runner が落ちても、止まった job を人がやり直し、結果なしの変更を、待っている端末が、上に積んだ変更ごと列から外すなら、同じことが成り立つ",
+    verdict := .proved, evidence := .holds (mergeTrainSpec "runner_dies" "mergeTrainHolds") },
+
+  { about := [mergeTrain, stale],
+    statement := "同じ規則なら、変更を出し直す回数は、不合格、取り下げ、結果なしで列から外れたほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである",
+    verdict := .proved, evidence := .holds (mergeTrainSpec "merge_train" "mergeTrainHolds") },
+
+  -- sticky approval
+
+  { about := [stickyApproval],
+    statement := "コミットの題名だけを見て承認を引き継いでも、反映されるのは、承認した人が見た中身だけである",
+    verdict := .counterexample, evidence := .violated (sticky "title_only" "onlyApprovedContentLands") },
+
+  { about := [stickyApproval, landing],
+    statement := "承認されたコミットの親から後に同じ中身が入ったかを見なくても、1 つの承認で反映されるのは 1 回だけである",
+    verdict := .counterexample, evidence := .violated (sticky "used_again" "oneLandingPerApproval") },
+
+  { about := [stickyApproval, mergeTrain],
+    statement := "承認されたコミットの下にあったコミットを確かめなくても、それが抜けたまま反映されることはない",
+    verdict := .counterexample, evidence := .violated (sticky "without_below" "approvedAsSeen") },
+
+  { about := [stickyApproval],
+    statement := "期限を決めなくても、古い承認で反映されることはない",
+    verdict := .counterexample, evidence := .violated (sticky "no_limit" "approvalIsRecent") },
+
+  { about := [stickyApproval, landing, mergeTrain],
+    statement := "中身が同じで、承認されたコミットの親から後に同じ中身が入っておらず、下にあったコミットがすべて入り直し、承認から 24 時間以内の時にだけ引き継ぐなら、1 つの承認で反映されるのは、承認した人が見た中身のコミット 1 つだけである",
+    verdict := .proved, evidence := .holds (sticky "sticky" "stickyApprovalHolds") },
+
   -- 待つ理由
   { about := [waitReason, checkResult, approval],
     statement := "足りないものを両方とも記録しても、結果と承認が届けば、run は必ずやり直される",

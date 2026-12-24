@@ -151,6 +151,8 @@
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
 | 取り下げ | `withdrawal` | queue | 反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。 | 変更, 反映 |  |
+| merge train | `mergeTrain` | queue | 先に入った変更の上に積んで、同時に検査する変更の並び。下の変更が抜けたら、上の変更は積み直して検査し直す。言葉は GitLab に合わせた。実装はまだ無い。 | 変更, 列, 検査の結果 | 追い越し |
+| sticky approval | `stickyApproval` | queue | rebase で SHA が変わっても、中身が同じコミットになら使える承認。言葉は Gerrit に合わせた。実装はまだ無い。 | 承認, 追い越し |  |
 | 赤 | `trunkRed` | incident | trunk-red の issue が開いている間、直しのほかは検査に合格させないこと。直しは、revert か、その issue を参照するコミットだけの変更。 | trunk, 変更 | 検査の結果 |
 | 凍結 | `freeze` | incident | 障害の間、指定した SHA のほかは反映しないこと。承認できる人が宣言し、列に書いた時に始まり、終わる。 | 反映, 列, 承認できる人 | 指定 |
 | 特急 | `urgent` | incident | 障害を直すため、凍結中に列の順番によらず反映する変更。検査と承認は省かない。 | 凍結, 列 |  |
@@ -172,6 +174,20 @@
 | 反例あり | 承認で run をやり直す時にだけ queue の枝を確かめても、取り下げた変更は反映されない | 取り下げ, 反映 | Quint 反例: `Spec/tbd_withdraw.qnt` `asked_on_restart.withdrawnNeverLands` |
 | 反例あり | land の job が queue の枝を見てから trunk を進めるなら、取り下げた変更は反映されない | 取り下げ, 反映 | Quint 反例: `Spec/tbd_withdraw.qnt` `look_then_push.withdrawnNeverLands` |
 | 証明済み | trunk を進める push で queue の枝も一緒に消し、枝が無ければ両方とも断られるなら、人が run をやり直しても、取り下げた変更は反映されない | 取り下げ, 反映 | Quint + TLC 全状態: `Spec/tbd_withdraw.qnt` `with_entry.withdrawnNeverLands` |
+| 反例あり | 上の変更の検査が通った時に、下の変更もまとめて反映しても、取り下げた変更は反映されない | merge train, 取り下げ, 反映 | Quint 反例: `Spec/tbd_merge_train.qnt` `land_together.withdrawnNeverLands` |
+| 反例あり | 検査に落ちた変更を、下の変更の結果を待たずに不合格にしても、不合格になるのは、それ自身に問題がある変更だけである | merge train, 検査の結果 | Quint 反例: `Spec/tbd_merge_train.qnt` `fail_at_once.onlyBadIsRejected` |
+| 反例あり | 検査を終えた run が、列の先頭を 1 つ反映して終わっても、検査に通った変更が列に取り残されることはない | merge train, 反映 | Quint 反例: `Spec/tbd_merge_train.qnt` `one_each.nobodyIsLeft` |
+| 反例あり | 取り下げた変更を列に残したままにしても、上に積んだ変更が列に取り残されることはない | merge train, 取り下げ | Quint 反例: `Spec/tbd_merge_train.qnt` `withdrawn_stays.nobodyIsLeft` |
+| 反例あり | 凍結を解いた job が列を見なくても、検査に通った変更が列に取り残されることはない | merge train, 凍結 | Quint 反例: `Spec/tbd_merge_train.qnt` `unfreeze_only.nobodyIsLeft` |
+| 反例あり | 凍結中に、ほかの変更の上に積んだコミットを指定してそのまま反映しても、取り下げた変更は反映されない | merge train, 凍結, 指定, 取り下げ | Quint 反例: `Spec/tbd_merge_train.qnt` `designated_on_top.withdrawnNeverLands` |
+| 証明済み | 検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は上に積んだ変更ごと外すなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い | merge train, 反映, 取り下げ, 凍結 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
+| 証明済み | runner が落ちても、止まった job を人がやり直し、結果なしの変更を、待っている端末が、上に積んだ変更ごと列から外すなら、同じことが成り立つ | merge train, 反映 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `runner_dies.mergeTrainHolds` |
+| 証明済み | 同じ規則なら、変更を出し直す回数は、不合格、取り下げ、結果なしで列から外れたほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである | merge train, 追い越し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
+| 反例あり | コミットの題名だけを見て承認を引き継いでも、反映されるのは、承認した人が見た中身だけである | sticky approval | Quint 反例: `Spec/tbd_sticky_approval.qnt` `title_only.onlyApprovedContentLands` |
+| 反例あり | 承認されたコミットの親から後に同じ中身が入ったかを見なくても、1 つの承認で反映されるのは 1 回だけである | sticky approval, 反映 | Quint 反例: `Spec/tbd_sticky_approval.qnt` `used_again.oneLandingPerApproval` |
+| 反例あり | 承認されたコミットの下にあったコミットを確かめなくても、それが抜けたまま反映されることはない | sticky approval, merge train | Quint 反例: `Spec/tbd_sticky_approval.qnt` `without_below.approvedAsSeen` |
+| 反例あり | 期限を決めなくても、古い承認で反映されることはない | sticky approval | Quint 反例: `Spec/tbd_sticky_approval.qnt` `no_limit.approvalIsRecent` |
+| 証明済み | 中身が同じで、承認されたコミットの親から後に同じ中身が入っておらず、下にあったコミットがすべて入り直し、承認から 24 時間以内の時にだけ引き継ぐなら、1 つの承認で反映されるのは、承認した人が見た中身のコミット 1 つだけである | sticky approval, 反映, merge train | Quint + TLC 全状態: `Spec/tbd_sticky_approval.qnt` `sticky.stickyApprovalHolds` |
 | 反例あり | 足りないものを両方とも記録しても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `both_reasons.neverStuck` |
 | 反例あり | run が終わった時に読み直さなくても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `no_reread.neverStuck` |
 | 証明済み | 待つ理由を 1 つだけ記録し、run が終わった時にも読み直すなら、結果と承認が届いた run は待ったままにならない | 待つ理由, 検査の結果, 承認 | Quint + TLC 全状態: `Spec/tbd_wait.qnt` `one_reason.neverStuck` |

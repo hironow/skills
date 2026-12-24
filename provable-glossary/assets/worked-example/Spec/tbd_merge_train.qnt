@@ -189,3 +189,45 @@ module runner_dies {
   run lostCheckLetsTheNextGoOnTest = init.then(arrive(1)).then(arrive(2)).then(loseCheck(1)).then(terminalDrops)
     .expect(at(1, Left) and at(2, Dropped)).then(submitAgain(2)).then(check(2)).expect(at(2, Failed))
 }
+
+// 片付けを、1 つで終える。
+module one_each {
+  import tbd_merge_train(N = 2, BAD = Set(), KEEP_SETTLING = false, FAIL_IN_TURN = true, DROP_WITHDRAWN = true, ON_UNFREEZE = true, ON_THE_TRUNK = true, LAND_TOGETHER = false, RUNNER_DIES = false).*
+  run passedChangeIsLeftTest = init.then(arrive(1)).then(arrive(2)).then(check(2)).then(settle(2)).then(check(1))
+    .then(settle(1)).expect(not(nobodyIsLeft))
+}
+
+// 検査に落ちたら、下の変更を待たずに不合格にする。
+module fail_at_once {
+  import tbd_merge_train(N = 2, BAD = Set(1), KEEP_SETTLING = true, FAIL_IN_TURN = false, DROP_WITHDRAWN = true, ON_UNFREEZE = true, ON_THE_TRUNK = true, LAND_TOGETHER = false, RUNNER_DIES = false).*
+  run goodChangeIsRejectedTest = init.then(arrive(1)).then(arrive(2)).then(check(2)).then(failAtOnce(2))
+    .expect(not(onlyBadIsRejected))
+}
+
+// 取り下げられた先頭を、誰も外さない。
+module withdrawn_stays {
+  import tbd_merge_train(N = 2, BAD = Set(), KEEP_SETTLING = true, FAIL_IN_TURN = true, DROP_WITHDRAWN = false, ON_UNFREEZE = true, ON_THE_TRUNK = true, LAND_TOGETHER = false, RUNNER_DIES = false).*
+  run changeAboveIsLeftTest = init.then(arrive(1)).then(arrive(2)).then(check(2)).then(settle(2)).then(withdraw(1))
+    .then(check(1)).then(settle(1)).then(settle(0)).expect(not(nobodyIsLeft))
+}
+
+// 凍結を解いた job は、列を見ない。
+module unfreeze_only {
+  import tbd_merge_train(N = 2, BAD = Set(), KEEP_SETTLING = true, FAIL_IN_TURN = true, DROP_WITHDRAWN = true, ON_UNFREEZE = false, ON_THE_TRUNK = true, LAND_TOGETHER = false, RUNNER_DIES = false).*
+  run passedChangeIsLeftTest = init.then(arrive(1)).then(freeze).then(check(1)).then(settle(1)).then(unfreeze)
+    .expect(not(nobodyIsLeft))
+}
+
+// 上の変更の検査が通れば、下の変更もまとめて反映する。
+module land_together {
+  import tbd_merge_train(N = 2, BAD = Set(), KEEP_SETTLING = true, FAIL_IN_TURN = true, DROP_WITHDRAWN = true, ON_UNFREEZE = true, ON_THE_TRUNK = true, LAND_TOGETHER = true, RUNNER_DIES = false).*
+  run withdrawnChangeLandsTest = init.then(arrive(1)).then(arrive(2)).then(withdraw(1)).then(check(2)).then(settle(2))
+    .expect(not(withdrawnNeverLands))
+}
+
+// 凍結中に、ほかの変更の上に積んだコミットを指定して、そのまま反映する。
+module designated_on_top {
+  import tbd_merge_train(N = 2, BAD = Set(), KEEP_SETTLING = true, FAIL_IN_TURN = true, DROP_WITHDRAWN = true, ON_UNFREEZE = true, ON_THE_TRUNK = false, LAND_TOGETHER = false, RUNNER_DIES = false).*
+  run withdrawnChangeLandsTest = init.then(arrive(1)).then(arrive(2)).then(check(2)).then(freeze).then(withdraw(1)).then(designate(2)).then(settle(0))
+    .expect(not(withdrawnNeverLands))
+}
