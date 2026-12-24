@@ -265,13 +265,20 @@ func (c *ghClient) patchIssue(slug string, num int, patch map[string]any) error 
 	return err
 }
 
-func (c *ghClient) createIssueComment(slug string, num int, body string) error {
+func (c *ghClient) createIssueComment(slug string, num int, body string) (int64, error) {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = c.api("POST", "repos/"+owner+"/"+repo+"/issues/"+strconv.Itoa(num)+"/comments", map[string]string{"body": body}, false)
-	return err
+	raw, err := c.api("POST", "repos/"+owner+"/"+repo+"/issues/"+strconv.Itoa(num)+"/comments", map[string]string{"body": body}, false)
+	if err != nil {
+		return 0, err
+	}
+	var resp struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &resp)
+	return resp.ID, nil
 }
 
 func (c *ghClient) createCommitComment(slug, sha, body string) error {

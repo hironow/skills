@@ -33,7 +33,7 @@ func runAskApproval(args []string, stderr io.Writer) int {
 		for _, n := range p.Issues {
 			comments, err := gh.issueComments(slug, n)
 			if err == nil && !p.Requested(comments) {
-				err = gh.createIssueComment(slug, n, p.Request(server+"/"+slug+"/commit/"+p.SHA, refName, runURL))
+				_, err = gh.createIssueComment(slug, n, p.Request(server+"/"+slug+"/commit/"+p.SHA, refName, runURL))
 			}
 			if err != nil {
 				fmt.Fprintf(stderr, "tbd ask-approval: %v\n", err)

@@ -64,7 +64,7 @@ func runOnRed(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd on-red: create issue: %v\n", err)
 		return core.ExitViolation
 	}
-	comment := func(msg string) { _ = gh.createIssueComment(slug, issue, msg) }
+	comment := func(msg string) { _, _ = gh.createIssueComment(slug, issue, msg) }
 
 	if ok, reason := core.ShouldAutoRevert(refName, cfg.Trunk, autoRevert, authorEmail, redSubject); !ok {
 		comment(reason)
@@ -129,7 +129,7 @@ func reportNoTrunkResult(stderr io.Writer) int {
 func ensureRedIssue(gh *ghClient, slug, refName, short, login, note string) (int, error) {
 	openNums, _ := gh.openIssuesByLabel(slug, "trunk-red")
 	if len(openNums) > 0 {
-		_ = gh.createIssueComment(slug, openNums[0], note)
+		_, _ = gh.createIssueComment(slug, openNums[0], note)
 		return openNums[0], nil
 	}
 	title := fmt.Sprintf("🔴 %s is red (%s)", refName, short)
