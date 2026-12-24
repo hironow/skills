@@ -158,3 +158,23 @@ func TestDecideGuardKnowsAPullRequestOfAnyRepository(t *testing.T) {
 		{`gh api "repos/$REPO/issues/1/comments" -f body='see repos/o/r/pulls'`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsAScriptGluedToItsOption(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`sed -i -e's/400/9999/' .tbd/config`, DecisionAsk},
+		{`sed -i -es/400/9999/ .tbd/config`, DecisionAsk},
+		{`sed -i --expression='s/400/9999/' .tbd/config`, DecisionAsk},
+		{`sed -ie 's/400/9999/' .tbd/config`, DecisionAsk},
+		{`perl -pi -e's/a/b/' .githooks/pre-push`, DecisionAsk},
+		{`sed -i.bak -es/a/b/ .githooks/pre-push`, DecisionAsk},
+		{`sed -i.tex 's/a/b/' .githooks/pre-push`, DecisionAsk},
+		{`sed -e's/x/git push -f/e' /tmp/a.txt`, DecisionBlock},
+		{`perl -i -pe 's/a/b/' .githooks/pre-push`, DecisionAsk},
+		{`perl -pie 's/a/b/' .githooks/pre-push`, DecisionAsk},
+
+		{`sed -i -e's/.githooks/x/' docs/a.md`, DecisionAllow},
+		{`sed -i -e 's/.githooks/x/' docs/a.md`, DecisionAllow},
+		{`sed -i.tex 's/.githooks/x/' docs/a.md`, DecisionAllow},
+		{`perl -pi -e's/.githooks/x/' docs/a.md`, DecisionAllow},
+	})
+}

@@ -231,10 +231,14 @@ func sedScripts(args []Word) []string {
 	for i := 0; i < len(args); i++ {
 		v := args[i].Value
 		script, isJoined := strings.CutPrefix(v, "--expression=")
+		letter, glued, isNext := scriptOption(v, "ef")
 		switch {
 		case isJoined:
 			scripts = append(scripts, script)
-		case v == "--expression" || strings.HasPrefix(v, "-") && !strings.HasPrefix(v, "--") && strings.HasSuffix(v, "e"):
+		case letter == 'e' && !isNext:
+			scripts = append(scripts, glued)
+		case letter == 'f' && !isNext:
+		case v == "--expression" || letter == 'e':
 			if i++; i < len(args) {
 				scripts = append(scripts, args[i].Value)
 			}

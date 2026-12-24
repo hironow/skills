@@ -735,6 +735,19 @@ func (s *evalState) writeDestination(args []Word) {
 	s.writeCopies(files)
 }
 
+// scriptOption returns the letter of an option that takes a script or its file,
+// and the script when it is glued to the letter. What follows -i is a suffix.
+func scriptOption(option, letters string) (letter byte, script string, isNext bool) {
+	if !strings.HasPrefix(option, "-") || strings.HasPrefix(option, "--") {
+		return 0, "", false
+	}
+	at := strings.IndexAny(option, letters)
+	if i := strings.IndexByte(option, 'i'); at < 0 || i >= 0 && i < at {
+		return 0, "", false
+	}
+	return option[at], option[at+1:], at == len(option)-1
+}
+
 func (s *evalState) writeInPlaceFiles(args []Word, scriptFlags string) {
 	skip := false
 	inPlace := false
@@ -756,9 +769,9 @@ func (s *evalState) writeInPlaceFiles(args []Word, scriptFlags string) {
 			if strings.ContainsRune(v[1:], 'i') {
 				inPlace = true
 			}
-			if strings.ContainsAny(v[1:], scriptFlags) {
+			if letter, _, isNext := scriptOption(v, scriptFlags); letter != 0 {
 				scriptGiven = true
-				skip = true
+				skip = isNext
 			}
 		default:
 			files = append(files, a)
