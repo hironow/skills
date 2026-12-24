@@ -55,6 +55,9 @@ const (
 	EventAssign
 	EventDefine
 	EventLoop
+	EventSubstitution
+	EventInput
+	EventInputEnd
 )
 
 type ScriptEvent struct {
@@ -71,7 +74,6 @@ type ScriptFacts struct {
 	CodeLines     []string
 	Substitutions []string
 	Events        []ScriptEvent
-	SubstEvents   [][]ScriptEvent
 	HasUnseenCode bool
 	UnknownNames  []string
 	UnclosedQuote bool
@@ -343,6 +345,7 @@ func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
 func (s *evalState) walkEvents(events []ScriptEvent) {
 	var subshells []cwdFrame
 	var branches []cwdFrame
+	var traps, inputs []int
 	for _, ev := range events {
 		switch ev.Kind {
 		case EventCommand:
@@ -355,10 +358,21 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.functions[ev.Words[0].Value] = ev.Body
 		case EventLoop:
 			s.walkLoop(ev.Body)
+		case EventSubstitution:
+			s.walkSubstitution(ev.Body)
+		case EventInput:
+			inputs = append(inputs, len(s.inputs))
+			s.judgeCommand(ev)
+		case EventInputEnd:
+			s.inputs = s.inputs[:inputs[len(inputs)-1]]
+			inputs = inputs[:len(inputs)-1]
 		case EventSubshellEnter:
 			subshells = append(subshells, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
+			traps = append(traps, len(s.traps))
 		case EventSubshellExit:
 			if len(subshells) > 0 {
+				s.judgeTraps(traps[len(traps)-1])
+				traps = traps[:len(traps)-1]
 				top := subshells[len(subshells)-1]
 				subshells = subshells[:len(subshells)-1]
 				s.cwd = top.cwd
@@ -378,16 +392,12 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 	}
 }
 
-func (s *evalState) walkSubstitutions(subs [][]ScriptEvent) {
-	outerCWD := s.cwd
-	outerUnresolved := s.cwdUnresolved || s.cdCount > 0
-	s.ownProcess++
-	defer func() { s.ownProcess-- }()
-	for _, evs := range subs {
-		s.cwd = outerCWD
-		s.cwdUnresolved = outerUnresolved
-		s.walkEvents(evs)
-	}
+// walkSubstitution judges code that runs in a copy of the shell.
+func (s *evalState) walkSubstitution(body []ScriptEvent) {
+	outer, traps := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}, len(s.traps)
+	s.walkEvents(body)
+	s.judgeTraps(traps)
+	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
 }
 
 func (s *evalState) writeTarget(w Word) {
@@ -457,8 +467,10 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 			s.runsUnseenCode = true
 		}
 	}
-	if idx >= len(ev.Words) {
+	if ev.Kind == EventInput {
 		s.inputs = appendTexts(s.inputs, ev.Redirects)
+	}
+	if idx >= len(ev.Words) {
 		return
 	}
 	cmd := ev.Words[idx]

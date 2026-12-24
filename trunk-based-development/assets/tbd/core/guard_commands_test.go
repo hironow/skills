@@ -273,6 +273,25 @@ func TestDecideGuardFollowsEachPassOfALoop(t *testing.T) {
 	})
 }
 
+func TestDecideGuardJudgesASubstitutionInItsPlace(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`x=$(trap 'rm pre-push' EXIT; cd .githooks)`, DecisionAsk},
+		{`(trap 'rm pre-push' EXIT; cd .githooks)`, DecisionAsk},
+		{`bash -c "trap 'rm pre-push' EXIT; cd .githooks"`, DecisionAsk},
+		{`eval 'g() { x=$(git push origin "x" $f); }'; f=--force; g`, DecisionBlock},
+		{`alias p='x=$(git push origin "x" $f)'; f=--force; p`, DecisionBlock},
+		{`for ((i=0; i<$(rm "$D/x"; echo 2); i++)); do D=.githooks; done`, DecisionAsk},
+		{`cd .githooks; x=$(rm pre-push)`, DecisionAsk},
+		{`for i in 1 2; do x=$(rm "$D/x"); D=.githooks; done`, DecisionAsk},
+		{`{ read -r f; } <<< --force; git push origin "x" $f`, DecisionBlock},
+
+		{`cd /tmp/x && x=$(rm a); ls .githooks`, DecisionAllow},
+		{`cd src; cp a "$(basename b)"`, DecisionAllow},
+		{`D=/tmp/x; y=$(rm "$D/a"); ls .githooks`, DecisionAllow},
+		{`{ read -r f; } <<< --force; { read -r g; } <<< x; git push origin $g`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardKeepsTheDirectoryOfAProcess(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`cd /tmp & rm .githooks/pre-push`, DecisionAsk},

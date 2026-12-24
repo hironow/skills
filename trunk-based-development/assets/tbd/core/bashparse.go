@@ -50,7 +50,6 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	}
 	b := &astBuilder{src: src, printer: syntax.NewPrinter(), isInner: isInner}
 	facts.Events = b.walkStmts(file.Stmts)
-	facts.SubstEvents = b.substEvents
 	facts.Substitutions = b.substText
 	facts.HasUnseenCode = b.hasUnseenCode
 	facts.UnknownNames = b.unknownNames
@@ -174,7 +173,7 @@ func buildCodeLines(src string, file *syntax.File, starts []uint) []string {
 type astBuilder struct {
 	src           string
 	printer       *syntax.Printer
-	substEvents   [][]ScriptEvent
+	substitutions []ScriptEvent
 	substText     []string
 	hasUnseenCode bool
 	maybeDepth    int
@@ -233,16 +232,26 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		apart.Background, apart.Coprocess = false, false
 		return b.walkApart(&apart)
 	}
-	var out []ScriptEvent
+	before := len(b.substitutions)
 	redirs := b.convertRedirects(st.Redirs)
+	events := b.walkCommand(st, redirs)
 	switch st.Cmd.(type) {
 	case *syntax.CallExpr, *syntax.DeclClause:
 	default:
 		if len(redirs) > 0 {
-			out = append(out, ScriptEvent{Kind: EventCommand, Redirects: redirs})
+			events = slices.Insert(events, 0, ScriptEvent{Kind: EventInput, Redirects: redirs})
+			events = append(events, ScriptEvent{Kind: EventInputEnd})
 		}
 	}
-	return append(out, b.walkCommand(st, redirs)...)
+	return append(b.takeSubstitutions(before), events...)
+}
+
+// takeSubstitutions returns the substitutions that were read since before.
+// They run ahead of the command whose words hold them.
+func (b *astBuilder) takeSubstitutions(before int) []ScriptEvent {
+	taken := slices.Clone(b.substitutions[before:])
+	b.substitutions = b.substitutions[:before]
+	return taken
 }
 
 func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEvent {
@@ -289,11 +298,16 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 				b.unknownNames = append(b.unknownNames, items.Name)
 			}
 			out = append(out, ScriptEvent{Kind: EventAssign, Assignments: []Assignment{items}})
-		} else {
+		}
+		before := len(b.substitutions)
+		if _, ok := cmd.Loop.(*syntax.CStyleLoop); ok {
 			b.scanNode(cmd.Loop)
 		}
+		counts := b.takeSubstitutions(before)
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, b.walkLoop(cmd.Do))
+		loop := b.walkLoop(cmd.Do)
+		loop.Body = append(counts, loop.Body...)
+		out = append(out, loop)
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	case *syntax.CaseClause:
 		b.scanNode(cmd.Word)
@@ -745,7 +759,7 @@ func (b *astBuilder) recordStmts(stmts []*syntax.Stmt) {
 	var buf bytes.Buffer
 	_ = b.printer.Print(&buf, &syntax.File{Stmts: stmts})
 	b.substText = append(b.substText, strings.TrimSpace(buf.String()))
-	b.substEvents = append(b.substEvents, b.walkStmts(stmts))
+	b.substitutions = append(b.substitutions, ScriptEvent{Kind: EventSubstitution, Body: b.walkStmts(stmts)})
 }
 
 func (b *astBuilder) scanNode(node syntax.Node) {

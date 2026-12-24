@@ -18,9 +18,7 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 		s.unknownNames[name] = true
 	}
 	s.walkEvents(sc.Events)
-	s.judgeTraps()
-	s.walkSubstitutions(sc.SubstEvents)
-	s.judgeTraps()
+	s.judgeTraps(0)
 	for i := 0; s.readsCode && i < len(s.texts); i++ {
 		s.judgeShellCode([]Word{{Value: s.texts[i]}})
 	}
@@ -37,11 +35,12 @@ func (s *evalState) walkScript(sc ScriptFacts) {
 	}
 }
 
-// judgeTraps judges the code of each trap where it runs: at the end.
-func (s *evalState) judgeTraps() {
-	for len(s.traps) > 0 {
-		code := s.traps[0]
-		s.traps = s.traps[1:]
+// judgeTraps judges the code of each trap that a process set, where it runs: at
+// the end of the process.
+func (s *evalState) judgeTraps(before int) {
+	for len(s.traps) > before {
+		code := s.traps[before]
+		s.traps = slices.Delete(s.traps, before, before+1)
 		s.judgeShellCode(code)
 	}
 }
@@ -114,7 +113,6 @@ func (s *evalState) judgeCode(code string) {
 	s.commandLines = append(append(s.commandLines, facts.Lines...), facts.Substitutions...)
 	s.codeDepth++
 	s.walkEvents(facts.Events)
-	s.walkSubstitutions(facts.SubstEvents)
 	s.codeDepth--
 }
 
@@ -127,8 +125,10 @@ func (s *evalState) judgeShellCode(words []Word) {
 		s.noteUnread(words)
 	}
 	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	traps := len(s.traps)
 	s.ownProcess++
 	s.judgeCode(code)
+	s.judgeTraps(traps)
 	s.ownProcess--
 	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
 }
