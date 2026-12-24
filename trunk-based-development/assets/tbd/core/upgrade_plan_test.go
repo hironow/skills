@@ -50,19 +50,19 @@ func TestPlanCoversEveryTemplateOnce(t *testing.T) {
 	}
 	changes := PlanUpgrade(
 		files("dropped", "x", "kept", "x", "merged", "x"),
-		files("dropped", "x", "kept", "x", "merged", "mine", "unrelated", "x"),
-		files("added", "new", "kept", "x", "merged", "new"),
+		files("dropped", "x", "kept", "x", "merged", "mine", "unrelated", "x", LockPath, "old lock"),
+		files("added", "new", "kept", "x", "merged", "new"), []byte("new lock"),
 	)
 	var got []string
 	for _, c := range changes {
 		got = append(got, c.Path+":"+c.Action.String())
 	}
-	want := []string{"added:write", "dropped:delete", "kept:keep", "merged:merge"}
+	want := []string{LockPath + ":write", "added:write", "dropped:delete", "kept:keep", "merged:merge"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Plan = %v, want %v", got, want)
 	}
-	if string(changes[0].New.Data) != "new" {
-		t.Errorf("the change carries %q", changes[0].New.Data)
+	if string(changes[0].New.Data) != "new lock" || string(changes[1].New.Data) != "new" {
+		t.Errorf("the changes carry %q and %q", changes[0].New.Data, changes[1].New.Data)
 	}
 }
 
@@ -75,12 +75,13 @@ func TestPlanRemovesWhatV1Left(t *testing.T) {
 		".tbd/bin/guard.sh": file("registered"), ".tbd/bin/lib.sh": file("registered"), ".tbd/bin/audit.sh": file("registered"),
 		".tbd/bin/build.sh": file("used"),
 		".tbd/bin/mine.sh":  file("mine"),
+		LockPath:            file("lock"),
 	}
 	var got []string
-	for _, c := range PlanUpgrade(templates, ours, templates) {
+	for _, c := range PlanUpgrade(templates, ours, templates, []byte("lock")) {
 		got = append(got, c.Path+":"+c.Action.String())
 	}
-	want := []string{".tbd/bin/land.sh:delete", ".tbd/config:delete", ".tbd/config.yaml:keep"}
+	want := []string{".tbd/bin/land.sh:delete", ".tbd/config:delete", ".tbd/config.yaml:keep", LockPath + ":keep"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Plan = %v, want %v", got, want)
 	}
@@ -146,5 +147,23 @@ func TestSettings(t *testing.T) {
 	files[".tbd/config.yaml"] = workflow("version: 2\n")
 	if _, err := ReadInitSettings(files); err == nil {
 		t.Error("a config without a mode must be refused")
+	}
+}
+
+func TestWhatAPersonSeesOfAnUpgrade(t *testing.T) {
+	text := TreeFile{Data: []byte("x")}
+	changes := []UpgradeChange{
+		{Path: ".github/workflows/tbd-audit.yaml", Action: UpgradeKeep, New: text},
+		{Path: ".github/workflows/tbd-gone.yaml", Action: UpgradeDelete},
+		{Path: ".tbd/bin/tbd", Action: UpgradeWrite, New: text},
+		{Path: ".tbd/flags", Action: UpgradeConflict, New: text, Reason: "why"},
+	}
+	lines := []string{"  消した: .github/workflows/tbd-gone.yaml", "  新しい版にした: .tbd/bin/tbd", "  競合: .tbd/flags why"}
+	if got := FormatUpgradeChanges(changes); !slices.Equal(got, lines) {
+		t.Errorf("FormatUpgradeChanges = %q", got)
+	}
+	shown := UpgradeChangesToShow(changes)
+	if len(shown) != 2 || shown[0].Path != ".github/workflows/tbd-audit.yaml" || shown[1].Path != ".tbd/flags" {
+		t.Errorf("UpgradeChangesToShow = %v", shown)
 	}
 }

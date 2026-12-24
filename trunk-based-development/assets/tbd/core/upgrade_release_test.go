@@ -115,3 +115,24 @@ func TestUpgradeStepsLeft(t *testing.T) {
 		t.Error("only a conflict and drift need somebody")
 	}
 }
+
+func TestLockInUse(t *testing.T) {
+	lock := releaseLock("1.0.0")
+	if got, err := LockInUse(map[string]TreeFile{LockPath: {Data: []byte(FormatLock(lock) + "later=1\n")}}); err != nil || got != lock {
+		t.Errorf("LockInUse = %+v, %v", got, err)
+	}
+	if _, err := LockInUse(map[string]TreeFile{}); err == nil || !strings.Contains(err.Error(), "SKILL.md") {
+		t.Errorf("a repository without a lock: %v", err)
+	}
+}
+
+func TestInitArgs(t *testing.T) {
+	settings := InitSettings{Mode: "queue", RunsOn: "[self-hosted, Linux]", LightRunsOn: "ubuntu-slim"}
+	one := []string{"init", "--mode", "queue", "--runs-on", "[self-hosted, Linux]"}
+	if got := InitArgs(settings, "Usage of init:\n  -mode string\n  -runs-on string\n"); !slices.Equal(got, one) {
+		t.Errorf("a release with one runner: %q", got)
+	}
+	if got := InitArgs(settings, "  -light-runs-on string\n  -runs-on string\n"); !slices.Equal(got, append(one, "--light-runs-on", "ubuntu-slim")) {
+		t.Errorf("a release with a runner for light jobs: %q", got)
+	}
+}

@@ -41,9 +41,10 @@ type UpgradeChange struct {
 }
 
 // PlanUpgrade compares every template of the old and the new release with the repository's own file. What only v1 installed
-// counts as a template that the new release dropped.
-func PlanUpgrade(base, ours, theirs map[string]TreeFile) []UpgradeChange {
-	base = maps.Clone(base)
+// counts as a template that the new release dropped. The new release's lock goes in with its templates.
+func PlanUpgrade(base, ours, theirs map[string]TreeFile, lock []byte) []UpgradeChange {
+	base, theirs = maps.Clone(base), maps.Clone(theirs)
+	base[LockPath], theirs[LockPath] = ours[LockPath], TreeFile{Data: lock}
 	for _, path := range V1Files() {
 		if left, ok := ours[path]; ok && !configNames(ours[ConfigPath].Data, path) {
 			base[path] = left
@@ -102,6 +103,27 @@ func sameFile(a, b *TreeFile) bool {
 // Executable says whether tbd needs the file at path to be executable: its shims and its git hooks.
 func Executable(path string) bool {
 	return strings.HasPrefix(path, ".tbd/bin/") || strings.HasPrefix(path, ".githooks/")
+}
+
+// FormatUpgradeChanges names every file that the plan touches, and why a person has to look at it.
+func FormatUpgradeChanges(changes []UpgradeChange) []string {
+	names := map[UpgradeAction]string{
+		UpgradeWrite: "新しい版にした", UpgradeDelete: "消した", UpgradeMerge: "両方の変更を合わせた", UpgradeConflict: "競合",
+	}
+	var lines []string
+	for _, c := range changes {
+		if name, touched := names[c.Action]; touched {
+			lines = append(lines, strings.TrimRight("  "+name+": "+c.Path+" "+c.Reason, " "))
+		}
+	}
+	return lines
+}
+
+// UpgradeChangesToShow picks the workflows and the conflicts whose difference from the new template a person has to see.
+func UpgradeChangesToShow(changes []UpgradeChange) []UpgradeChange {
+	return slices.DeleteFunc(slices.Clone(changes), func(c UpgradeChange) bool {
+		return c.New.Data == nil || c.Action != UpgradeConflict && !strings.HasPrefix(c.Path, WorkflowsDir)
+	})
 }
 
 // UpgradeChanges says whether the plan touches any file.

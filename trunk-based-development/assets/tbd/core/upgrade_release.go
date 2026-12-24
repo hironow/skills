@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -26,6 +27,25 @@ func ReleaseBinaryName(goos, goarch string) string {
 		name += ".exe"
 	}
 	return name
+}
+
+// LockInUse reads the lock of a repository's files.
+func LockInUse(files map[string]TreeFile) (Lock, error) {
+	lock, ok := files[LockPath]
+	if !ok {
+		return Lock{}, errors.New(LockPath + " がない。初めて入れるときと v1 から替えるときは、スキルの SKILL.md の手順による")
+	}
+	return ParseLockOfAnyRelease(string(lock.Data))
+}
+
+// InitArgs are the arguments with which a release writes the parts of a repository. Releases that know only one runner do
+// not name the other option in their help.
+func InitArgs(s InitSettings, help string) []string {
+	args := []string{"init", "--mode", s.Mode, "--runs-on", s.RunsOn}
+	if strings.Contains(help, "-light-runs-on") {
+		args = append(args, "--light-runs-on", s.LightRunsOn)
+	}
+	return args
 }
 
 // CheckNextLock refuses the lock of another version than the one wanted, and one that would move the repository to another
