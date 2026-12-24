@@ -5,7 +5,10 @@ import (
 	"strings"
 )
 
-const maxWorkDirs = 16
+const (
+	maxWorkDirs      = 16
+	pathBytesPerCost = 4
+)
 
 // workDirs holds the directories that the shell can be in at a point: cwd and
 // some others. When cwdUnresolved is set, it can also be one that only the run
@@ -64,24 +67,33 @@ func (s *evalState) noteVisit(dir string) {
 	}
 }
 
+// resolveAll returns where a target is, seen from each directory that the shell
+// can be in. It returns nothing when the paths are too long to read them all.
+func (s *evalState) resolveAll(target string) []string {
+	places := s.all()
+	if isAbsOrTilde(s.goos, target) {
+		places = places[:1]
+	}
+	if !s.spend(len(places) * (len(s.cwd) + len(target)) / pathBytesPerCost) {
+		return nil
+	}
+	for i := range places {
+		places[i] = resolvePath(s.goos, places[i], target)
+	}
+	return places
+}
+
 func (s *evalState) enterDirectory(w Word) {
 	target := slashPath(s.goos, w.Value)
-	dirs := s.all()
-	if w.HasExpansion || hasExpansionText(w.Value) {
-		for _, dir := range dirs {
-			s.noteVisit(resolvePath(s.goos, dir, target))
-		}
+	dirs := s.resolveAll(target)
+	for _, dir := range dirs {
+		s.noteVisit(dir)
+	}
+	if len(dirs) == 0 || w.HasExpansion || hasExpansionText(w.Value) {
 		s.cwdUnresolved = true
 		return
 	}
-	if isAbsOrTilde(s.goos, target) {
-		dirs = dirs[:1]
-		s.cwdUnresolved = false
-	}
-	for i := range dirs {
-		dirs[i] = resolvePath(s.goos, dirs[i], target)
-		s.noteVisit(dirs[i])
-	}
+	s.cwdUnresolved = s.cwdUnresolved && !isAbsOrTilde(s.goos, target)
 	s.cwd, s.otherDirs = dirs[0], dirs[1:]
 }
 
@@ -185,16 +197,10 @@ func (s *evalState) writeTarget(w Word) {
 		return
 	}
 	target := slashPath(s.goos, w.Value)
-	dirs := s.all()
-	if isAbsOrTilde(s.goos, target) {
-		dirs = dirs[:1]
-	} else if s.cwdUnresolved {
-		s.targetUnresolved = true
-	}
+	s.targetUnresolved = s.targetUnresolved || s.cwdUnresolved && !isAbsOrTilde(s.goos, target)
 	isUnknown := w.HasExpansion && !hasPattern(w.Value) || strings.ContainsAny(w.Value, "${")
 	s.targetUnresolved = s.targetUnresolved || isUnknown && !s.isApart(target)
-	for _, dir := range dirs {
-		resolved := resolvePath(s.goos, dir, target)
+	for _, resolved := range s.resolveAll(target) {
 		if s.collectOnly {
 			addAncestorDirs(s.goos, s.seenDirs, resolved)
 			continue

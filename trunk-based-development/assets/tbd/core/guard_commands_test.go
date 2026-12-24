@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type guardCase struct {
@@ -231,18 +232,24 @@ func numberedWords(n int) string {
 // maxWorkBytes is about what the guard allocates in half a second.
 const maxWorkBytes = 300 << 20
 
-// checkWork reports a function that does too much work for one command. What it
-// allocates tells that whatever else the computer does.
+// maxWorkTime is far above what a script may take, so that a busy computer
+// does not fail the test.
+const maxWorkTime = 5 * time.Second
+
+// checkWork reports a function that does too much work for one command: what it
+// allocates, and the time for work that allocates nothing.
 func checkWork(t *testing.T, name string, work func()) {
 	t.Helper()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
+	start := time.Now()
 	work()
+	took := time.Since(start)
 	runtime.ReadMemStats(&after)
 	size := after.TotalAlloc - before.TotalAlloc
-	t.Logf("%s: %d MB", name, size>>20)
-	if size > maxWorkBytes {
-		t.Errorf("%s: %d MB of work", name, size>>20)
+	t.Logf("%s: %d MB, %d ms", name, size>>20, took.Milliseconds())
+	if size > maxWorkBytes || took > maxWorkTime {
+		t.Errorf("%s: %d MB and %v of work", name, size>>20, took)
 	}
 }
 
@@ -263,6 +270,8 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"many linked files":       "ln" + strings.Repeat(" a", 8000) + " .",
 		"many unpacked files":     strings.Repeat("tar x"+strings.Repeat(" a", 7000)+"\n", 4),
 		"many removed files":      strings.Repeat("rm"+strings.Repeat(" a", 7000)+"\n", 4),
+		"many directories":        strings.Repeat("cd some/directory/of/the/repo\n", 1200),
+		"directories in cases":    strings.Repeat("case $x in a) cd a;; b) cd b;; esac\n", 800),
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
 		checkWork(t, name, func() {
