@@ -142,11 +142,11 @@
 | trunk | `trunk` | queue | 変更を入れる先のブランチ (main)。同時に 1 つの変更しか進められない。 |  |  |
 | 変更 | `change` | queue | tbd land で出す、ひと続きのコミット。先頭の SHA で表す。 | trunk |  |
 | 変更番号 | `changeNumber` | queue | 変更が最初に列へ入った順の番号。出し直して SHA が変わっても、番号は変わらない。 | 変更 |  |
-| 列 | `line` | queue | 検査中か反映待ちの変更の並び。承認待ち、不合格、結果なしの変更は入らない。 | 変更 | 変更番号 |
+| 列 | `line` | queue | 順番待ち、検査中、反映待ちの変更の並び。承認待ち、不合格、結果なしの変更は入らない。 | 変更 | 変更番号 |
 | 検査の結果 | `checkResult` | queue | 1 つの SHA を、その時の trunk に対して検査した合否。遅れて届くことがある。 | 変更, trunk |  |
 | 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。rebase して別の SHA で出し直す。 | 検査の結果, trunk |  |
 | 承認 | `approval` | queue | 権限を持つ人が、1 つの SHA を trunk に入れてよいと issue に書くこと。別の SHA には使えない。 | 変更 |  |
-| 列の押さえ | `hold` | queue | 承認を取り直す変更のために、後の変更の反映を止めて待つこと。期限がある。 | 列, 承認, 追い越し |  |
+| 列の押さえ | `hold` | queue | 承認を取り直す変更のために、後の変更の反映を止めて待つこと。期限切れで放すのは 2 回までである。 | 列, 承認, 追い越し |  |
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
 | 凍結 | `freeze` | incident | 障害の間、指定した SHA のほかは反映しないこと。 | 反映 | 指定 |
@@ -157,15 +157,14 @@
 
 | 判定 | 主張 | 用語 | 証拠 |
 |---|---|---|---|
-| 反例あり | 今の tbd land では、承認が要らない変更は、列に入った順に反映される | 変更, 列, 反映 | Quint 反例: `Spec/tbd_order.qnt` `today.firstInFirstOut` |
-| 反例あり | 今の tbd land では、合格する変更は、何度追い越されても諦められない | 変更, 追い越し | Quint 反例: `Spec/tbd_order.qnt` `today.nobodyGivesUp` |
+| 反例あり | 列の順番を見ずに反映しても、承認が要らない変更は、列に入った順に反映される | 変更, 列, 反映 | Quint 反例: `Spec/tbd_order.qnt` `today.firstInFirstOut` |
+| 反例あり | 出し直しを 3 回で打ち切っても、合格する変更は、何度追い越されても諦められない | 変更, 追い越し | Quint 反例: `Spec/tbd_order.qnt` `today.nobodyGivesUp` |
 | 証明済み | 先に入った変更が列にいる間は後の変更を反映しないなら、承認が要らない変更は、列に入った順に反映される | 変更番号, 列, 反映 | Quint + TLC 全状態: `Spec/tbd_order.qnt` `holding.firstInFirstOut` |
 | 反例あり | 列を押さえずに承認を待っても、追い越されて無駄になる承認は 3 件までである | 承認, 追い越し, 列 | Quint 反例: `Spec/tbd_order.qnt` `ordered.wasteIsBounded` |
 | 反例あり | 承認を取り直す時に列を押さえ、期限切れで放すのを 2 回までにすれば、承認が要る変更が 2 件あっても、無駄になる承認はどちらも 3 件までである | 承認, 列の押さえ, 追い越し | Quint 反例: `Spec/tbd_order.qnt` `holding_two.atMostThreeWasted` |
 | 証明済み | 承認を取り直す時に列を押さえ、期限切れで放すのを 2 回までにすれば、無駄になる承認は、3 件に、先に入った承認が要る変更の数を足した数までである | 承認, 列の押さえ, 追い越し | Quint + TLC 全状態: `Spec/tbd_order.qnt` `holding_two.wasteIsBounded` |
 | 反例あり | 列を押さえていれば、反映の順番を見なくても、無駄になる承認の上限は同じである | 承認, 列の押さえ, 反映 | Quint 反例: `Spec/tbd_order.qnt` `unordered_landing.wasteIsBounded` |
 | 証明済み | 後の変更の検査を先に始めても、反映の順番を守れば、無駄になる承認の上限は同じである | 列, 検査の結果, 承認, 列の押さえ | Quint + TLC 全状態: `Spec/tbd_order.qnt` `eager_checks.wasteIsBounded` |
-| 未決定 | 承認が要る変更が追い越され続ける時、何を緩めるか。列を押さえるか、同じ差分なら承認を引き継ぐか | 承認, 追い越し, 列の押さえ | 業務側への質問。空白を示す反例: `Spec/tbd_order.qnt` `ordered.wasteIsBounded` |
 | 反例あり | 足りないものを両方とも記録しても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `both_reasons.neverStuck` |
 | 反例あり | run が終わった時に読み直さなくても、結果と承認が届けば、run は必ずやり直される | 待つ理由, 検査の結果, 承認 | Quint 反例: `Spec/tbd_wait.qnt` `no_reread.neverStuck` |
 | 証明済み | 待つ理由を 1 つだけ記録し、run が終わった時にも読み直すなら、結果と承認が届いた run は待ったままにならない | 待つ理由, 検査の結果, 承認 | Quint + TLC 全状態: `Spec/tbd_wait.qnt` `one_reason.neverStuck` |
