@@ -62,6 +62,45 @@ func (l Line) Tail(trunk string) string {
 	return trunk
 }
 
+// Place is where a change that waits goes when it is submitted.
+type Place struct {
+	Onto  string
+	Alone bool
+	// Wait says what the change waits for when it may not be submitted now.
+	Wait string
+}
+
+// Place says where head goes. During a freeze only repairs and designated commits are submitted.
+func (l Line) Place(head, trunk string, needsPerson, urgent bool) Place {
+	switch frozen := l.WhyFrozen(head); {
+	case frozen != "" && !urgent:
+		return Place{Wait: frozen + "。障害の直しなら tbd land --urgent で先に検査する"}
+	case l.Freeze != nil, needsPerson:
+		return Place{Onto: trunk, Alone: true}
+	default:
+		return Place{Onto: l.Tail(trunk)}
+	}
+}
+
+// WaitsFor says what keeps a submission off the trunk after its run. It is empty when nothing does.
+func (l Line) WaitsFor(number int) string {
+	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number })
+	if i < 0 || l.Changes[i].Result == "" {
+		return ""
+	}
+	if frozen := l.WhyFrozen(l.Changes[i].SHA); frozen != "" {
+		return frozen
+	}
+	var before []int
+	for _, c := range l.Train() {
+		if c.Number == number && before != nil {
+			return "先に出した変更 " + joinNumbers(before) + " の結果"
+		}
+		before = append(before, c.Number)
+	}
+	return ""
+}
+
 // JoinTrain finds the change in the line, or puts it at the end. Only a change that waits may be submitted.
 func (l Line) JoinTrain(patch, wording string, now int64) (Line, LineChange, JoinOutcome) {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch })
@@ -190,6 +229,8 @@ type Fate int
 
 const (
 	FateWaits Fate = iota
+	// FateNeedsPerson means that it stays in the queue until somebody approves it or starts its run again.
+	FateNeedsPerson
 	// FateDropped means that the change has to be submitted again.
 	FateDropped
 	// FateGone means that the change landed, was rejected, or was withdrawn.
@@ -203,6 +244,8 @@ func (l Line) Fate(number int, sha string) Fate {
 		return FateGone
 	case l.Changes[i].SHA != sha:
 		return FateDropped
+	case l.Changes[i].WaitsForPerson():
+		return FateNeedsPerson
 	default:
 		return FateWaits
 	}

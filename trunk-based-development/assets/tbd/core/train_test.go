@@ -172,14 +172,61 @@ func TestADroppedChangeGoesToTheEnd(t *testing.T) {
 }
 
 func TestFate(t *testing.T) {
-	line := trainOf("", "")
+	line := alone(trainOf("", ResultNone), "trunk", ResultAsked)
 	for _, tc := range []struct {
 		number int
 		sha    string
 		want   Fate
-	}{{1, "c1", FateWaits}, {1, "old", FateDropped}, {3, "c3", FateGone}} {
+	}{{1, "c1", FateWaits}, {2, "c2", FateWaits}, {3, "alone", FateNeedsPerson}, {1, "old", FateDropped}, {4, "c4", FateGone}} {
 		if got := line.Fate(tc.number, tc.sha); got != tc.want {
 			t.Errorf("%d %s: got %d, want %d", tc.number, tc.sha, got, tc.want)
 		}
+	}
+}
+
+func TestPlace(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		line                Line
+		needsPerson, urgent bool
+		want                Place
+	}{
+		{name: "nobody is in the line", line: NewLine(), want: Place{Onto: "trunk"}},
+		{name: "on top of the others", line: trainOf("", ResultPassed), want: Place{Onto: "c2"}},
+		{name: "a person has to approve it", line: trainOf(""), needsPerson: true, want: Place{Onto: "trunk", Alone: true}},
+		{name: "during a freeze", line: frozen(trainOf("")), want: Place{Wait: "trunk は凍結中（issue #9）。障害の直しなら tbd land --urgent で先に検査する"}},
+		{name: "a repair during a freeze", line: frozen(trainOf("")), urgent: true, want: Place{Onto: "trunk", Alone: true}},
+		{name: "a designated commit during a freeze", line: frozen(trainOf(""), "head"), want: Place{Onto: "trunk", Alone: true}},
+		{name: "a repair without a freeze", line: trainOf(""), urgent: true, want: Place{Onto: "c1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.line.Place("head", "trunk", tc.needsPerson, tc.urgent); got != tc.want {
+				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWhatACheckedSubmissionWaitsFor(t *testing.T) {
+	const passed, none = ResultPassed, ResultNone
+	for _, tc := range []struct {
+		name   string
+		line   Line
+		number int
+		want   string
+	}{
+		{"its run goes on", trainOf("", ""), 2, ""},
+		{"nothing is before it", trainOf(passed, passed), 1, ""},
+		{"others are before it", trainOf("", passed, passed), 3, "先に出した変更 1, 2 の結果"},
+		{"its run gave no result", trainOf("", none), 2, "先に出した変更 1 の結果"},
+		{"it goes alone", alone(trainOf(""), "trunk", passed), 2, ""},
+		{"the trunk is frozen", frozen(trainOf("", passed)), 2, "trunk は凍結中（issue #9）"},
+		{"it left the line", trainOf(passed), 7, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.line.WaitsFor(tc.number); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
