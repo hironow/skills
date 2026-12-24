@@ -36,7 +36,11 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	runGitOut(t, repo, "push", "-u", "origin", "main")
 	withCWD(t, repo)
 	t.Setenv("TBD_AGENT", "")
-	t.Setenv("GITHUB_REPOSITORY", "")
+	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
+	useGH := func(body string) {
+		t.Setenv("PATH", buildFakeGH(t, "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() { fmt.Print(\"[]\"); os.Exit("+body+") }\n")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	useGH("0")
 
 	commit := func(path, message string) {
 		runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main")
@@ -58,6 +62,8 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 			runGitOut(t, repo, "push", "origin", "HEAD:refs/heads/main")
 			runGitOut(t, repo, "checkout", "--quiet", "--detach", "HEAD~1")
 		}, core.ExitViolation, true},
+		{"the trunk-red issues cannot be read", func() { useGH("1"); commit("more.go", "feat: a (Refs #1)") }, core.ExitNoResult, false},
+		{"the name of the repository is unknown", func() { t.Setenv("GITHUB_REPOSITORY", ""); commit("more.go", "feat: a (Refs #1)") }, core.ExitNoResult, false},
 		{"no new commit", func() { runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main") }, core.ExitViolation, true},
 		{"config cannot be read", func() { writeFile(t, configPath, "schema_version: [\n", 0o644) }, core.ExitConfigError, false},
 		{"git cannot check a revert", func() {

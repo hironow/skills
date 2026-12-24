@@ -69,5 +69,5 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
 	if res.ExitCode != core.ExitOK {
 		return res.ExitCode
 	}
-	return runRedGateWithConfig(root, []string{trunk + ".." + sha}, stderr)
+	return runRedGateWithConfig(root, []string{trunk + ".." + sha}, core.ExitNoResult, stderr)
 }

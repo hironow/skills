@@ -22,20 +22,22 @@ func runRedGate(args []string, stderr io.Writer) int {
 	if len(revArgs) == 0 {
 		revArgs = []string{"origin/" + cfg.Trunk + "..HEAD"}
 	}
-	return runRedGateWithConfig(root, revArgs, stderr)
+	return runRedGateWithConfig(root, revArgs, core.ExitOK, stderr)
 }
 
-func runRedGateWithConfig(root string, revArgs []string, stderr io.Writer) int {
+// runRedGateWithConfig returns unreadable when it cannot find out whether the trunk is red. A terminal may go on without
+// the answer, because the queue asks again.
+func runRedGateWithConfig(root string, revArgs []string, unreadable int, stderr io.Writer) int {
 	slug, err := resolveRepoSlug(root)
 	if err != nil {
 		fmt.Fprintf(stderr, "警告: red-gate を確認できない（%v）\n", err)
-		return core.ExitOK
+		return unreadable
 	}
 	gh := newGHClient()
 	openIssues, err := gh.openIssuesByLabel(slug, "trunk-red")
 	if err != nil {
 		fmt.Fprintf(stderr, "警告: trunk-red の確認に失敗（%v）\n", err)
-		return core.ExitOK
+		return unreadable
 	}
 	if len(openIssues) == 0 {
 		return core.ExitOK

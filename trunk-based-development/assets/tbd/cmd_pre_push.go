@@ -84,7 +84,7 @@ func runPrePush(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if code := runCheckCommitsWithConfig(root, cfg, []string{revRange}, dec.DeferApproval, stdout, stderr); code != core.ExitOK {
 			return code
 		}
-		if code := runRedGateWithConfig(root, []string{revRange}, stderr); code != core.ExitOK {
+		if code := runRedGateWithConfig(root, []string{revRange}, core.ExitOK, stderr); code != core.ExitOK {
 			return code
 		}
 		warnUnintegratedAge(root, cfg, revRange, stderr)
