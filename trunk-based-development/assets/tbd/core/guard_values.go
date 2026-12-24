@@ -36,6 +36,7 @@ const (
 	maxCombinations   = maxVariableValues
 	maxAppendedValues = 8
 	judgeCost         = 64
+	wordCost          = 8
 	patVariableName   = `^[A-Za-z_][A-Za-z0-9_]*$`
 	patReadArray      = `^-[a-zA-Z]*a$`
 	patEchoFlag       = `^-[neE]+$`
@@ -349,6 +350,9 @@ func newValueForms(words []Word, valuesOf func(Expansion) [][]string) valueForms
 }
 
 func expansionKey(e Expansion) string {
+	if len(e.Fallbacks) == 0 {
+		return e.Name
+	}
 	parts := []string{e.Name}
 	for _, fallback := range e.Fallbacks {
 		parts = append(parts, strings.Join(fallback, "\x01"))
@@ -385,7 +389,7 @@ func (f valueForms) sizeOf(words []Word, round int) int {
 		size += len(w.Value) + 1
 		for _, e := range w.Expansions {
 			for _, field := range f.pick(e, round) {
-				size += len(field) + 1
+				size += len(field) + wordCost
 			}
 		}
 	}
@@ -408,19 +412,29 @@ func (f valueForms) fill(words []Word, round int) []Word {
 
 // fillWord splits an unquoted value into words the way the shell does.
 func fillWord(w Word, valueOf func(Expansion) []string) []Word {
-	var done, knownDone []string
-	text, known, from := "", "", 0
+	var words []Word
+	var text, known strings.Builder
+	from := 0
 	quoted, unknown := false, w.HasOtherExpansion
+	add := func(value string) {
+		text.WriteString(value)
+		known.WriteString(value)
+	}
+	end := func() {
+		words = append(words, Word{Value: text.String(), known: known.String()})
+		text.Reset()
+		known.Reset()
+	}
 	for _, e := range w.Expansions {
-		text += w.Value[from:e.Start]
-		known += textBetween(w.Value, from, e.Start, w.unknown)
+		text.WriteString(w.Value[from:e.Start])
+		known.WriteString(textBetween(w.Value, from, e.Start, w.unknown))
 		from = e.End
 		quoted = quoted || e.Quoted
 		value := valueOf(e)
 		switch {
 		case value == nil:
 			unknown = true
-			text += w.Value[e.Start:e.End]
+			text.WriteString(w.Value[e.Start:e.End])
 			continue
 		case !e.Quoted:
 			value = splitBlanks(strings.Join(value, " "))
@@ -429,21 +443,21 @@ func fillWord(w Word, valueOf func(Expansion) []string) []Word {
 		}
 		for i, field := range value {
 			if i > 0 {
-				done, knownDone = append(done, text), append(knownDone, known)
-				text, known = "", ""
+				end()
 			}
-			text += field
-			known += field
+			add(field)
 		}
 	}
-	done = append(done, text+w.Value[from:])
-	knownDone = append(knownDone, known+textBetween(w.Value, from, len(w.Value), w.unknown))
-	var words []Word
-	for i, v := range done {
-		if v == "" && !quoted {
-			continue
-		}
-		words = append(words, Word{Value: v, Source: quoteWord(v), HasExpansion: unknown, HasCmdSubst: w.HasCmdSubst && strings.Contains(v, "$()"), wasFilled: true, known: knownDone[i]})
+	text.WriteString(w.Value[from:])
+	known.WriteString(textBetween(w.Value, from, len(w.Value), w.unknown))
+	end()
+	words = slices.DeleteFunc(words, func(v Word) bool { return v.Value == "" && !quoted })
+	for i := range words {
+		v := &words[i]
+		v.Source = quoteWord(v.Value)
+		v.HasExpansion = unknown
+		v.HasCmdSubst = w.HasCmdSubst && strings.Contains(v.Value, "$()")
+		v.wasFilled = true
 	}
 	return words
 }
