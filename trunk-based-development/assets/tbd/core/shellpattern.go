@@ -82,6 +82,13 @@ func patternClass(pattern string) (class string, size int) {
 
 // matchesPattern reports whether a pattern of the shell matches all of a text.
 func matchesPattern(pattern, text string, ignoresCase bool) (matches, isExact bool) {
+	re, isExact := compilePattern(pattern, ignoresCase)
+	return re == nil || re.MatchString(text), isExact
+}
+
+// compilePattern returns a pattern of the shell as a regular expression, or nil
+// when it is none.
+func compilePattern(pattern string, ignoresCase bool) (re *regexp.Regexp, isExact bool) {
 	expr, isExact := patternExpr(pattern)
 	flags := "(?s)"
 	if ignoresCase {
@@ -89,7 +96,7 @@ func matchesPattern(pattern, text string, ignoresCase bool) (matches, isExact bo
 	}
 	re, err := regexp.Compile(flags + "^(?:" + expr + ")$")
 	if err != nil {
-		return true, false
+		return nil, false
 	}
-	return re.MatchString(text), isExact
+	return re, isExact
 }
