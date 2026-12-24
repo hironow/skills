@@ -476,7 +476,7 @@ type PrePushDecision struct {
 }
 
 func ClassifyPrePushRef(cfg *Config, ref PrePushRef, adminLand, releaseManager bool) PrePushDecision {
-	if strings.HasPrefix(ref.RemoteRef, "refs/tags/") {
+	if strings.HasPrefix(ref.RemoteRef, "refs/tags/") || ref.RemoteRef == LineRef {
 		return PrePushDecision{Action: PrePushSkip}
 	}
 	queueHead := "refs/heads/" + cfg.QueuePrefix

@@ -227,6 +227,12 @@ func TestEvalRedGateAndPrePushClassify(t *testing.T) {
 	if d := ClassifyPrePushRef(cfg, PrePushRef{LocalSHA: "abc", RemoteRef: "refs/heads/release/1.0"}, false, true); d.Action != PrePushSkip {
 		t.Fatalf("expected release push allowed with flag, got %+v", d)
 	}
+	if d := ClassifyPrePushRef(cfg, PrePushRef{LocalSHA: "abc", RemoteRef: LineRef}, false, false); d.Action != PrePushSkip {
+		t.Errorf("the line of the queue: got %+v", d)
+	}
+	if d := ClassifyPrePushRef(cfg, PrePushRef{LocalSHA: "abc", RemoteRef: LastGreenRef}, false, false); d.Action != PrePushReject {
+		t.Errorf("last-green: got %+v", d)
+	}
 	if d := ClassifyPrePushRef(cfg, PrePushRef{LocalSHA: "abc", RemoteRef: "refs/heads/feat/x"}, false, false); d.Action != PrePushReject || !strings.Contains(d.Reason, "feat/x") {
 		t.Fatalf("expected stray branch rejected, got %+v", d)
 	}

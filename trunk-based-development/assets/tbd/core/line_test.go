@@ -187,3 +187,12 @@ func TestChangeNumber(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestReadableLine(t *testing.T) {
+	if err := NewLine().CheckVersion(); err != nil {
+		t.Error(err)
+	}
+	if err := (Line{Version: LineVersion + 1}).CheckVersion(); err == nil {
+		t.Error("a line of a newer tbd must not be read as if it were known")
+	}
+}

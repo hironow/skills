@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,6 +53,26 @@ const (
 )
 
 func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
+
+func (l Line) CheckVersion() error {
+	if l.Version != LineVersion {
+		return fmt.Errorf("%s の形式が version %d で、この tbd は version %d しか読めない。tbd を更新する", LineRef, l.Version, LineVersion)
+	}
+	return nil
+}
+
+// ParseLineRefs reads git ls-remote: the commit on LineRef, and the queue branches without the prefix.
+func ParseLineRefs(lsRemote, queuePrefix string) (commit string, queued []string) {
+	for _, row := range ParseNonEmptyLines(lsRemote) {
+		sha, ref, _ := strings.Cut(row, "\t")
+		if name, ok := strings.CutPrefix(ref, "refs/heads/"+queuePrefix); ok {
+			queued = append(queued, name)
+		} else if ref == LineRef {
+			commit = sha
+		}
+	}
+	return commit, queued
+}
 
 // SubmissionName is the name of a numbered queue branch without the queue prefix.
 func SubmissionName(number int, sha string) string {

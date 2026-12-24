@@ -1,0 +1,118 @@
+package main
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+const lineTestSHA = "0123456789abcdef0123456789abcdef01234567"
+
+// newLineRepo has no git identity, like a runner.
+func newLineRepo(t *testing.T) (repo, bare string) {
+	t.Helper()
+	repo = initTestRepo(t)
+	runGitOut(t, repo, "commit", "--allow-empty", "-m", "chore: init #1")
+	runGitOut(t, repo, "push", "--quiet", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/queue/3-0123456789ab", "HEAD:refs/heads/queue/revert-0123456789ab")
+	runGitOut(t, repo, "config", "user.useConfigOnly", "true")
+	runGitOut(t, repo, "config", "--unset", "user.name")
+	runGitOut(t, repo, "config", "--unset", "user.email")
+	return repo, runGitOut(t, repo, "remote", "get-url", "origin")
+}
+
+func joinAt(patch string) func(core.Line, []string) core.Line {
+	return func(l core.Line, queued []string) core.Line {
+		l, _, _ = l.Join(patch, "head", 1000, queued)
+		return l
+	}
+}
+
+func patchesOf(l core.Line) []string {
+	var patches []string
+	for _, c := range l.Changes {
+		patches = append(patches, c.Patch)
+	}
+	return patches
+}
+
+func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
+	repo, _ := newLineRepo(t)
+	got, err := readLine(repo, "queue/")
+	if err != nil || got.commit != "" || got.line.Next != 1 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if want := []string{"3-0123456789ab", "revert-0123456789ab"}; !slices.Equal(got.queued, want) {
+		t.Errorf("queued: got %q, want %q", got.queued, want)
+	}
+}
+
+func TestUpdateLineKeepsWhatAnotherWriterWroteMeanwhile(t *testing.T) {
+	repo, bare := newLineRepo(t)
+	other := filepath.Join(t.TempDir(), "other")
+	runGitOut(t, "", "clone", "--quiet", bare, other)
+	if err := updateLine(repo, "queue/", joinAt("first")); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	err := updateLine(repo, "queue/", func(l core.Line, queued []string) core.Line {
+		if calls++; calls == 1 {
+			if err := updateLine(other, "queue/", joinAt("other")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return joinAt("second")(l, queued)
+	})
+	if err != nil || calls != 2 {
+		t.Fatalf("calls = %d, err = %v", calls, err)
+	}
+	got, err := readLine(other, "queue/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"first", "other", "second"}; !slices.Equal(patchesOf(got.line), want) {
+		t.Errorf("got %q, want %q", patchesOf(got.line), want)
+	}
+	if n := runGitOut(t, bare, "rev-list", "--count", core.LineRef); n != "3" {
+		t.Errorf("want one commit for each write, got %s", n)
+	}
+}
+
+func TestUpdateLineWritesNothingWhenNothingChanges(t *testing.T) {
+	repo, bare := newLineRepo(t)
+	if err := updateLine(repo, "merge-queue/", func(l core.Line, _ []string) core.Line { return l.Leave(1, lineTestSHA) }); err != nil {
+		t.Fatal(err)
+	}
+	if refs := runGitOut(t, bare, "for-each-ref", "refs/tbd"); refs != "" {
+		t.Errorf("got %s", refs)
+	}
+}
+
+func TestUpdateLineReportsAPushThatIsNotARace(t *testing.T) {
+	repo, bare := newLineRepo(t)
+	writeFile(t, filepath.Join(bare, "hooks/update"), "#!/bin/sh\necho 'no right to write' >&2\nexit 1\n", 0o755)
+	calls := 0
+	err := updateLine(repo, "queue/", func(l core.Line, queued []string) core.Line {
+		calls++
+		return joinAt("a")(l, queued)
+	})
+	if err == nil || !strings.Contains(err.Error(), "no right to write") || calls != 1 {
+		t.Fatalf("calls = %d, err = %v", calls, err)
+	}
+}
+
+func TestReadLineRefusesAStateItDoesNotKnow(t *testing.T) {
+	for name, tt := range map[string]struct{ message, want string }{
+		"newer": {`{"version":2,"next":1,"changes":[]}`, "tbd を更新"},
+		"other": {"not json", core.LineRef},
+	} {
+		repo, _ := newLineRepo(t)
+		commit := runGitOut(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", "HEAD^{tree}", "-m", tt.message)
+		runGitOut(t, repo, "push", "--quiet", "origin", commit+":"+core.LineRef)
+		if _, err := readLine(repo, "queue/"); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want an error with %q", name, err, tt.want)
+		}
+	}
+}

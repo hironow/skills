@@ -479,6 +479,12 @@ git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exi
 git.go	gitShowFile	res.exitCode == 128	branch	git adapter: interprets git show exit code 128 (missing object/path) as exists=false
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
+line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
+line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
+line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
+line.go	pushLine	slices.Equal(from.line.Changes, line.Changes)	branch	I/O guard: writes nothing when the core changed nothing
+line.go	readLine	state.commit == ""	branch	git adapter: the ref does not exist before the first change
+line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; CheckVersion judges what was read from it
 main.go	run	len(args) == 0	branch	CLI usage: prints usage and returns ExitConfigError when invoked with no subcommand
 main.go	run	ok	branch	CLI dispatch: returns immediately when runCICommand handled the subcommand
 main.go	run	switch cmd	switch	CLI dispatch: routes top-level subcommands to their handler functions
