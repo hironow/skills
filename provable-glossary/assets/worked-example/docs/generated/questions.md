@@ -40,3 +40,10 @@
 
 未決定の主張はない。
 
+## TBD の版
+
+<!-- questions: 0; with-counterexample: 0; outside-model: 0 -->
+<!-- industry: classified: 0; researched: 0 -->
+
+未決定の主張はない。
+

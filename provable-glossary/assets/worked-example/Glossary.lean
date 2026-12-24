@@ -10,5 +10,6 @@ import Glossary.Autonomy
 import Glossary.OrderBook
 import Glossary.Cinema
 import Glossary.Tbd
+import Glossary.TbdRelease
 import Glossary.Render
 import Glossary.Registry

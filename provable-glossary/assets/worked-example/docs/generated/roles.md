@@ -94,3 +94,23 @@
 | 反例あり | 凍結の状態が読めない時に、凍結していないとみなして進んでも、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `unread_is_not_frozen.onlyDesignatedLands` |
 | 証明済み | land の job が読んだ後に列が書かれたら反映が断られて読み直し、読めない時は反映せず、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 反映 | Quint + TLC 全状態: `Spec/tbd_freeze.qnt` `serialized.onlyDesignatedLands` |
 
+## TBD の版
+
+<!-- stop-scene: ok; waived; 版上げは手元のファイルを書き換えるだけで、途中で止まっても、main に入るまでほかの変更に影響しない -->
+<!-- roles-tagged: 0 -->
+
+停止の場面: なし。停止をまたいで途中になるものがない。理由: 版上げは手元のファイルを書き換えるだけで、途中で止まっても、main に入るまでほかの変更に影響しない
+
+| 役割 | 用語 |
+|---|---|
+| 資源 (Resource) | なし |
+| 仮確保 (Hold) | なし |
+| 外部の確認 (External confirmation) | なし |
+| 権利 (Entitlement) | なし |
+| 停止 (Stop) | なし |
+| 計画停止 (Planned stop) | なし |
+| 期限 (Deadline) | なし |
+| 代わりの経路 (Fallback channel) | なし |
+| 供給の取り消し (Supply cancellation) | なし |
+| 振替 (Reallocation) | なし |
+

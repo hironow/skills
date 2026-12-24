@@ -34,3 +34,16 @@
 | 特急 | `urgent` | `trunk-based-development/assets/tbd/cmd_land.go` | `urgent := fs.Bool(` |
 | 指定 | `designation` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `VerbDesignate` |
 
+## TBD の版
+
+| 用語 | ID | ファイル | そこにあるべき文字列 |
+|---|---|---|---|
+| リリース | `release` | `trunk-based-development/assets/tbd/core/lock.go` | `ReleaseRepo ` |
+| lock | `lock` | `trunk-based-development/assets/tbd/core/lock.go` | `type Lock struct {` |
+| 入口の script | `shim` | `trunk-based-development/assets/tbd/templates/shim/tbd` | `missing $lock` |
+| 雛形 | `template` | `trunk-based-development/assets/tbd/templates.go` | `var managedTemplates` |
+| リポジトリ自身の変更 | `ownChange` | `tools/tbd-upgrade/upgrade/plan.go` | `case same(ours, base):` |
+| drift | `drift` | `trunk-based-development/assets/tbd/core/drift.go` | `func EvalDrift(` |
+| 競合 | `conflict` | `tools/tbd-upgrade/upgrade/plan.go` | `func Conflicts(` |
+| 版上げ | `upgrade` | `tools/tbd-upgrade/upgrade/plan.go` | `func Plan(` |
+
