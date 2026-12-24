@@ -199,8 +199,25 @@ func TestGHFailureReason(t *testing.T) {
 		"gh: Not Found (HTTP 404) token=xyz":                                       "HTTP 404",
 		"raw secret stderr token=xyz":                                              "",
 	} {
-		if got := GHFailureReason(in); got != want {
+		if got := GHFailureReason(in, "", 1, "exit status 1"); got != want {
 			t.Errorf("GHFailureReason(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		stderr, timedOut string
+		exitCode         int
+		want             string
+	}{
+		{"", "", -1, "ended"},
+		{"raw secret stderr token=xyz", "", -1, "ended"},
+		{"", "timed out", -1, "timed out"},
+		{"", "timed out", 1, "timed out"},
+		{"", "", 0, ""},
+		{"gh: Not Found (HTTP 404)", "timed out", -1, "HTTP 404"},
+		{"gh: Branch not protected (HTTP 404)", "timed out", -1, GHBranchNotProtected},
+	} {
+		if got := GHFailureReason(tc.stderr, tc.timedOut, tc.exitCode, "ended"); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
 		}
 	}
 }
