@@ -628,49 +628,52 @@ func (s *evalState) judgeGit(args []Word, xargsAppends bool) {
 		s.cwd = outerCWD
 		s.cwdUnresolved = outerUnresolved
 	}()
-	i := 0
-	for i < len(args) {
-		v := args[i].Value
-		switch v {
-		case "-C":
+	for i := 0; i < len(args); i++ {
+		switch v := args[i].Value; {
+		case v == "-C":
 			if i+1 < len(args) {
 				s.enterDirectory(args[i+1])
 			} else {
 				s.enterDirectory(Word{Value: "."})
 			}
-			i += 2
-		case "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source", "--shallow-file":
-			i += 2
-		case "rm", "mv":
-			s.writeAllOperands(args[i+1:])
-			return
-		case "branch", "checkout", "switch":
-			s.judgeBranchCreation(v, args[i+1:], xargsAppends)
-			return
-		case "push":
-			s.judgePush(args[i+1:])
-			return
-		case "commit":
-			s.writesCommitText = true
-			flags, _ := splitFlags(args[i+1:], patCommitValue)
-			s.skipsHooks = s.skipsHooks || anyLineMatches(flags, patCommitSkips)
-			return
-		case "interpret-trailers":
-			s.writesCommitText = true
-			return
-		case "worktree":
-			s.judgeWorktree(args[i+1:])
-			return
-		case "merge":
-			s.merges = true
-			return
+			i++
+		case isGitFlagWithValue(v):
+			i++
+		case strings.HasPrefix(v, "-") || args[i].HasExpansion:
 		default:
-			if strings.HasPrefix(v, "-") || args[i].HasExpansion {
-				i++
-				continue
-			}
+			s.judgeGitSubcommand(v, args[i+1:], xargsAppends)
 			return
 		}
+	}
+}
+
+func isGitFlagWithValue(flag string) bool {
+	switch flag {
+	case "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source", "--shallow-file":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends bool) {
+	switch sub {
+	case "rm", "mv":
+		s.writeAllOperands(args)
+	case "branch", "checkout", "switch":
+		s.judgeBranchCreation(sub, args, xargsAppends)
+	case "push":
+		s.judgePush(args)
+	case "commit":
+		s.writesCommitText = true
+		flags, _ := splitFlags(args, patCommitValue)
+		s.skipsHooks = s.skipsHooks || anyLineMatches(flags, patCommitSkips)
+	case "interpret-trailers":
+		s.writesCommitText = true
+	case "worktree":
+		s.judgeWorktree(args)
+	case "merge":
+		s.merges = true
 	}
 }
 
