@@ -1,6 +1,9 @@
 package main
 
-import "embed"
+import (
+	"bytes"
+	"embed"
+)
 
 //go:embed all:templates
 var embeddedTemplates embed.FS
@@ -27,6 +30,8 @@ var managedTemplates = []managedTemplate{
 	{src: "templates/workflows/tbd-audit.yaml", dst: ".github/workflows/tbd-audit.yaml", allowFit: true},
 }
 
+// readTemplate returns a template with LF line ends. A tbd that was built in a Windows checkout has CRLF in it.
 func readTemplate(name string) ([]byte, error) {
-	return embeddedTemplates.ReadFile(name)
+	data, err := embeddedTemplates.ReadFile(name)
+	return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), err
 }

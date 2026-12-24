@@ -124,11 +124,9 @@ func TestInitKeepsTheUsersClaudeSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A Windows checkout embeds the template with CRLF line ends; init writes LF.
-	fresh := strings.ReplaceAll(string(tmpl), "\r\n", "\n")
 	for _, tc := range []struct{ name, wanted, before, after string }{
 		{"fields and order", settingsWanted, settingsBefore, settingsAfter},
-		{"nothing set yet", string(tmpl), "{}", fresh},
+		{"nothing set yet", string(tmpl), "{}", string(tmpl)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
