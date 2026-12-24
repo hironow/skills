@@ -219,11 +219,11 @@ cmd_external_check.go	runExternalCheck	len(pos) >= 3	branch	CLI input: parses op
 cmd_external_check.go	runExternalCheck	pollSec > 0	branch	polling: sleeps pollSec seconds between GitHub API requests (0 disables sleep for tests)
 cmd_external_check.go	runExternalCheck	time.Now().Before(deadline)	branch	polling: compares wall clock against the configured timeout deadline
 cmd_external_check.go	runExternalCheck	v != ""	branch	env/event: parses optional TBD_POLL_SECONDS override when non-empty
-cmd_freeze.go	settler.obeyFreezeCommand	!slices.ContainsFunc(commands, func(c core.FreezeCommand) bool {\n\treturn c.ID == commentID\n})	branch	report: the comment that started this job was not taken as a command
 cmd_freeze.go	settler.obeyFreezeCommand	c.ID == commentID	branch	report: the comment that started this job was not taken as a command
 cmd_freeze.go	settler.obeyFreezeCommand	s.cfg.Mode != "queue"	branch	config: a freeze needs the queue, so the other mode is told that it cannot freeze
 cmd_freeze.go	settler.landUnnumberedAfterFreeze	line.FreesUnnumbered(s.changeOf(branch, sha))	pingpong	the core decides which commits may pass now; the shell goes through the queue
 cmd_freeze.go	settler.landUnnumberedAfterFreeze	core.EvalExternalCheck(core.GitHubActionsAppID, core.VerifyCheckContext, runs)	pingpong	reads the check of the commit, and core judges it
+cmd_freeze.go	settler.obeyFreezeCommand	i < 0	branch	report: the comment that started this job is not a taken command
 cmd_guard.go	findTagBranch	gitIsAncestor(root, sha, b)	branch	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	findTagBranch	if gitIsAncestor(root, sha, b)	nesting	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	guardReleaseBranch	!gitIsAncestor(root, after, trunk)	branch	git adapter: rejects a newly created release branch whose head is not reachable from origin/<trunk>

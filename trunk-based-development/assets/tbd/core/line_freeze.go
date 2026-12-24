@@ -14,7 +14,7 @@ const (
 	VerbDesignate = "designate"
 	VerbUnfreeze  = "unfreeze"
 
-	patFreezeCommand = `^ */tbd +(?:(freeze|unfreeze)|(designate) +([0-9a-f]{7,40}))\s*$`
+	patFreezeCommand = `^ */tbd +(?:(freeze|unfreeze)|(designate) +([0-9a-f]{1,40}))\s*$`
 )
 
 // Freeze is on while an incident lasts. Only the designated commits may land.
@@ -23,7 +23,8 @@ type Freeze struct {
 	Designated []string `json:"designated,omitempty"`
 }
 
-// FreezeCommand is a comment of a person who may write it. ID and Issue are the comment's.
+// FreezeCommand is a comment of a person who may write it. ID and Issue are the comment's. A designation counts only with
+// the whole SHA; a shorter one is read so that the person gets an answer.
 type FreezeCommand struct {
 	ID    int64
 	Issue int
@@ -70,7 +71,7 @@ func (l Line) Obey(commands []FreezeCommand) Line {
 		switch {
 		case c.Verb == VerbFreeze && l.Freeze == nil:
 			l.Freeze = &Freeze{Issue: c.Issue}
-		case c.Verb == VerbDesignate && l.Freeze != nil:
+		case c.Verb == VerbDesignate && l.Freeze != nil && IsWholeSHA(c.SHA):
 			l.Freeze = &Freeze{Issue: l.Freeze.Issue, Designated: append(slices.Clone(l.Freeze.Designated), c.SHA)}
 		case c.Verb == VerbUnfreeze:
 			l.Freeze = nil
@@ -81,13 +82,21 @@ func (l Line) Obey(commands []FreezeCommand) Line {
 
 // WhyFrozen says why the freeze keeps sha off the trunk. It is empty when sha may pass.
 func (l Line) WhyFrozen(sha string) string {
-	if l.Freeze == nil || slices.ContainsFunc(l.Freeze.Designated, func(d string) bool { return strings.HasPrefix(sha, d) }) {
+	if l.Freeze == nil || slices.Contains(l.Freeze.Designated, sha) {
 		return ""
 	}
 	return fmt.Sprintf("trunk は凍結中（issue #%d）", l.Freeze.Issue)
 }
 
-// FreezeStatus answers a command.
+// AnswerTo tells the person what came of the command.
+func (l Line) AnswerTo(c FreezeCommand) string {
+	if c.Verb == VerbDesignate && !IsWholeSHA(c.SHA) {
+		return "✗ SHA の先頭だけでは指定できないので、この指定は効かない。40 桁で書いて、もう一度コメントする。\n" + l.FreezeStatus()
+	}
+	return l.FreezeStatus()
+}
+
+// FreezeStatus says what may land now.
 func (l Line) FreezeStatus() string {
 	if l.Freeze == nil {
 		return "▶ 凍結していない。待っている変更は、出した順に進む。"
@@ -96,10 +105,10 @@ func (l Line) FreezeStatus() string {
 	if l.Freeze.Designated != nil {
 		lands = "入るのは、指定した " + strings.Join(l.Freeze.Designated, ", ") + " だけ"
 	}
-	return fmt.Sprintf("⏸ trunk は凍結中（issue #%d）。%s。admin / maintain の人が、`/tbd designate <sha>` で指定し、`/tbd unfreeze` で解く。", l.Freeze.Issue, lands)
+	return fmt.Sprintf("⏸ trunk は凍結中（issue #%d）。%s。admin / maintain の人が、`/tbd designate <コミットの 40 桁の sha>` で指定し、`/tbd unfreeze` で解く。", l.Freeze.Issue, lands)
 }
 
 // RefusalNotice tells the people of the incident which commit waits for them.
 func RefusalNotice(sha, subject, queueRef string) string {
-	return fmt.Sprintf("⏸ %s（%s）は検査に通ったが、凍結中なので反映していない。queue の `%s` に残してある。\n障害の直しとして入れるなら、admin / maintain の人が次の 1 行だけをコメントする。指定しなければ、凍結が終わった後に続きから進む。\n/tbd designate %s", sha, subject, queueRef, sha[:min(12, len(sha))])
+	return fmt.Sprintf("⏸ %s（%s）は検査に通ったが、凍結中なので反映していない。queue の `%s` に残してある。\n障害の直しとして入れるなら、admin / maintain の人が次の 1 行だけをコメントする。指定しなければ、凍結が終わった後に続きから進む。\n/tbd designate %s", sha, subject, queueRef, sha)
 }

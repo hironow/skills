@@ -6,13 +6,13 @@ import (
 )
 
 const (
-	urgentSHA = "aaaaaaaaaaaaaaaa"
-	otherSHA  = "bbbbbbbbbbbbbbbb"
+	urgentSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	otherSHA  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"
 )
 
 func TestObey(t *testing.T) {
 	freeze, unfreeze := FreezeCommand{ID: 1, Issue: 9, Verb: VerbFreeze}, FreezeCommand{ID: 3, Issue: 9, Verb: VerbUnfreeze}
-	designate := FreezeCommand{ID: 2, Issue: 9, Verb: VerbDesignate, SHA: urgentSHA[:7]}
+	designate := FreezeCommand{ID: 2, Issue: 9, Verb: VerbDesignate, SHA: urgentSHA}
 	again := FreezeCommand{ID: 4, Issue: 10, Verb: VerbFreeze}
 	for _, tc := range []struct {
 		name            string
@@ -24,6 +24,7 @@ func TestObey(t *testing.T) {
 		{name: "nothing"},
 		{name: "frozen", first: []FreezeCommand{freeze}, wantFrozen: true, wantIssue: 9},
 		{name: "designated", first: []FreezeCommand{freeze}, second: []FreezeCommand{freeze, designate}, wantFrozen: true, wantIssue: 9, wantUrgentLands: true},
+		{name: "designated by the beginning of the SHA", first: []FreezeCommand{freeze, {ID: 2, Issue: 9, Verb: VerbDesignate, SHA: urgentSHA[:39]}}, wantFrozen: true, wantIssue: 9},
 		{name: "in any order", first: []FreezeCommand{designate, freeze}, wantFrozen: true, wantIssue: 9, wantUrgentLands: true},
 		{name: "ended", first: []FreezeCommand{freeze, designate, unfreeze}},
 		{name: "a late reader changes nothing", first: []FreezeCommand{freeze, designate, unfreeze}, second: []FreezeCommand{freeze, designate}},
@@ -54,6 +55,8 @@ func TestFreezeCommandOf(t *testing.T) {
 	}{
 		{"freeze", comment(func(*IssueComment) {}), FreezeCommand{ID: 5, Issue: 9, Verb: VerbFreeze}},
 		{"designate", comment(func(c *IssueComment) { c.Body = "/tbd designate " + urgentSHA + "\n" }), FreezeCommand{ID: 5, Issue: 9, Verb: VerbDesignate, SHA: urgentSHA}},
+		{"designate by one digit", comment(func(c *IssueComment) { c.Body = "/tbd designate a" }), FreezeCommand{ID: 5, Issue: 9, Verb: VerbDesignate, SHA: "a"}},
+		{"designate by too many digits", comment(func(c *IssueComment) { c.Body = "/tbd designate " + urgentSHA + "a" }), FreezeCommand{}},
 		{"designate nothing", comment(func(c *IssueComment) { c.Body = "/tbd designate" }), FreezeCommand{}},
 		{"unfreeze", comment(func(c *IssueComment) { c.Body = "/tbd unfreeze" }), FreezeCommand{ID: 5, Issue: 9, Verb: VerbUnfreeze}},
 		{"spaces around the command", comment(func(c *IssueComment) { c.Body = "  /tbd  unfreeze \r\n" }), FreezeCommand{ID: 5, Issue: 9, Verb: VerbUnfreeze}},
@@ -86,25 +89,51 @@ func TestACommandCountsOnce(t *testing.T) {
 
 func TestWhatPeopleReadAboutAFreeze(t *testing.T) {
 	frozen, designated := NewLine(), NewLine()
-	frozen.Freeze, designated.Freeze = &Freeze{Issue: 9}, &Freeze{Issue: 9, Designated: []string{urgentSHA[:7], otherSHA[:7]}}
+	frozen.Freeze, designated.Freeze = &Freeze{Issue: 9}, &Freeze{Issue: 9, Designated: []string{urgentSHA, otherSHA}}
 	for _, tc := range []struct {
 		line Line
 		want string
 	}{
 		{NewLine(), "凍結していない"},
 		{frozen, "issue #9）。まだ何も指定していない"},
-		{designated, "aaaaaaa, bbbbbbb だけ"},
+		{designated, urgentSHA + ", " + otherSHA + " だけ"},
 	} {
 		if got := tc.line.FreezeStatus(); !strings.Contains(got, tc.want) {
 			t.Errorf("got %q, want %q in it", got, tc.want)
 		}
 	}
-	if got := RefusalNotice(urgentSHA, "fix: x", "queue/1-aaaaaaaaaaaa"); !strings.HasSuffix(got, "\n/tbd designate "+urgentSHA[:12]) {
+	if got := RefusalNotice(urgentSHA, "fix: x", "queue/1-aaaaaaaaaaaa"); !strings.HasSuffix(got, "\n/tbd designate "+urgentSHA) {
 		t.Errorf("the notice does not end with the command to copy: %q", got)
 	}
 	for url, want := range map[string]int{"https://api.github.com/repos/o/r/issues/12": 12, "https://api.github.com/repos/o/r/issues/": 0, "": 0} {
 		if got := IssueOfURL(url); got != want {
 			t.Errorf("%q: got %d, want %d", url, got, want)
+		}
+	}
+}
+
+func TestADesignationNamesOneCommit(t *testing.T) {
+	line := NewLine()
+	line.Freeze = &Freeze{Issue: 9, Designated: []string{urgentSHA[:7], urgentSHA[:39], ""}}
+	if line.WhyFrozen(urgentSHA) == "" {
+		t.Error("the beginning of a SHA in the line lets the commit pass")
+	}
+}
+
+func TestTheAnswerToACommand(t *testing.T) {
+	line := NewLine().Obey([]FreezeCommand{{ID: 1, Issue: 9, Verb: VerbFreeze}})
+	for _, tc := range []struct {
+		command     FreezeCommand
+		wantRefused bool
+	}{
+		{FreezeCommand{Verb: VerbFreeze}, false},
+		{FreezeCommand{Verb: VerbUnfreeze}, false},
+		{FreezeCommand{Verb: VerbDesignate, SHA: urgentSHA}, false},
+		{FreezeCommand{Verb: VerbDesignate, SHA: urgentSHA[:39]}, true},
+	} {
+		got := line.AnswerTo(tc.command)
+		if strings.Contains(got, "先頭だけでは指定できない") != tc.wantRefused || !strings.HasSuffix(got, line.FreezeStatus()) {
+			t.Errorf("%+v: got %q, want refused %v and the status", tc.command, got, tc.wantRefused)
 		}
 	}
 }

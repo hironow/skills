@@ -72,7 +72,7 @@ def terms : List (Entry Term Ctx) := [
     gloss := "障害を直すため、凍結中に列の順番によらず反映する変更。検査と承認は省かない。",
     defDeps := [freeze, line], anchors := [tbd "cmd_land.go" "urgent := fs.Bool("] },
   { id := designation, label := "指定", context := .incident,
-    gloss := "承認できる人が、凍結中に反映してよい SHA を 1 つ名指しすること。その凍結が終われば効かなくなる。",
+    gloss := "承認できる人が、凍結中に反映してよい SHA を 1 つ、40 桁で名指しすること。先頭だけの SHA は使えない。その凍結が終われば効かなくなる。",
     defDeps := [freeze, urgent, approver], anchors := [tbd "core/line_freeze.go" "VerbDesignate"] }
 ]
 

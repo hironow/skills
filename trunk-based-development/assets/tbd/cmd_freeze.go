@@ -30,7 +30,8 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 	if err != nil {
 		return failed(err)
 	}
-	if !slices.ContainsFunc(commands, func(c core.FreezeCommand) bool { return c.ID == commentID }) {
+	i := slices.IndexFunc(commands, func(c core.FreezeCommand) bool { return c.ID == commentID })
+	if i < 0 {
 		fmt.Fprintln(s.stdout, "::notice::admin / maintain の人のコメントではないか、書き直されたコメントなので、効かない")
 		return core.ExitOK
 	}
@@ -44,7 +45,7 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 	}); err != nil {
 		return failed(err)
 	}
-	code := answer(line.FreezeStatus())
+	code := answer(line.AnswerTo(commands[i]))
 	if err := errors.Join(s.landUnnumberedAfterFreeze(line), s.settle()); err != nil {
 		fmt.Fprintf(s.stderr, "✗ TBD: %v\n", err)
 		return core.ExitViolation

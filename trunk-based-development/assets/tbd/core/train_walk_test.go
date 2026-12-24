@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- a walk needs a seed so that it can be repeated
 	"slices"
 	"strconv"
@@ -99,10 +100,10 @@ func (w *trainWalk) command(verb, sha string) {
 	w.jobs++
 }
 
-// commit makes a commit of change i on top of base. An SHA is long enough to be designated by its whole length only.
+// commit makes a commit of change i on top of base.
 func (w *trainWalk) commit(base string, i int) string {
 	w.made++
-	sha := strconv.Itoa(1000 + w.made)
+	sha := fmt.Sprintf("%040d", w.made)
 	w.below[sha], w.by[sha] = base, i
 	return sha
 }
