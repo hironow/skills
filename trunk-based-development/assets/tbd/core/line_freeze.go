@@ -60,7 +60,7 @@ func IssueOfURL(url string) int {
 }
 
 // Obey applies the commands that the line does not know yet, in the order in which they were written.
-func (l Line) Obey(commands []FreezeCommand, now int64, queued []string) Line {
+func (l Line) Obey(commands []FreezeCommand) Line {
 	byID := func(a, b FreezeCommand) int { return cmp.Compare(a.ID, b.ID) }
 	for _, c := range slices.SortedFunc(slices.Values(commands), byID) {
 		if c.ID <= l.LastCommand {
@@ -74,20 +74,7 @@ func (l Line) Obey(commands []FreezeCommand, now int64, queued []string) Line {
 			l.Freeze = &Freeze{Issue: l.Freeze.Issue, Designated: append(slices.Clone(l.Freeze.Designated), c.SHA)}
 		case c.Verb == VerbUnfreeze:
 			l.Freeze = nil
-			l = l.resume(now, queued)
 		}
-	}
-	return l
-}
-
-// resume gives the refused changes that are still in the queue the time to run again.
-func (l Line) resume(now int64, queued []string) Line {
-	l.Changes = slices.Clone(l.Changes)
-	for i, c := range l.Changes {
-		if c.Refused && c.queued(queued) {
-			l.Changes[i].Until = now + runLease
-		}
-		l.Changes[i].Refused = false
 	}
 	return l
 }
@@ -115,9 +102,4 @@ func (l Line) FreezeStatus() string {
 // RefusalNotice tells the people of the incident which commit waits for them.
 func RefusalNotice(sha, subject, queueRef string) string {
 	return fmt.Sprintf("⏸ %s（%s）は検査に通ったが、凍結中なので反映していない。queue の `%s` に残してある。\n障害の直しとして入れるなら、admin / maintain の人が次の 1 行だけをコメントする。指定しなければ、凍結が終わった後に続きから進む。\n/tbd designate %s", sha, subject, queueRef, sha[:min(12, len(sha))])
-}
-
-// Refuse records that the freeze stopped a submission that passed its checks. It stays in the queue.
-func (l Line) Refuse(number int, sha string, now int64) Line {
-	return l.write(number, sha, func(c *LineChange) { c.Refused = true })
 }

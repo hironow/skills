@@ -29,8 +29,8 @@ func newLineRepo(t *testing.T) (repo, bare string) {
 }
 
 func joinAt(patch string) func(core.Line, []string) core.Line {
-	return func(l core.Line, queued []string) core.Line {
-		l, _, _ = l.Join(patch, "head", 1000, queued)
+	return func(l core.Line, _ []string) core.Line {
+		l, _, _ = l.JoinTrain(patch, "w", 1000)
 		return l
 	}
 }
@@ -93,7 +93,7 @@ func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 func TestUpdateLineWritesNothingWhenNothingChanges(t *testing.T) {
 	t.Parallel()
 	repo, bare := newLineRepo(t)
-	if err := updateLine(repo, "merge-queue/", func(l core.Line, _ []string) core.Line { return l.Leave(1, lineTestSHA) }); err != nil {
+	if err := updateLine(repo, "merge-queue/", func(l core.Line, _ []string) core.Line { return l.Report(1, lineTestSHA, core.ResultPassed) }); err != nil {
 		t.Fatal(err)
 	}
 	if refs := runGitOut(t, bare, "for-each-ref", "refs/tbd"); refs != "" {

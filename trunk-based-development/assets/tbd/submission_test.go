@@ -207,7 +207,7 @@ func (r submittedRepo) write(t *testing.T, commands ...string) {
 }
 
 func freezeLine(l core.Line) core.Line {
-	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}}, time.Now().Unix(), nil)
+	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}})
 }
 
 func (r submittedRepo) moveMain(t *testing.T) {

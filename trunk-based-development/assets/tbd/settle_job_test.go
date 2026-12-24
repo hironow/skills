@@ -83,7 +83,7 @@ func TestLandNumbered(t *testing.T) {
 		{name: "it landed, and its job runs again", results: []core.Result{passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.shas[0])
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.queueBranch(1))
-			r.updateLine(t, func(l core.Line) core.Line { return l.Leave(1, r.shas[0]) })
+			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
 		}, landed: 1, postlands: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

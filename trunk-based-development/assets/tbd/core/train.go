@@ -111,8 +111,8 @@ func (l Line) JoinTrain(patch, wording string, now int64) (Line, LineChange, Joi
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch })
 	switch {
 	case i < 0:
-		l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.SHA == "" && now >= c.Until+forgetAfter })
-		c := LineChange{Number: l.Next, Patch: patch, Until: now}
+		l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.SHA == "" && now >= c.Since+forgetAfter })
+		c := LineChange{Number: l.Next, Patch: patch, Since: now}
 		l.Changes = append(l.Changes, c)
 		l.Next++
 		return l, c, JoinWaiting
@@ -131,7 +131,7 @@ func (l Line) Stack(number int, s Submission) Line {
 	if i < 0 {
 		return l
 	}
-	c := LineChange{Number: number, Patch: l.Changes[i].Patch, Until: l.Changes[i].Until}
+	c := LineChange{Number: number, Patch: l.Changes[i].Patch, Since: l.Changes[i].Since}
 	c.SHA, c.Base, c.Wording, c.Alone, c.Unwatched = s.SHA, s.Base, s.Wording, s.Alone, s.Unwatched
 	l.Changes = append(slices.Delete(slices.Clone(l.Changes), i, i+1), c)
 	return l
@@ -244,7 +244,7 @@ func (m *Move) take(kind MoveKind, c LineChange, queued []string, now int64) {
 		return
 	case MoveDrop:
 		m.Dropped = append(m.Dropped, c)
-		m.Line.Changes = append(m.Line.Changes, LineChange{Number: c.Number, Patch: c.Patch, Until: now})
+		m.Line.Changes = append(m.Line.Changes, LineChange{Number: c.Number, Patch: c.Patch, Since: now})
 	}
 	m.Branches = append(m.Branches, SubmissionName(c.Number, c.SHA))
 }

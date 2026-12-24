@@ -76,7 +76,7 @@ func (s settler) read() (state lineState, line core.Line, now int64, err error) 
 	}
 	at := time.Now()
 	commands, err := s.gh.freezeCommands(s.slug, at.Add(-commandMemory), s.cfg.Policy.AgentLogins)
-	return state, state.line.Obey(commands, at.Unix(), state.Queued), at.Unix(), err
+	return state, state.line.Obey(commands), at.Unix(), err
 }
 
 // push makes the next move of line, which follows state.

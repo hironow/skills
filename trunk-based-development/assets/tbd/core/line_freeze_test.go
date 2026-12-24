@@ -1,7 +1,6 @@
 package core
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
@@ -32,31 +31,13 @@ func TestObey(t *testing.T) {
 		{name: "a designation before the freeze", first: []FreezeCommand{{ID: 1, Verb: VerbDesignate, SHA: urgentSHA}, {ID: 2, Issue: 9, Verb: VerbFreeze}}, wantFrozen: true, wantIssue: 9},
 		{name: "a second freeze keeps the first", first: []FreezeCommand{freeze, designate, again}, wantFrozen: true, wantIssue: 9, wantUrgentLands: true},
 	} {
-		line := NewLine().Obey(tc.first, start, nil).Obey(tc.second, start, nil)
+		line := NewLine().Obey(tc.first).Obey(tc.second)
 		if frozen := line.WhyFrozen(otherSHA) != ""; frozen != tc.wantFrozen || frozen && line.Freeze.Issue != tc.wantIssue {
 			t.Errorf("%s: %+v, want frozen %v by %d", tc.name, line.Freeze, tc.wantFrozen, tc.wantIssue)
 		}
 		if tc.wantFrozen && (line.WhyFrozen(urgentSHA) == "") != tc.wantUrgentLands {
 			t.Errorf("%s: %+v, want that the urgent commit lands: %v", tc.name, line.Freeze, tc.wantUrgentLands)
 		}
-	}
-}
-
-func TestARefusedChangeIsNextWhenTheFreezeEnds(t *testing.T) {
-	line := joined("a", "b").Submit(1, otherSHA, start)
-	queued := queuedSubmissions(line)
-	line = line.Obey([]FreezeCommand{{ID: 1, Verb: VerbFreeze}}, start, queued).Refuse(1, otherSHA, start)
-	end := []FreezeCommand{{ID: 2, Verb: VerbUnfreeze}}
-	late := start + 5*runLease
-	if got := line.Obey(end, late, queued).Ahead(2, late, queued); !slices.Equal(got, []int{1}) {
-		t.Errorf("ahead of 2: %v, want 1", got)
-	}
-	if got := line.Obey(end, late, nil).Ahead(2, late, nil); got != nil {
-		t.Errorf("ahead of 2 after 1 was withdrawn: %v", got)
-	}
-	resubmitted := line.Overtaken(1, otherSHA, late).Release(1, "", late)
-	if got := resubmitted.Obey(end, late, queued).Ahead(2, late, queued); got != nil {
-		t.Errorf("ahead of 2 after 1 was overtaken and let go: %v", got)
 	}
 }
 
@@ -95,10 +76,10 @@ func TestACommandCountsOnce(t *testing.T) {
 	line := NewLine()
 	line.LastCommand = 5
 	freeze := func(id int64) []FreezeCommand { return []FreezeCommand{{ID: id, Issue: 9, Verb: VerbFreeze}} }
-	if got := line.Obey(freeze(5), start, nil); got.Freeze != nil {
+	if got := line.Obey(freeze(5)); got.Freeze != nil {
 		t.Errorf("the last command froze the trunk again: %+v", got.Freeze)
 	}
-	if got := line.Obey(freeze(6), start, nil); got.Freeze == nil {
+	if got := line.Obey(freeze(6)); got.Freeze == nil {
 		t.Error("the next command does not count")
 	}
 }

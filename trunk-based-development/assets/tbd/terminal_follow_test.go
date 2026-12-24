@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,10 @@ import (
 // leaves takes the change out of the line and deletes its queue branch, as a job of CI does.
 func (tt trainTerminal) leaves(t *testing.T, sub core.LineChange) {
 	t.Helper()
-	tt.updateLine(t, func(l core.Line) core.Line { return l.Leave(sub.Number, sub.SHA) })
+	tt.updateLine(t, func(l core.Line) core.Line {
+		l.Changes = slices.DeleteFunc(l.Changes, func(c core.LineChange) bool { return c.Number == sub.Number })
+		return l
+	})
 	runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
 }
 

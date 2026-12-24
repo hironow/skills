@@ -26,8 +26,7 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 		_ = answer("✗ 凍結の状態を書けなかった。もう一度コメントする（" + currentRunURL(s.slug) + "）")
 		return core.ExitViolation
 	}
-	now := time.Now()
-	commands, err := s.gh.freezeCommands(s.slug, now.Add(-commandMemory), s.cfg.Policy.AgentLogins)
+	commands, err := s.gh.freezeCommands(s.slug, time.Now().Add(-commandMemory), s.cfg.Policy.AgentLogins)
 	if err != nil {
 		return failed(err)
 	}
@@ -39,8 +38,8 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 		return answer("✗ mode: " + s.cfg.Mode + " の trunk は凍結できない。直接の push は列を見ないので、止まらない")
 	}
 	var line core.Line
-	if err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line, queued []string) core.Line {
-		line = l.Obey(commands, now.Unix(), queued)
+	if err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line, _ []string) core.Line {
+		line = l.Obey(commands)
 		return line
 	}); err != nil {
 		return failed(err)

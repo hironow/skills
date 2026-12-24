@@ -95,7 +95,7 @@ func (w *trainWalk) step(i, dice int) {
 
 func (w *trainWalk) command(verb, sha string) {
 	w.commands++
-	w.line = w.line.Obey([]FreezeCommand{{ID: int64(w.commands), Issue: 1, Verb: verb, SHA: sha}}, start, w.queued)
+	w.line = w.line.Obey([]FreezeCommand{{ID: int64(w.commands), Issue: 1, Verb: verb, SHA: sha}})
 	w.jobs++
 }
 
