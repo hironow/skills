@@ -106,7 +106,7 @@ func TestTheTerminalReadsTheLogsOfTheRun(t *testing.T) {
 	state := t.TempDir()
 	client := newGHClient()
 	client.bin = filepath.Join(landFakeGH(t, state), filepath.Base(r.gh.bin))
-	sub := core.LineChange{Number: 1, SHA: r.shas[0]}
+	sub := core.LineChange{Number: 1, SHA: r.shas[0], Base: r.base}
 
 	command := "\x1b[36;1mbash .tbd/bin/tbd queue-verify\x1b[0m"
 	awaitingLog := jobLogLines(command, "TBD-AWAITING-APPROVAL: x", "TBD-NEEDS-APPROVAL abc123 2", "\x1b[31m✗ abc123: sensitive path\x1b[0m")

@@ -67,7 +67,7 @@ func (t terminal) readChange() (change, error) {
 
 // submit waits until the change may go to the queue and pushes it there, or finds it there.
 func (t terminal) submit(c *change) (core.LineChange, error) {
-	told := ""
+	told, f := "", t.follower()
 	for {
 		tries := 1
 		if told != "" {
@@ -89,6 +89,11 @@ func (t terminal) submit(c *change) (core.LineChange, error) {
 		case wait != told:
 			fmt.Fprintf(t.stdout, "▶ 出せるまで待つ: %s\n", wait)
 			told = wait
+		}
+		if stuck := f.standIn(state, sub); stuck.SHA != "" {
+			code := t.explainStuck(stuck)
+			fmt.Fprintln(t.stderr, "! TBD: この変更はまだ queue に出していない。上の変更が片付いたら、もう一度 tbd land を実行する")
+			return sub, errExit(code)
 		}
 		t.pause()
 	}

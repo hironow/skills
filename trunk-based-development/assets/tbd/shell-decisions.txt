@@ -566,6 +566,8 @@ terminal.go	terminal.submit	told != ""	branch	I/O retry: a failure is only repea
 terminal.go	terminal.submit	wait != told	branch	presentation: the same reason is told once
 terminal.go	terminal.submit	wait == ""	branch	orchestration: core.Place decided
 terminal.go	terminal.enter	!slices.Contains(state.Queued, core.SubmissionName(entry.Number, entry.SHA))	branch	orchestration: a withdrawn submission is cleared away before the change comes again
+terminal.go	terminal.submit	if stuck.SHA != ""	nesting	an empty commit means that nothing is stuck
+terminal.go	terminal.submit	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
 terminal_follow.go	follower.endedSilently	!run.over()	branch	I/O result: the run goes on
 terminal_follow.go	follower.endedSilently	core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())	pingpong	orchestration: the run and the check's config are read one after the other
 terminal_follow.go	follower.endedSilently	run.ID == 0	branch	I/O result: GitHub has no run
@@ -600,7 +602,5 @@ terminal_follow.go	terminal.land	t.noWait	branch	option: --no-wait does not wait
 terminal_follow.go	terminal.explainWait	core.FormatApprovalNextHint(strconv.FormatInt(run.ID, 10))	pingpong	the core writes the text that the shell prints
 terminal_follow.go	terminal.explainStuck	err == nil && run.ID == 0	branch	a run without an ID does not exist
 terminal_follow.go	terminal.explainStuck	run.ID == 0	branch	I/O result: GitHub has no run
-terminal_follow.go	terminal.follow	if stuck.SHA != "" && sub.Result != ""	nesting	an empty commit means that nothing is stuck, and an empty result that the own run goes on
 terminal_follow.go	terminal.follow	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
-terminal_follow.go	terminal.follow	stuck.SHA != "" && sub.Result != ""	branch	an empty commit means that nothing is stuck, and an empty result that the own run goes on
-terminal_follow.go	terminal.follow	sub.Result != ""	branch	an empty result means that the own run goes on
+terminal_follow.go	terminal.follow	if stuck.SHA != ""	nesting	an empty commit means that nothing is stuck

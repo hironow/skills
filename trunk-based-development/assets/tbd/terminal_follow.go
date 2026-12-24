@@ -50,7 +50,7 @@ func (t terminal) explain(err error) int {
 	}
 }
 
-// follower watches one submission and does the part of a job of CI that died.
+// follower watches the line for one change and does the part of a job of CI that died.
 type follower struct {
 	terminal
 	since map[string]time.Time
@@ -59,9 +59,13 @@ type follower struct {
 	said   map[string]bool
 }
 
+func (t terminal) follower() *follower {
+	return &follower{terminal: t, since: map[string]time.Time{}, said: map[string]bool{}}
+}
+
 // follow waits until the submission landed or cannot land. again means that the change has to be submitted again.
 func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
-	f := follower{terminal: t, since: map[string]time.Time{}, said: map[string]bool{}}
+	f := t.follower()
 	for ; ; t.pause() {
 		state, err := t.readLine(maxLineFailures)
 		if err != nil {
@@ -81,7 +85,7 @@ func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 		if wait := state.line.WaitsFor(sub.Number); wait != "" {
 			f.sayOnce("⏸ 検査は終わった。次を待つ: " + wait)
 		}
-		if stuck := f.standIn(state, sub); stuck.SHA != "" && sub.Result != "" {
+		if stuck := f.standIn(state, sub); stuck.SHA != "" {
 			return t.explainStuck(stuck), false
 		}
 	}
@@ -104,7 +108,7 @@ func (f *follower) longSince(what string) bool {
 }
 
 // standIn writes the result of a run that died, and makes the next move when no job makes it. Only a job can land, so it
-// returns the change that could land when nobody lands it.
+// returns the change that could land when nobody lands it. The run of own lands it too, as long as that one goes on.
 func (f *follower) standIn(state lineState, own core.LineChange) (stuck core.LineChange) {
 	if time.Since(f.looked) >= f.patience/5 {
 		f.looked = time.Now()
@@ -115,6 +119,8 @@ func (f *follower) standIn(state lineState, own core.LineChange) (stuck core.Lin
 	move := state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())
 	switch {
 	case move.Kind == "", !f.longSince(string(move.Kind) + " " + move.Change.SHA):
+		return stuck
+	case move.Kind == core.MoveLand && own.Unreported():
 		return stuck
 	case move.Kind == core.MoveLand:
 		return move.Change
@@ -197,7 +203,7 @@ func (t terminal) explainGone(c change, sub core.LineChange) int {
 		fmt.Fprintf(t.stderr, "✗ TBD: run を読めず、結果が分からない（確かめるまで出し直さない）: %v\n", err)
 		return core.ExitConfigError
 	}
-	ending := core.WhyGone(sub.Result, failed, run.Conclusion)
+	ending := core.WhyGone(gitIsAncestor(t.root, sub.Base, trunk), sub.Result, failed, run.Conclusion)
 	if ending == core.EndWithdrawn {
 		fmt.Fprintln(t.stderr, "✗ TBD: この変更は queue から取り下げられた。入れるなら、もう一度 tbd land を実行する")
 		return core.ExitViolation

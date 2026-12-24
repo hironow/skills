@@ -97,7 +97,7 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
      - `2` — config, environment, usage, or fail-closed error (such as missing or tampered `tbd.lock`); also when `tbd land` cannot read the CI logs and so cannot tell the result: check the run it names before landing again.
      - `3` — waiting in the queue for human approval. Stop and tell the user which issue to approve on, the exact `/tbd approve <sha>` line with all 40 digits, and each `TBD-APPROVAL-REASON <sha> <id>` printed.
      - `4` — no result: a runner was lost, a job was cancelled or ran out of time, or nobody landed a change that passed (it can be another one, before yours). Do not resubmit and do not re-run anything yourself: the queue entry stays, and a person checks the cause and runs the `gh run rerun ...` command that `tbd land` printed. `TBD-NO-RESULT <run>` names the run; without that line there is no run, and a person checks GitHub Actions.
-   - If no `tbd-queue` run appears after 5 minutes, GitHub Actions is delayed, and `tbd land` ends with `4`. The change stays in the queue and goes on when the run comes: do not resubmit.
+   - If no `tbd-queue` run appears after 5 minutes, GitHub Actions is delayed. As soon as nothing is before the change, `tbd land` ends with `4`. The change stays in the queue and goes on when the run comes: do not resubmit.
    - If a queued check stays stuck during an outage, remake the commit with `git commit --amend --no-edit`, delete the old ref that `tbd land` printed (`git push origin --delete refs/heads/queue/<number>-<old sha>`), and land again. An approval carries over for 24 hours, because the content stays the same. Never amend a commit carrying `Reviewed-by:` or `TBD-Large-Change:`.
 
 Also:

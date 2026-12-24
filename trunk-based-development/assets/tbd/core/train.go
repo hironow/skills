@@ -277,13 +277,17 @@ func (l Line) Fate(s LineChange) (LineChange, Fate) {
 	}
 }
 
-// Unreported returns the submissions without a result that keep s from landing: s and the first one of the train.
+// Unreported reports whether c was submitted and has no result yet.
+func (c LineChange) Unreported() bool { return c.SHA != "" && c.Result == "" }
+
+// Unreported returns the submissions without a result that keep s from landing: s and the first one of the train. s can be a
+// change that waits to be submitted.
 func (l Line) Unreported(s LineChange) []LineChange {
 	keep := []LineChange{s}
 	if train := l.Train(); len(train) > 0 && train[0].Number != s.Number {
 		keep = append(keep, train[0])
 	}
-	return slices.DeleteFunc(keep, func(c LineChange) bool { return c.Result != "" })
+	return slices.DeleteFunc(keep, func(c LineChange) bool { return !c.Unreported() })
 }
 
 // Ending says why tbd land stops to wait for a submission that is not on the trunk.
@@ -303,9 +307,12 @@ const (
 	EndNoResult
 )
 
-// WhyGone is the Ending of a submission that left the line. GitHub keeps no logs of jobs that were cancelled before they began.
-func WhyGone(result Result, run FailedRun, conclusion string) Ending {
+// WhyGone is the Ending of a submission that left the line. hadItsTurn means that everything below it landed: before that nobody
+// rejects it. GitHub keeps no logs of jobs that were cancelled before they began.
+func WhyGone(hadItsTurn bool, result Result, run FailedRun, conclusion string) Ending {
 	switch {
+	case !hadItsTurn:
+		return EndWithdrawn
 	case result == ResultFailed, run.Rejected():
 		return EndRejected
 	case len(run.Unread) > 0 && conclusion != "cancelled":

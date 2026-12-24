@@ -83,6 +83,11 @@ func TestFollow(t *testing.T) {
 			tt.leaves(t, sub)
 			tt.ends(t, "cancelled", "not json")
 		}, code: core.ExitViolation, says: "取り下げられた"},
+		{name: "it failed because of the change before it, and somebody withdrew it", results: []core.Result{""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, core.ResultFailed)
+			tt.leaves(t, sub)
+			tt.ends(t, "failure", landJobs(failedBuild, rejectDropped))
+		}, code: core.ExitViolation, says: "取り下げられた", not: "不合格", left: 1},
 		{name: "the jobs cannot be read", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.leaves(t, sub)
 			tt.ends(t, "failure", "not json")
@@ -147,6 +152,42 @@ func TestFollow(t *testing.T) {
 				t.Errorf("left in the queue: %v, want %d", left, tc.left)
 			}
 		})
+	}
+}
+
+func TestTheOwnRunLandsWhatIsBelow(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", core.ResultPassed)
+	c, err := tt.readChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := tt.submit(&c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.setRun(t, "in_progress", "")
+	tt.patience = 0
+	f := tt.follower()
+	if stuck := f.standIn(tt.state(t), sub); stuck.SHA != "" {
+		t.Errorf("change %d is called stuck while a run goes on that lands it", stuck.Number)
+	}
+	sub.Result = core.ResultPassed
+	if stuck := f.standIn(tt.state(t), sub); stuck.Number != 1 {
+		t.Errorf("change %d is called stuck, want 1", stuck.Number)
+	}
+}
+
+func TestAChangeThatCannotBeSubmittedDoesNotWaitForADeadJob(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	sha := tt.conflictOnQueue(t)
+	tt.updateLine(t, func(l core.Line) core.Line { return l.Report(1, sha, core.ResultPassed) })
+	tt.ends(t, "success", landJobs())
+	tt.patience = 0
+	code := tt.land()
+	if says := tt.out.String() + tt.errOut.String(); code != core.ExitNoResult || !strings.Contains(says, "検査に通った変更 1 ") || !strings.Contains(says, "まだ queue に出していない") {
+		t.Errorf("exit %d in\n%s", code, says)
 	}
 }
 
