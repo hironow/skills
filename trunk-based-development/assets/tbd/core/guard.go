@@ -243,14 +243,13 @@ func decideBash(in GuardInput) GuardDecision {
 		codeLines = append(codeLines, strings.Split(stripLineContinuations(l), "\n")...)
 	}
 	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions, codeLines, s.editedTexts)
-	s.targetUnresolved = s.targetUnresolved || s.usesUnknownNames()
 	if s.onlyDataCommands(in.Script) {
 		lines = in.Script.CodeLines
 	}
 	slices.Sort(lines)
 	lines = slices.Compact(lines)
 	searched := lines
-	if !s.runsUnseenCode && !s.exceedsLimit && !s.readsCode && !in.Script.TooLarge && !s.usesUnknownNames() && !s.changesTools() {
+	if !s.runsUnseenCode && !s.exceedsLimit && !s.readsCode && !in.Script.TooLarge && !s.changesTools() {
 		searched = append(s.linesToSearch(in.Script), codeLines...)
 	}
 	if d, matched := checkLinePolicies(lines, searched, s.gitFacts); matched {
@@ -341,7 +340,6 @@ type evalState struct {
 	runsOnOtherHost  bool
 	aliases          map[string]string
 	unknownNames     map[string]bool
-	assumedNames     map[string]bool
 	ownProcess       int
 	traps            [][]Word
 }
@@ -363,7 +361,6 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		functions:      make(map[string][]shellFunction),
 		aliases:        make(map[string]string),
 		unknownNames:   make(map[string]bool),
-		assumedNames:   make(map[string]bool),
 		runsUnseenCode: in.Script.HasUnseenCode,
 		hidesGit:       in.Script.IsUnparsed && mentionsGit(in.Command),
 	}

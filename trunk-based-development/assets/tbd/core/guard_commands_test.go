@@ -674,7 +674,7 @@ func TestDecideGuardKnowsTheTargetOfAKnownVariable(t *testing.T) {
 		{`D=/tmp/x; D+=/../.githooks; rm -rf "$D"`, DecisionAsk},
 		{`D=/tmp; read -r D; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
 		{`D=/tmp; printf -v D %s x; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
-		{`D=/tmp; rm "$D/pre-push"; D=$(cat f); ls .githooks`, DecisionAsk},
+		{`D=/tmp; rm "$D/pre-push"; D=$(cat f); ls .githooks`, DecisionAllow},
 		{`rm "$D/pre-push"; D=/tmp; ls .githooks`, DecisionAsk},
 		{`D=${D:-/tmp}; rm "$D/pre-push"; ls .githooks`, DecisionAsk},
 		{`D=/tmp; . ./env.sh; rm "$D/pre-push"; ls .githooks`, DecisionAsk},

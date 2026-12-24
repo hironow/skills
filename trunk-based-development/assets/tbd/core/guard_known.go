@@ -20,9 +20,7 @@ func (s *evalState) judgeKnownForms(ev ScriptEvent, words []Word) bool {
 	isComplete := true
 	for _, w := range words {
 		for _, e := range w.Expansions {
-			if s.knownValuesOf(e) != nil {
-				s.assumedNames[e.Name] = true
-			} else if s.valuesOf(e) != nil {
+			if s.knownValuesOf(e) == nil && s.valuesOf(e) != nil {
 				isComplete = false
 			}
 		}
@@ -42,7 +40,7 @@ func (s *evalState) areKnown(words []Word) bool {
 }
 
 // knownValuesOf returns the values of an expansion when it can have no other
-// value. A name that turns out to be unknown later is checked at the end.
+// value here.
 func (s *evalState) knownValuesOf(e Expansion) [][]string {
 	switch {
 	case !e.IsPlain || s.ownProcess > 0:
@@ -86,13 +84,4 @@ func (s *evalState) noteSetNames(command string, args []Word) {
 		}
 		s.unknownNames[name] = true
 	}
-}
-
-func (s *evalState) usesUnknownNames() bool {
-	for name := range s.assumedNames {
-		if s.unknownNames[name] || s.unknownNames[anyName] && name != "" {
-			return true
-		}
-	}
-	return false
 }

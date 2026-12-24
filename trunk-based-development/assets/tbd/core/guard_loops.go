@@ -2,18 +2,24 @@ package core
 
 import "slices"
 
-const maxLoopPasses = 3
+const (
+	maxLoopPasses    = 3
+	maxUnknownPasses = 8
+)
 
 // walkLoop judges the body of a loop again as long as a pass changes what the
 // next one sees: a variable or the directory.
 func (s *evalState) walkLoop(body []ScriptEvent) {
 	copies := copyingAssignments(body)
-	for range maxLoopPasses {
-		changes, before := len(s.journal), s.workDirs
+	for pass := 1; pass <= maxUnknownPasses; pass++ {
+		changes, before, unknown := len(s.journal), s.workDirs, len(s.unknownNames)
 		s.walkEvents(body)
 		s.workDirs = s.or(before)
 		s.passValuesOn(copies)
-		if !s.hasNewValues(changes) && before.or(s.workDirs).size() == before.size() {
+		switch {
+		case len(s.unknownNames) > unknown:
+			s.targetUnresolved = s.targetUnresolved || pass == maxUnknownPasses
+		case pass >= maxLoopPasses || !s.hasNewValues(changes) && before.or(s.workDirs).size() == before.size():
 			return
 		}
 	}
@@ -23,11 +29,11 @@ func (s *evalState) walkLoop(body []ScriptEvent) {
 // loop can do it: a=$b; b=$c; c=x.
 func (s *evalState) passValuesOn(copies []Assignment) {
 	for range copies {
-		changes := len(s.journal)
+		changes, unknown := len(s.journal), len(s.unknownNames)
 		for _, a := range copies {
 			s.assign(a)
 		}
-		if !s.hasNewValues(changes) {
+		if !s.hasNewValues(changes) && len(s.unknownNames) == unknown {
 			return
 		}
 	}
