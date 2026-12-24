@@ -1,9 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -125,6 +128,78 @@ func TestFollow(t *testing.T) {
 			}
 			if left := tt.submitted(t); len(left) != tc.left {
 				t.Errorf("left in the queue: %v, want %d", left, tc.left)
+			}
+		})
+	}
+}
+
+func TestTheWorkingTreeFollowsTheTrunk(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", "")
+	c, err := tt.readChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := tt.submit(&c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.commit(t, "next.txt", "next\n", "feat: next #2")
+	tt.lands(t, sub)
+	if code, _ := tt.follow(c, sub); code != core.ExitOK {
+		t.Fatalf("exit %d\n%s", code, tt.errOut)
+	}
+	if got := runGitOut(t, tt.dir, "log", "--format=%s", sub.SHA+"..HEAD"); got != "feat: next #2" {
+		t.Errorf("on top of what landed: %q, want only the next commit", got)
+	}
+}
+
+func TestFollowTellsWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name, file, waits string
+		arrange           func(*testing.T, trainTerminal, core.LineChange)
+		code              int
+	}{
+		{name: "the change before it", file: "mine.txt", waits: "先に出した変更 1 の結果", arrange: func(t *testing.T, tt trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, core.ResultPassed)
+		}},
+		{name: "the external check", file: configRelPath, waits: "変更 2 は ci の結果を待つ", arrange: func(t *testing.T, tt trainTerminal, _ core.LineChange) {
+			tt.ends(t, "failure", landJobs(failedBuild, rejectWaits))
+			run := fmt.Sprintf(`{"id":7,"status":"completed","conclusion":"failure","run_attempt":1,"created_at":%q}`, time.Now().Format(time.RFC3339))
+			writeFile(t, tt.run, run, 0o600)
+		}},
+		{name: "a line that cannot be read any more", file: "mine.txt", waits: "先に出した変更 1 の結果", arrange: func(t *testing.T, tt trainTerminal, sub core.LineChange) {
+			tt.reports(t, sub, core.ResultPassed)
+		}, code: core.ExitConfigError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tt := newTrainTerminal(t, gh, tc.file, "")
+			c, err := tt.readChange()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sub, err := tt.submit(&c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.arrange(t, tt, sub)
+			told := 0
+			tt.stdout = writerFunc(func(text string) {
+				if !strings.Contains(text, tc.waits) {
+					return
+				}
+				told++
+				if tc.code == core.ExitOK {
+					tt.lands(t, sub)
+				} else if err := os.Rename(tt.bare, tt.bare+".gone"); err != nil {
+					t.Error(err)
+				}
+			})
+			if code, again := tt.follow(c, sub); code != tc.code || again || told != 1 {
+				t.Errorf("exit %d, again %v, told %d times, want exit %d after telling once\n%s", code, again, told, tc.code, tt.errOut)
 			}
 		})
 	}

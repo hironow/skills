@@ -1,0 +1,163 @@
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+// clone is a terminal in a clone of its own, with one commit to land.
+func (tt trainTerminal) clone(t *testing.T, name, message string) terminal {
+	t.Helper()
+	c := tt.terminal
+	c.root, c.stdout, c.stderr, c.poll = filepath.Join(t.TempDir(), name), &lockedBuffer{}, &lockedBuffer{}, 20*time.Millisecond
+	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", tt.bare, c.root)
+	writeFile(t, filepath.Join(c.root, name+".txt"), name+"\n", 0o644)
+	runGitOut(t, c.root, "add", ".")
+	runGitOut(t, c.root, "commit", "--quiet", "-m", message)
+	return c
+}
+
+// check plays CI until stop is closed: it checks all submissions at the same time, and rejects what has a "bad" commit. It
+// returns how many it checked at once.
+func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
+	t.Helper()
+	var jobs sync.WaitGroup
+	defer jobs.Wait()
+	seen := map[string]bool{}
+	for {
+		select {
+		case <-stop:
+			return most
+		case <-time.After(20 * time.Millisecond):
+		}
+		unchecked := slices.DeleteFunc(tt.state(t).line.Changes, func(c core.LineChange) bool { return c.SHA == "" || c.Result != "" })
+		most = max(most, len(unchecked))
+		for _, c := range unchecked {
+			if seen[c.SHA] {
+				continue
+			}
+			seen[c.SHA] = true
+			jobs.Go(func() {
+				time.Sleep(time.Duration(3-c.Number%3) * 200 * time.Millisecond)
+				if err := gitFetchCommit(tt.dir, c.SHA); err != nil {
+					return
+				}
+				result := core.ResultPassed
+				if strings.Contains(runGitOut(t, tt.dir, "log", "--format=%s", c.Base+".."+c.SHA), "bad") {
+					result = core.ResultFailed
+				}
+				tt.reports(t, c, result)
+				if err := tt.settle(); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+}
+
+func TestTerminalsLandTogether(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	tt.ends(t, "failure", landJobs(failedBuild, rejectDropped))
+	terminals := make([]terminal, 5)
+	for i := range terminals {
+		terminals[i] = tt.clone(t, fmt.Sprintf("t%d", i), fmt.Sprintf("feat: change %d #2", i))
+	}
+	runGitOut(t, terminals[2].root, "commit", "--quiet", "--amend", "-m", "feat: a bad change #2")
+
+	stop, most := make(chan struct{}), make(chan int)
+	go func() { most <- tt.check(t, stop) }()
+	codes := make([]int, len(terminals))
+	var landing sync.WaitGroup
+	for i, l := range terminals {
+		landing.Go(func() { codes[i] = l.land() })
+	}
+	landing.Wait()
+	close(stop)
+	if n := <-most; n < 2 {
+		t.Errorf("at most %d change was checked at a time", n)
+	}
+
+	if want := []int{core.ExitOK, core.ExitOK, core.ExitViolation, core.ExitOK, core.ExitOK}; !slices.Equal(codes, want) {
+		for _, l := range terminals {
+			t.Logf("%s:\n%s%s", l.root, l.stdout, l.stderr)
+		}
+		t.Fatalf("exit codes %v, want %v", codes, want)
+	}
+	landed := strings.Split(runGitOut(t, tt.bare, "log", "--format=%s", tt.base+"..main"), "\n")
+	slices.Sort(landed)
+	if want := []string{"feat: change 0 #2", "feat: change 1 #2", "feat: change 3 #2", "feat: change 4 #2"}; !slices.Equal(landed, want) {
+		t.Errorf("landed %q, want %q", landed, want)
+	}
+	if left := tt.state(t); len(left.line.Changes) != 0 || len(left.Queued) != 0 {
+		t.Errorf("left behind: %+v", left)
+	}
+	for _, i := range []int{0, 1, 3, 4} {
+		if ahead := runGitOut(t, terminals[i].root, "log", "--format=%s", "origin/main..HEAD"); ahead != "" {
+			t.Errorf("terminal %d still has %q on top of the trunk", i, ahead)
+		}
+	}
+}
+
+func TestAnApprovedChangeJoinsTheOthersWhenItComesAgain(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "guarded/x", "")
+	var alone []bool
+	tt.stdout = writerFunc(func(text string) {
+		if !strings.Contains(text, "CI の判定を待つ") {
+			return
+		}
+		state := tt.state(t)
+		sub := state.line.Changes[len(state.line.Changes)-1]
+		alone = append(alone, sub.Alone)
+		if len(alone) > 1 {
+			tt.lands(t, sub)
+			return
+		}
+		tt.approveCommit(t, sub.SHA)
+		if _, err := pushWithLine(tt.dir, state.Commit, state.line.Drop(sub, state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
+			t.Error(err)
+		}
+	})
+	if code := tt.land(); code != core.ExitOK || !slices.Equal(alone, []bool{true, false}) {
+		t.Errorf("exit %d, submitted alone: %v\n%s", code, alone, tt.errOut)
+	}
+}
+
+func TestLandEndsWithoutASubmission(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name    string
+		arrange func(*testing.T, *trainTerminal)
+		code    int
+		says    string
+	}{
+		{"nobody waits for the result", func(_ *testing.T, tt *trainTerminal) { tt.noWait = true }, core.ExitOK, "gh run list --workflow tbd-queue.yaml --commit"},
+		{"there is nothing to land", func(t *testing.T, tt *trainTerminal) {
+			runGitOut(t, tt.dir, "reset", "--quiet", "--hard", tt.base)
+		}, core.ExitOK, "✓ trunk に入れるコミットはない"},
+		{"it conflicts with main", func(t *testing.T, tt *trainTerminal) {
+			runGitOut(t, tt.bare, "update-ref", "refs/heads/main", tt.conflictOnQueue(t))
+		}, core.ExitViolation, "git rebase --continue"},
+		{"the local build fails", func(_ *testing.T, tt *trainTerminal) { *tt.localBuild = "false" }, core.ExitViolation, "手元のビルドが失敗"},
+		{"the remote is gone", func(_ *testing.T, tt *trainTerminal) { tt.cfg.Trunk = "missing" }, core.ExitConfigError, "queue に出せない"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tt := newTrainTerminal(t, gh, "mine.txt")
+			tc.arrange(t, &tt)
+			code := tt.land()
+			if says := tt.out.String() + tt.errOut.String(); code != tc.code || !strings.Contains(says, tc.says) {
+				t.Errorf("exit %d, want %d and %q in\n%s", code, tc.code, tc.says, says)
+			}
+		})
+	}
+}

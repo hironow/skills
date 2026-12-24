@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -8,6 +9,46 @@ import (
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
+
+func (t terminal) land() int {
+	c, err := t.readChange()
+	for err == nil {
+		var sub core.LineChange
+		if sub, err = t.submit(&c); err != nil {
+			break
+		}
+		branch := t.branchOf(sub)
+		if t.noWait {
+			fmt.Fprintf(t.stdout, "queue に出した: %s（結果: gh run list --workflow tbd-queue.yaml --commit %s）\n", branch, sub.SHA)
+			return core.ExitOK
+		}
+		fmt.Fprintf(t.stdout, "▶ CI の判定を待つ: %s\n", branch)
+		code, again := t.follow(c, sub)
+		if !again {
+			return code
+		}
+		fmt.Fprintf(t.stdout, "… trunk か、下に積んだ変更が変わった。番号 %d のまま、積み直して出し直す\n", sub.Number)
+		c.checked = false
+	}
+	return t.explain(err)
+}
+
+func (t terminal) explain(err error) int {
+	if exit, ok := errors.AsType[errExit](err); ok {
+		return int(exit)
+	}
+	switch {
+	case errors.Is(err, errNothingToLand):
+		fmt.Fprintln(t.stdout, "✓ "+err.Error())
+		return core.ExitOK
+	case errors.Is(err, errRebaseConflict), errors.Is(err, errOtherWording):
+		fmt.Fprintln(t.stderr, "✗ TBD: "+err.Error())
+		return core.ExitViolation
+	default:
+		fmt.Fprintf(t.stderr, "✗ TBD: queue に出せない: %v\n", err)
+		return core.ExitConfigError
+	}
+}
 
 // follower watches one submission and does the part of a job of CI that died.
 type follower struct {

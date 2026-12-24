@@ -668,3 +668,8 @@ terminal_follow.go	terminal.follow	switch fate	switch	orchestration: core.Fate d
 terminal_follow.go	terminal.follow	wait != ""	branch	presentation: core.WaitsFor decided
 terminal_follow.go	terminal.readFailedRun	err != nil || run.ID == 0	branch	I/O result: there is no run to read
 terminal_follow.go	terminal.readFailedRun	run.ID == 0	branch	I/O result: GitHub has no run
+terminal_follow.go	terminal.explain	ok	branch	control flow: the reason was printed already
+terminal_follow.go	terminal.land	!again	branch	control flow: the submission ended
+terminal_follow.go	terminal.land	if !again	nesting	control flow: the submission ended
+terminal_follow.go	terminal.land	if t.noWait	nesting	option: --no-wait does not wait
+terminal_follow.go	terminal.land	t.noWait	branch	option: --no-wait does not wait
