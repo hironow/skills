@@ -137,6 +137,9 @@ func (s *evalState) writeCopiedNames(target Word, files []Word) {
 	for _, f := range files {
 		name := path.Base(slashPath(s.goos, f.Value))
 		copied := resolvePath(s.goos, s.cwd, slashPath(s.goos, target.Value)+"/"+name)
+		if s.collectOnly {
+			addAncestorDirs(s.goos, s.seenDirs, copied)
+		}
 		if repoRoot(s.goos, copied, s.dotGitDirs) != "" && isGuardPath(s.goos, copied, s.dotGitDirs) {
 			s.writesGuardrail = true
 		}

@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDecideGuardKnowsTheFilesThatProgramsWrite(t *testing.T) {
 	checkGuardCases(t, []guardCase{
@@ -84,4 +87,16 @@ func TestDecideGuardReadsTheFilesOfAPatch(t *testing.T) {
 		{"git apply --stat <<'EOF'\n--- a/.githooks/pre-push\n+++ b/.githooks/pre-push\nEOF", DecisionAllow},
 		{"cat > /tmp/a.diff <<'EOF'\n--- a/.githooks/pre-push\n+++ b/.githooks/pre-push\nEOF", DecisionAllow},
 	})
+}
+
+func TestDecideGuardKnowsACopyIntoAnotherRepository(t *testing.T) {
+	command := `cp -r /tmp/new/.githooks /other/wt`
+	in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)}
+	if dirs := ResolveGuardLookups(in).Dirs; !slices.Contains(dirs, "/other/wt") {
+		t.Fatalf("ResolveGuardLookups asks for %v, want /other/wt too", dirs)
+	}
+	in.DotGitDirs = map[string]bool{"/repo": true, "/other/wt": true}
+	if got := DecideGuard(in).Kind; got != DecisionAsk {
+		t.Errorf("DecideGuard(%s) = %s, want ask", command, got)
+	}
 }
