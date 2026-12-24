@@ -56,6 +56,13 @@ func (r queueLandRepo) remoteRef(t *testing.T, ref string) string {
 	return runGitOut(t, r.bare, "for-each-ref", "--format=%(objectname)", ref)
 }
 
+// duringThePush runs a script when the remote has the commits of a push and has not moved a ref yet. git forbids a hook to
+// write refs at that moment, and knows a hook by GIT_QUARANTINE_PATH.
+func (r queueLandRepo) duringThePush(t *testing.T, script string) {
+	t.Helper()
+	writeFile(t, filepath.Join(r.bare, "hooks/pre-receive"), "#!/bin/sh\nunset GIT_QUARANTINE_PATH\n"+script+"\nexit 0\n", 0o755)
+}
+
 func TestQueueLand(t *testing.T) {
 	t.Parallel()
 	calls := filepath.Join(t.TempDir(), "calls")
@@ -124,7 +131,7 @@ func main() {
 		{
 			name: "the trunk moves during the push",
 			arrange: func(t *testing.T, r queueLandRepo) {
-				writeFile(t, filepath.Join(r.dir, ".git/hooks/pre-push"), "#!/bin/sh\ngit --git-dir=\"$2\" update-ref refs/heads/main "+r.other+"\n", 0o755)
+				r.duringThePush(t, "git update-ref refs/heads/main "+r.other)
 			},
 			wantCode: core.ExitViolation,
 			wantMain: func(r queueLandRepo) string { return r.other },

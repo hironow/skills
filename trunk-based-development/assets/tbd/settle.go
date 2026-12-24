@@ -80,11 +80,7 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 	if move.Kind == "" {
 		return move, pushLine(s.root, s.cfg.QueuePrefix, state, line)
 	}
-	// Without refs/ in front of it, git refuses to delete a branch that is gone, and then nothing moves.
-	refs := make([]string, 0, len(move.Branches)+1)
-	for _, name := range move.Branches {
-		refs = append(refs, ":heads/"+s.cfg.QueuePrefix+name)
-	}
+	refs := s.withoutBranches(move)
 	if move.Kind == core.MoveLand {
 		refs = append(refs, move.Change.SHA+":refs/heads/"+s.cfg.Trunk)
 	}
@@ -99,6 +95,16 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 	}
 	s.tellRefused(move.Change, output)
 	return s.push(state, line.Report(move.Change.Number, move.Change.SHA, core.ResultNone), now)
+}
+
+// withoutBranches returns the refs to push so that the move's branches go away. Without refs/ in front of it, git refuses to
+// delete a branch that is gone, and then nothing moves.
+func (s settler) withoutBranches(move core.Move) []string {
+	refs := make([]string, 0, len(move.Branches)+1)
+	for _, name := range move.Branches {
+		refs = append(refs, ":heads/"+s.cfg.QueuePrefix+name)
+	}
+	return refs
 }
 
 // isTooRedFor reports whether the trunk is red and sha does not repair it. The trunk can have turned red after the checks.

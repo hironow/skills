@@ -85,13 +85,14 @@ func pushLine(root, queuePrefix string, from lineState, line core.Line) error {
 	return gitFailure("push "+core.LineRef, res, err)
 }
 
-// pushWithLine pushes refs and the line that follows from. Either all of them move, or none.
+// pushWithLine pushes refs and the line that follows from. Either all of them move, or none. It leaves out the pre-push hook,
+// which knows only the commit that is checked out: terminal.check does the same checks before.
 func pushWithLine(root, from string, line core.Line, refs ...string) (output string, err error) {
 	commit, err := commitLine(root, from, line)
 	if err != nil {
 		return err.Error() + "\n", err
 	}
-	res, err := gitRun(gitFetchTimeout, root, append([]string{"push", "--quiet", "--atomic", "origin", commit + ":" + core.LineRef}, refs...)...)
+	res, err := gitRun(gitFetchTimeout, root, append([]string{"push", "--no-verify", "--quiet", "--atomic", "origin", commit + ":" + core.LineRef}, refs...)...)
 	return string(res.stdout) + string(res.stderr), err
 }
 

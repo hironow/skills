@@ -341,7 +341,7 @@ func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Lin
 	r.updateLine(t, change)
 	after := r.remoteRef(t, core.LineRef)
 	runGitOut(t, r.bare, "update-ref", core.LineRef, before)
-	writeFile(t, filepath.Join(r.dir, ".git/hooks/pre-push"), "#!/bin/sh\n[ -e .git/won ] || git --git-dir=\"$2\" update-ref "+core.LineRef+" "+after+"\n: > .git/won\n", 0o755)
+	r.duringThePush(t, "[ -e won ] || git update-ref "+core.LineRef+" "+after+"\n: > won")
 }
 
 func (r submittedRepo) withdraw(t *testing.T) {
@@ -357,7 +357,7 @@ func (r submittedRepo) withdrawBeforeThePush(t *testing.T) {
 
 func (r submittedRepo) withdrawDuringThePush(t *testing.T) {
 	t.Helper()
-	writeFile(t, filepath.Join(r.dir, ".git/hooks/pre-push"), "#!/bin/sh\ngit --git-dir=\"$2\" update-ref -d refs/heads/"+r.branch+"\n", 0o755)
+	r.duringThePush(t, "git update-ref -d refs/heads/"+r.branch)
 }
 
 func TestAWithdrawnChangeDoesNotLand(t *testing.T) {
