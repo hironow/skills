@@ -62,3 +62,18 @@ func TestDecideGuardLetsASearchFlowIntoAReader(t *testing.T) {
 		{`echo 'git merge x' | less -o /tmp/a.sh; sh /tmp/a.sh`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardSkipsComments(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"# do not git merge here: rebase instead\ngit fetch origin && git rebase origin/main", DecisionAllow},
+		{`git status # not git push --force`, DecisionAllow},
+		{"x=$(git status # not git merge\n); echo \"$x\"", DecisionAllow},
+		{"for f in a; do\n  # git commit --no-verify is refused\n  make \"$f\"\ndone", DecisionAllow},
+
+		{"# rebase\ngit merge x", DecisionBlock},
+		{`git merge x # rebase`, DecisionBlock},
+		{`echo \# ; git merge x`, DecisionBlock},
+		{`echo a#b; git merge x`, DecisionBlock},
+		{"bash <<'EOF'\n# x\ngit merge x\nEOF", DecisionBlock},
+	})
+}

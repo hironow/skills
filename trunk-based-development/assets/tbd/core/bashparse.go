@@ -39,11 +39,11 @@ func parseBash(src string, isInner bool) ScriptFacts {
 		facts.HasUnseenCode, facts.IsUnparsed = true, true
 		return facts
 	}
-	starts := commandStarts(file)
-	facts.Lines = strings.Split(stripLineContinuations(breakLines(src, starts)), "\n")
-	facts.CodeLines = buildCodeLines(src, file, starts)
+	starts, code := commandStarts(file), blankComments(src)
+	facts.Lines = strings.Split(stripLineContinuations(breakLines(code, starts)), "\n")
+	facts.CodeLines = buildCodeLines(code, file, starts)
 	if !isInner {
-		facts.source = src
+		facts.source = code
 		facts.parts = sourceParts(src, file)
 	}
 	b := &astBuilder{src: src, printer: syntax.NewPrinter(), isInner: isInner, isReadonly: map[string]bool{}}
@@ -53,6 +53,26 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	facts.UnknownNames = b.unknownNames
 	facts.TooLarge = b.exceedsBraces
 	return facts
+}
+
+// blankComments returns a script with spaces in the place of its comments.
+func blankComments(src string) string {
+	if !strings.Contains(src, "#") {
+		return src
+	}
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(src), "")
+	if err != nil {
+		return src
+	}
+	text := []byte(src)
+	syntax.Walk(file, func(node syntax.Node) bool {
+		if c, ok := node.(*syntax.Comment); ok {
+			at := text[c.Pos().Offset():min(c.End().Offset(), uint(len(text)))]
+			copy(at, bytes.Repeat([]byte(" "), len(at)))
+		}
+		return true
+	})
+	return string(text)
 }
 
 func exceedsGuardLimit(src string) bool {

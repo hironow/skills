@@ -259,7 +259,7 @@ func decideBash(in GuardInput) GuardDecision {
 		return askDecision(guardrailChangeReason)
 	}
 	if s.runsUnseenCode || s.targetUnresolved || in.Script.TooLarge {
-		if s.visitsGuardrail || s.mentionsGuardPath(in.Command) {
+		if s.visitsGuardrail || s.mentionsGuardPath(strings.Join(in.Script.Lines, "\n")) {
 			return askDecision(guardrailChangeReason)
 		}
 	}
