@@ -201,7 +201,7 @@ func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
 			return core.ResultIsOverdue(r.CreatedAt, check.WaitMinutes, time.Now())
 		})
 	case core.LandFrozen:
-		fmt.Fprintf(l.stdout, "⏸ %s は検査に通ったが、trunk は凍結中。障害の issue に案内を書いた。指定か解除の後に続きから進む\n", sub.sha)
+		fmt.Fprintf(l.stdout, "⏸ %s は検査に通ったが、trunk は凍結中。障害の issue で指定されるか、凍結が解けたら、続きから進む\n", sub.sha)
 		goesOn = l.waitForNextAttempt(sub, runInfo, func(ghWorkflowRun) bool { return false })
 	}
 	if goesOn {

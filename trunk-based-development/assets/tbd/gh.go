@@ -488,6 +488,9 @@ func (c *ghClient) collaboratorPermission(slug, login string) (string, error) {
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return "", fmt.Errorf("decode permission: %w", err)
 	}
+	if resp.RoleName == "" {
+		return "", fmt.Errorf("GitHub did not say the role of %s", login)
+	}
 	return resp.RoleName, nil
 }
 

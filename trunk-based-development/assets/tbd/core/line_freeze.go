@@ -14,7 +14,7 @@ const (
 	VerbDesignate = "designate"
 	VerbUnfreeze  = "unfreeze"
 
-	patFreezeCommand = `^/tbd (?:(freeze|unfreeze)|(designate) ([0-9a-f]{7,40}))$`
+	patFreezeCommand = `^ */tbd +(?:(freeze|unfreeze)|(designate) +([0-9a-f]{7,40}))\s*$`
 )
 
 // Freeze is on while an incident lasts. Only the designated commits may land.
@@ -31,9 +31,10 @@ type FreezeCommand struct {
 	SHA   string
 }
 
-// ParseFreezeCommand reads a comment that holds one command and nothing else.
+// ParseFreezeCommand reads a comment that holds one command and nothing else. The words stand on one line with spaces
+// between them: the guard against agents sees a line break in JSON as text.
 func ParseFreezeCommand(body string) (verb, sha string) {
-	m := regexp.MustCompile(patFreezeCommand).FindStringSubmatch(strings.Join(strings.Fields(body), " "))
+	m := regexp.MustCompile(patFreezeCommand).FindStringSubmatch(body)
 	if m == nil {
 		return "", ""
 	}

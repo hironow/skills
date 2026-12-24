@@ -39,6 +39,18 @@ func TestFreezeCommands(t *testing.T) {
 			arrange: func(t *testing.T, r submittedRepo) { writeFile(t, r.role, `"write"`, 0o600) },
 		},
 		{
+			name: "GitHub does not say the role", commands: []string{"freeze"},
+			arrange:  func(t *testing.T, r submittedRepo) { writeFile(t, r.role, `""`, 0o600) },
+			wantCode: core.ExitViolation, wantAnswer: "凍結の状態を書けなかった",
+		},
+		{
+			name: "a trunk that takes direct pushes", commands: []string{"freeze"},
+			arrange: func(t *testing.T, r submittedRepo) {
+				writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\nmode: direct\n", 0o644)
+			},
+			wantAnswer: "凍結できない",
+		},
+		{
 			name: "the line cannot be written", commands: []string{"freeze"}, arrange: func(t *testing.T, r submittedRepo) {
 				writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\nexit 1\n", 0o755)
 			},

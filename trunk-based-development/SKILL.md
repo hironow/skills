@@ -136,7 +136,7 @@ A person approves in one of two ways:
 
 ### When trunk is frozen
 
-During an incident an admin or maintainer can freeze the trunk. Until the freeze ends, only the commits they designate land; an automatic revert waits for a designation too.
+During an incident an admin or maintainer can freeze the trunk (only in `queue` mode). Until the freeze ends, only the commits they designate land; an automatic revert waits for a designation too.
 
 - **People write the commands**, each as a comment of its own on the incident's issue: `/tbd freeze`, `/tbd designate <sha>`, `/tbd unfreeze`. `tbd-approve` answers with what holds now; the freeze is on from that answer. A designation names the last commit of a change, brings the commits below it, and ends with the freeze. An edited comment does not count.
 - **Agents prepare the repair.** `bash .tbd/bin/tbd land --urgent` has it checked at once, ahead of the line. When the checks (and an approval, if it needs one) are there, CI posts the line to designate it on the incident's issue. Tell the user that line and stop there. If another repair lands first, `tbd land` rebases, and the new SHA needs a new designation.

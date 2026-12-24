@@ -207,9 +207,11 @@ cmd_external_check.go	runExternalCheck	pollSec > 0	branch	polling: sleeps pollSe
 cmd_external_check.go	runExternalCheck	time.Now().Before(deadline)	branch	polling: compares wall clock against the configured timeout deadline
 cmd_external_check.go	runExternalCheck	v != ""	branch	env/event: parses optional TBD_POLL_SECONDS override when non-empty
 cmd_freeze.go	obeyFreezeCommand	if line.WhyFrozen(r.Object.SHA) == ""	nesting	orchestration: starts only the entries that the freeze lets pass
-cmd_freeze.go	obeyFreezeCommand	line.LastCommand < commentID	branch	report: the comment that started this job was not taken as a command
 cmd_freeze.go	obeyFreezeCommand	line.WhyFrozen(r.Object.SHA)	pingpong	pingpong: the core says for each queue entry on GitHub whether the freeze lets it pass
 cmd_freeze.go	obeyFreezeCommand	line.WhyFrozen(r.Object.SHA) == ""	branch	orchestration: starts only the entries that the freeze lets pass
+cmd_freeze.go	obeyFreezeCommand	!slices.ContainsFunc(commands, func(c core.FreezeCommand) bool {\n\treturn c.ID == commentID\n})	branch	report: the comment that started this job was not taken as a command
+cmd_freeze.go	obeyFreezeCommand	c.ID == commentID	branch	report: the comment that started this job was not taken as a command
+cmd_freeze.go	obeyFreezeCommand	cfg.Mode != "queue"	branch	config: a freeze needs the queue, so the other mode is told that it cannot freeze
 cmd_guard.go	findTagBranch	gitIsAncestor(root, sha, b)	branch	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	findTagBranch	if gitIsAncestor(root, sha, b)	nesting	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	guardReleaseBranch	!gitIsAncestor(root, after, trunk)	branch	git adapter: rejects a newly created release branch whose head is not reachable from origin/<trunk>
@@ -472,6 +474,7 @@ gh.go	writeGitHubOutput	path == "" || len(pairs) == 0	branch	I/O guard: no-op wh
 gh.go	ghClient.newestQueueRun	err != nil || len(runs) == 0	branch	gh adapter: no run yet
 gh.go	ghClient.newestQueueRun	len(runs) == 0	branch	orchestration: dispatches tbd-queue.yaml when no workflow run exists yet for the matched queue head SHA
 gh.go	ghClient.freezeCommands	core.CanApprovePermission(role)	pingpong	pingpong: reads the role only of a person whose comment core.FreezeCommandOf took for a command
+gh.go	ghClient.collaboratorPermission	resp.RoleName == ""	branch	I/O guard: an answer without the role is an error, not a person without the right
 git.go	gitCheckAncestor	res.exitCode == 1	branch	git adapter: merge-base --is-ancestor exits 1 for no and 128 when it cannot answer
 git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
 git.go	gitGenuineRevert	err != nil || !ok	branch	git adapter: a target that is not an ancestor of the parent undoes nothing in this history; a git failure goes to the caller

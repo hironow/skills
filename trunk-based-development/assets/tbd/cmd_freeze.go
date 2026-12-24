@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,26 +13,39 @@ import (
 // obeyFreezeCommand writes what the comments say into the line, answers on the issue, and starts the queue entries again
 // that may pass now.
 func obeyFreezeCommand(root string, cfg *core.Config, gh *ghClient, slug string, issue int, commentID int64, stdout, stderr io.Writer) int {
-	answer := func(body string) error {
+	answer := func(body string) int {
 		fmt.Fprintln(stdout, body)
-		_, err := gh.createIssueComment(slug, issue, body)
-		return err
+		if _, err := gh.createIssueComment(slug, issue, body); err != nil {
+			fmt.Fprintf(stderr, "! TBD: issue #%d に答えられなかった: %v\n", issue, err)
+			return core.ExitViolation
+		}
+		return core.ExitOK
 	}
-	line, err := recordFreezeCommands(root, cfg, gh, slug)
-	if err != nil {
+	failed := func(err error) int {
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		_ = answer("✗ 凍結の状態を書けなかった。もう一度コメントする（" + currentRunURL(slug) + "）")
 		return core.ExitViolation
 	}
-	if line.LastCommand < commentID {
+	now := time.Now()
+	commands, err := gh.freezeCommands(slug, now.Add(-commandMemory), cfg.Policy.AgentLogins)
+	if err != nil {
+		return failed(err)
+	}
+	if !slices.ContainsFunc(commands, func(c core.FreezeCommand) bool { return c.ID == commentID }) {
 		fmt.Fprintln(stdout, "::notice::admin / maintain の人のコメントではないか、書き直されたコメントなので、効かない")
 		return core.ExitOK
 	}
-	code := core.ExitOK
-	if err := answer(line.FreezeStatus()); err != nil {
-		fmt.Fprintf(stderr, "! TBD: issue #%d に答えられなかった: %v\n", issue, err)
-		code = core.ExitViolation
+	if cfg.Mode != "queue" {
+		return answer("✗ mode: " + cfg.Mode + " の trunk は凍結できない。直接の push は列を見ないので、止まらない")
 	}
+	var line core.Line
+	if err := updateLine(root, cfg.QueuePrefix, func(l core.Line, queued []string) core.Line {
+		line = l.Obey(commands, now.Unix(), queued)
+		return line
+	}); err != nil {
+		return failed(err)
+	}
+	code := answer(line.FreezeStatus())
 	refs, err := gh.matchingHeadRefs(slug, cfg.QueuePrefix)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
@@ -43,18 +57,4 @@ func obeyFreezeCommand(root string, cfg *core.Config, gh *ghClient, slug string,
 		}
 	}
 	return code
-}
-
-func recordFreezeCommands(root string, cfg *core.Config, gh *ghClient, slug string) (core.Line, error) {
-	now := time.Now()
-	commands, err := gh.freezeCommands(slug, now.Add(-commandMemory), cfg.Policy.AgentLogins)
-	if err != nil {
-		return core.Line{}, err
-	}
-	var line core.Line
-	err = updateLine(root, cfg.QueuePrefix, func(l core.Line, queued []string) core.Line {
-		line = l.Obey(commands, now.Unix(), queued)
-		return line
-	})
-	return line, err
 }
