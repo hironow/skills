@@ -307,6 +307,9 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"replaced groups":         "shopt -s extglob\na=" + strings.Repeat("a", 12000) + "\n" + strings.Repeat("git add ${a//@(a|a*b)/c}\n", 10),
 		"long pipelines":          strings.Repeat(strings.Repeat("a|", 8000)+"a\n", 4),
 		"long lists":              strings.Repeat(strings.Repeat("a||", 5000)+"a\n", 4),
+		"nested functions":        strings.Repeat("f() {\n", 3000) + "b\n" + strings.Repeat("}\n", 3000),
+		"nested conditions":       strings.Repeat("if a; then\n", 4000) + "b\n" + strings.Repeat("fi\n", 4000),
+		"directories in loops":    strings.Repeat("for a in 1 2; do cd x\n", 30) + ":\n" + strings.Repeat("done\n", 30),
 		"many branches":           "if a; then b\n" + strings.Repeat("elif c; then d\n", 4000) + "fi",
 		"ordinary commands":       ordinaryScript(60),
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
@@ -317,6 +320,20 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 			DecideGuard(in)
 		})
 	}
+}
+
+func TestDecideGuardAsksAboutCodeThatIsNestedTooDeep(t *testing.T) {
+	nested := func(depth int, command string) string {
+		return strings.Repeat("if a; then\n", depth) + command + "\n" + strings.Repeat("fi\n", depth)
+	}
+	checkGuardCases(t, []guardCase{
+		{nested(maxNesting-1, "git status"), DecisionAllow},
+		{nested(maxNesting-1, "rm .githooks/pre-push"), DecisionAsk},
+		{nested(maxNesting, "git status"), DecisionAsk},
+		{nested(maxNesting, "rm .githooks/pre-push"), DecisionAsk},
+		{nested(maxNesting, "git push --force"), DecisionBlock},
+		{nested(maxNesting, "ls"), DecisionAllow},
+	})
 }
 
 func TestDecideGuardLetsAnOrdinarySessionPass(t *testing.T) {

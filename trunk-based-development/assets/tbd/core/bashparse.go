@@ -14,6 +14,7 @@ import (
 const (
 	maxGuardLineBytes  = 16384
 	maxGuardTotalBytes = 65536
+	maxNesting         = 32
 	patFdDup           = `^([0-9]+-?|-)$`
 )
 
@@ -51,7 +52,7 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	facts.Substitutions = b.substText
 	facts.HasUnseenCode = b.hasUnseenCode
 	facts.UnknownNames = b.unknownNames
-	facts.TooLarge = b.exceedsBraces
+	facts.TooLarge = b.exceedsBraces || b.nestsTooDeep
 	return facts
 }
 
@@ -207,6 +208,8 @@ type astBuilder struct {
 	pipelines     int
 	braceWords    int
 	exceedsBraces bool
+	nesting       int
+	nestsTooDeep  bool
 
 	fallbackAssigns []Assignment
 }
@@ -342,6 +345,12 @@ func (b *astBuilder) walkStmts(stmts []*syntax.Stmt) []ScriptEvent {
 
 func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 	if st == nil {
+		return nil
+	}
+	b.nesting++
+	defer func() { b.nesting-- }()
+	if b.nesting > maxNesting {
+		b.nestsTooDeep = true
 		return nil
 	}
 	if st.Background || st.Coprocess {
