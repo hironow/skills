@@ -57,8 +57,14 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintf(stderr, "tbd queue-verify: %v\n", err)
 		return core.ExitConfigError
 	}
+	awaiting := res.ExitCode == core.ExitAwaiting
+	if awaiting || res.ExitCode == core.ExitOK {
+		if code := verifyExternalCheck(root, cfg, sha, stdout, stderr); code != core.ExitOK {
+			return code
+		}
+	}
 	writeCheckCommitsResult(res, stdout)
-	if res.ExitCode == core.ExitAwaiting {
+	if awaiting {
 		_ = writeGitHubOutput(map[string]string{
 			"awaiting": "true",
 			"approve":  strings.Join(core.FormatNeedsApprovalLines(res.NeedsApproval), "\n"),
@@ -70,4 +76,31 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
 		return res.ExitCode
 	}
 	return runRedGateWithConfig(root, []string{trunk + ".." + sha}, core.ExitNoResult, stderr)
+}
+
+// verifyExternalCheck reads the check of the other GitHub App once. A run that waits for it uses no runner:
+// approve-requeue starts the run again when the check has ended.
+func verifyExternalCheck(root string, cfg *core.Config, sha string, stdout, stderr io.Writer) int {
+	check := cfg.ExternalCheck
+	if check.AppID == 0 || !evalBuildNeeded(root, cfg, core.StageVerify, "").Needed {
+		return core.ExitOK
+	}
+	slug, err := resolveRepoSlug(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd queue-verify: %v\n", err)
+		return core.ExitConfigError
+	}
+	runs, err := newGHClient().listCheckRuns(slug, sha, check.Name, check.AppID)
+	if err != nil {
+		fmt.Fprintf(stderr, "✗ TBD: %s を読めない（job の checks: read を確かめる）。結果が出ていないとして扱う: %v\n", check.Name, err)
+		return core.ExitNoResult
+	}
+	res := core.EvalExternalCheck(check.AppID, check.Name, runs)
+	if !res.Done {
+		_ = writeGitHubOutput(map[string]string{"waiting": "true"})
+		fmt.Fprintf(stdout, "⏳ %s の結果を待つ（今は %s）。結果が出たら検証をやり直す\n", check.Name, res.State)
+		return core.ExitNoResult
+	}
+	fmt.Fprintln(stdout, res.Message)
+	return res.ExitCode
 }

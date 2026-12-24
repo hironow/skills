@@ -355,6 +355,13 @@ cmd_queue_verify.go	runQueueVerify	len(args) != 0	branch	CLI usage: queue-verify
 cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an empty commit range between origin/<trunk> and HEAD
 cmd_queue_verify.go	runQueueVerify	res.ExitCode != core.ExitOK	branch	orchestration: propagates non-OK exit code from evalCheckCommitsWithConfig
 cmd_queue_verify.go	runQueueVerify	res.ExitCode == core.ExitAwaiting	branch	orchestration: writes GITHUB_OUTPUT needs-approval fields only when check-commits returns ExitAwaiting
+cmd_queue_verify.go	runQueueVerify	awaiting	branch	orchestration: writes the outputs that ask for an approval
+cmd_queue_verify.go	runQueueVerify	awaiting || res.ExitCode == core.ExitOK	branch	orchestration: reads the external check only when the commits break no rule
+cmd_queue_verify.go	runQueueVerify	code != core.ExitOK	branch	orchestration: stops at the external check, so that only one reason to wait is written
+cmd_queue_verify.go	runQueueVerify	if code != core.ExitOK	nesting	orchestration: stops at the external check, so that only one reason to wait is written
+cmd_queue_verify.go	runQueueVerify	res.ExitCode == core.ExitOK	branch	orchestration: reads the external check only when the commits break no rule
+cmd_queue_verify.go	verifyExternalCheck	check.AppID == 0	branch	config: without external_check there is nothing to read, and a change that needs no build does not need the check either
+cmd_queue_verify.go	verifyExternalCheck	check.AppID == 0 || !evalBuildNeeded(root, cfg, core.StageVerify, "").Needed	branch	config: without external_check there is nothing to read, and a change that needs no build does not need the check either
 cmd_red_gate.go	runRedGate	len(revArgs) == 0	branch	CLI input: defaults revision range to origin/<trunk>..HEAD when no range is provided
 cmd_red_gate.go	runRedGateWithConfig	core.EvalRedGate(openIssues, commits)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits
 cmd_red_gate.go	runRedGateWithConfig	core.RevertTargets(subject, body)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits

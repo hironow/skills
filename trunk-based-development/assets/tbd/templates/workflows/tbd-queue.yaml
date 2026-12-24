@@ -9,6 +9,7 @@ permissions:
   contents: write
   issues: write
   actions: write
+  checks: read
 
 jobs:
   # Fit this job to the repository. It runs before anyone approves the commit, so its token can only read.
@@ -43,6 +44,7 @@ jobs:
     outputs:
       flaky: ${{ needs.build.outputs.flaky }}
       awaiting: ${{ steps.policy.outputs.awaiting }}
+      waiting: ${{ steps.policy.outputs.waiting }}
       approve: ${{ steps.policy.outputs.approve }}
       reasons: ${{ steps.policy.outputs.reasons }}
       judged: ${{ steps.policy.outputs.judged == 'true' || (steps.checks.outcome == 'failure' && needs.build.outputs.judged == 'true') }}
@@ -105,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .tbd/bin/tbd queue-reject drop
       - name: Keep the queue entry when the check gave no result
-        if: needs.tbd-verify.outputs.judged != 'true'
+        if: needs.tbd-verify.outputs.judged != 'true' && needs.tbd-verify.outputs.waiting != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .tbd/bin/tbd queue-reject no-result
@@ -117,3 +119,6 @@ jobs:
           REASONS: ${{ needs.tbd-verify.outputs.reasons }}
           JUDGED: ${{ needs.tbd-verify.outputs.judged }}
         run: bash .tbd/bin/tbd ask-approval
+      - name: Keep the queue entry until the external check ends
+        if: needs.tbd-verify.outputs.waiting == 'true'
+        run: echo "tbd-approve runs tbd-verify again when the external check has ended."

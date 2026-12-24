@@ -20,6 +20,12 @@ build:
     - '\.md$'
   include_paths: []
 
+# A check run of another GitHub App that has to pass as well. No runner waits for it.
+# external_check:
+#   app_id: 123456
+#   name: queue / check
+#   wait_minutes: 60 # how long `tbd land` waits for the result
+
 postland_workflows: []
 repo_files: []
 
