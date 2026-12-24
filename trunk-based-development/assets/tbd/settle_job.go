@@ -36,7 +36,7 @@ func jobSettler(stdout, stderr io.Writer) (settler, error) {
 
 // record writes how the run of a submission ended, or with an empty result that it starts again.
 func (s settler) record(c core.LineChange, result core.Result) error {
-	err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line, _ []string) core.Line { return l.Report(c.Number, c.SHA, result) })
+	err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line { return l.Report(c.Number, c.SHA, result) })
 	if err != nil {
 		return fmt.Errorf("変更 %d の結果を列に書けない: %w", c.Number, err)
 	}

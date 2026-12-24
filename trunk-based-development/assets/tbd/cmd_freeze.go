@@ -38,7 +38,7 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 		return answer("✗ mode: " + s.cfg.Mode + " の trunk は凍結できない。直接の push は列を見ないので、止まらない")
 	}
 	var line core.Line
-	if err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line, _ []string) core.Line {
+	if err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line {
 		line = l.Obey(commands)
 		return line
 	}); err != nil {

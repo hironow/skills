@@ -28,9 +28,9 @@ func newLineRepo(t *testing.T) (repo, bare string) {
 	return repo, runGitOut(t, repo, "remote", "get-url", "origin")
 }
 
-func joinAt(patch string) func(core.Line, []string) core.Line {
-	return func(l core.Line, _ []string) core.Line {
-		l, _, _ = l.JoinTrain(patch, "w", 1000)
+func joinAt(patch string) func(core.Line) core.Line {
+	return func(l core.Line) core.Line {
+		l, _, _ = l.Join(patch, "w", 1000)
 		return l
 	}
 }
@@ -65,7 +65,7 @@ func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 	}
 	const others = 6
 	calls, want := 0, []string{"first"}
-	err := updateLine(repo, "queue/", func(l core.Line, queued []string) core.Line {
+	err := updateLine(repo, "queue/", func(l core.Line) core.Line {
 		if calls++; calls <= others {
 			patch := "other " + strconv.Itoa(calls)
 			want = append(want, patch)
@@ -73,7 +73,7 @@ func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return joinAt("second")(l, queued)
+		return joinAt("second")(l)
 	})
 	if err != nil || calls != others+1 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
@@ -93,7 +93,7 @@ func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 func TestUpdateLineWritesNothingWhenNothingChanges(t *testing.T) {
 	t.Parallel()
 	repo, bare := newLineRepo(t)
-	if err := updateLine(repo, "merge-queue/", func(l core.Line, _ []string) core.Line { return l.Report(1, lineTestSHA, core.ResultPassed) }); err != nil {
+	if err := updateLine(repo, "merge-queue/", func(l core.Line) core.Line { return l.Report(1, lineTestSHA, core.ResultPassed) }); err != nil {
 		t.Fatal(err)
 	}
 	if refs := runGitOut(t, bare, "for-each-ref", "refs/tbd"); refs != "" {
@@ -106,9 +106,9 @@ func TestUpdateLineReportsAPushThatIsNotARace(t *testing.T) {
 	repo, bare := newLineRepo(t)
 	writeFile(t, filepath.Join(bare, "hooks/update"), "#!/bin/sh\necho 'no right to write' >&2\nexit 1\n", 0o755)
 	calls := 0
-	err := updateLine(repo, "queue/", func(l core.Line, queued []string) core.Line {
+	err := updateLine(repo, "queue/", func(l core.Line) core.Line {
 		calls++
-		return joinAt("a")(l, queued)
+		return joinAt("a")(l)
 	})
 	if err == nil || !strings.Contains(err.Error(), "no right to write") || calls != 1 {
 		t.Fatalf("calls = %d, err = %v", calls, err)

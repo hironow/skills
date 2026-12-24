@@ -112,7 +112,7 @@ func (w *trainWalk) submit(i int) {
 	if c.gone || w.line.Freeze != nil && !c.urgent {
 		return
 	}
-	line, entry, outcome := w.line.JoinTrain("p"+strconv.Itoa(i), "", start)
+	line, entry, outcome := w.line.Join("p"+strconv.Itoa(i), "", start)
 	if outcome != JoinWaiting {
 		return
 	}

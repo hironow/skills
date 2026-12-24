@@ -12,7 +12,7 @@ func trainOf(results ...Result) Line {
 	line := NewLine()
 	for i, r := range results {
 		n := i + 1
-		line, _, _ = line.JoinTrain("p"+strconv.Itoa(n), "w", start)
+		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", start)
 		sha := "c" + strconv.Itoa(n)
 		line = line.Stack(n, Submission{SHA: sha, Base: line.Tail("trunk"), Wording: "w"}).Report(n, sha, r)
 	}
@@ -21,7 +21,7 @@ func trainOf(results ...Result) Line {
 
 func alone(line Line, base string, result Result) Line {
 	n := line.Next
-	line, _, _ = line.JoinTrain("alone", "w", start)
+	line, _, _ = line.Join("alone", "w", start)
 	return line.Stack(n, Submission{SHA: "alone", Base: base, Alone: true}).Report(n, "alone", result)
 }
 
@@ -137,7 +137,7 @@ func TestDrop(t *testing.T) {
 	}
 }
 
-func TestJoinTrain(t *testing.T) {
+func TestJoin(t *testing.T) {
 	line := trainOf("")
 	for _, tc := range []struct {
 		patch, wording string
@@ -148,28 +148,28 @@ func TestJoinTrain(t *testing.T) {
 		{"p1", "another message", JoinTaken, 1},
 		{"p2", "w", JoinWaiting, 2},
 	} {
-		if _, c, got := line.JoinTrain(tc.patch, tc.wording, start); got != tc.want || c.Number != tc.wantNumber {
+		if _, c, got := line.Join(tc.patch, tc.wording, start); got != tc.want || c.Number != tc.wantNumber {
 			t.Errorf("%s, %s: got outcome %d of change %d, want %d of %d", tc.patch, tc.wording, got, c.Number, tc.want, tc.wantNumber)
 		}
 	}
 	dropped := line.Settle("other", queuedSubmissions(line), start).Line
-	if _, c, got := dropped.JoinTrain("p1", "w", start); got != JoinWaiting || c.Number != 1 {
+	if _, c, got := dropped.Join("p1", "w", start); got != JoinWaiting || c.Number != 1 {
 		t.Errorf("after the drop: got outcome %d of change %d", got, c.Number)
 	}
 	for after, want := range map[int64]string{forgetAfter - 1: "1 2", forgetAfter: "2"} {
-		if later, _, _ := dropped.JoinTrain("p2", "w", start+after); placesOf(later) != want {
+		if later, _, _ := dropped.Join("p2", "w", start+after); placesOf(later) != want {
 			t.Errorf("%d seconds later the line is %q, want %q", after, placesOf(later), want)
 		}
 	}
-	if month, _, _ := line.JoinTrain("p2", "w", start+forgetAfter); placesOf(month) != "c1 2" {
+	if month, _, _ := line.Join("p2", "w", start+forgetAfter); placesOf(month) != "c1 2" {
 		t.Errorf("a month later a submission is forgotten: %q", placesOf(month))
 	}
 }
 
 func TestStepsLeaveTheirInputAlone(t *testing.T) {
-	line, _, _ := trainOf("", "", "").JoinTrain("p4", "w", start)
+	line, _, _ := trainOf("", "", "").Join("p4", "w", start)
 	before := slices.Clone(line.Changes)
-	line.JoinTrain("p5", "w", start+forgetAfter)
+	line.Join("p5", "w", start+forgetAfter)
 	line.Stack(4, Submission{SHA: "c4", Base: "c3"})
 	line.Report(1, "c1", ResultFailed).Settle("trunk", queuedSubmissions(line), start+1)
 	if !slices.Equal(before, line.Changes) {

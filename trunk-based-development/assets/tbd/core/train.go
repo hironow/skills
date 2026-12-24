@@ -106,8 +106,8 @@ func (l Line) CanBeDesignated(c LineChange, trunk string) bool {
 	return c.Result == ResultPassed && c.Base == trunk && l.WhyFrozen(c.SHA) != ""
 }
 
-// JoinTrain finds the change in the line, or puts it at the end. Only a change that waits may be submitted.
-func (l Line) JoinTrain(patch, wording string, now int64) (Line, LineChange, JoinOutcome) {
+// Join finds the change in the line, or puts it at the end. Only a change that waits may be submitted.
+func (l Line) Join(patch, wording string, now int64) (Line, LineChange, JoinOutcome) {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch })
 	switch {
 	case i < 0:

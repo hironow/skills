@@ -94,9 +94,9 @@ func newSubmissionGH(t *testing.T) submissionGH {
 func makeSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
 	made, now := newQueueLandRepo(t), time.Now().Unix()
-	if err := updateLine(made.dir, "queue/", func(l core.Line, _ []string) core.Line {
-		l, _, _ = l.JoinTrain("one", "", now)
-		l, _, _ = l.JoinTrain("two", "", now)
+	if err := updateLine(made.dir, "queue/", func(l core.Line) core.Line {
+		l, _, _ = l.Join("one", "", now)
+		l, _, _ = l.Join("two", "", now)
 		return l.Stack(1, core.Submission{SHA: made.verified, Base: made.base})
 	}); err != nil {
 		t.Fatal(err)
@@ -236,7 +236,7 @@ func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Lin
 
 func (r submittedRepo) updateLine(t *testing.T, change func(core.Line) core.Line) {
 	t.Helper()
-	if err := updateLine(r.dir, "queue/", func(l core.Line, _ []string) core.Line { return change(l) }); err != nil {
+	if err := updateLine(r.dir, "queue/", change); err != nil {
 		t.Fatal(err)
 	}
 }

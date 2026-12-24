@@ -545,8 +545,8 @@ terminal.go	terminal.check	res.ExitCode != core.ExitAwaiting	branch	orchestratio
 terminal.go	terminal.check	res.ExitCode != core.ExitOK	branch	orchestration: core.CheckCommits decided
 terminal.go	terminal.check	res.ExitCode != core.ExitOK && res.ExitCode != core.ExitAwaiting	branch	orchestration: core.CheckCommits decided
 terminal.go	terminal.check	res.ExitCode == core.ExitAwaiting	branch	orchestration: core.CheckCommits decided
-terminal.go	terminal.enter	outcome == core.JoinWaiting && c.checked	branch	orchestration: core.JoinTrain decided; the checks run once
-terminal.go	terminal.enter	outcome == core.JoinWaiting && place.Wait != ""	branch	orchestration: core.JoinTrain and core.Place decided
+terminal.go	terminal.enter	outcome == core.JoinWaiting && c.checked	branch	orchestration: core.Join decided; the checks run once
+terminal.go	terminal.enter	outcome == core.JoinWaiting && place.Wait != ""	branch	orchestration: core.Join and core.Place decided
 terminal.go	terminal.enter	place.Onto != trunk	branch	orchestration: a conflict with the trunk needs a rebase of the working tree, another one only time
 terminal.go	terminal.enter	place.Wait != ""	branch	orchestration: core.Place decided
 terminal.go	terminal.readLine	err == nil || tries == 0	branch	I/O retry: the line is read again for a limited time

@@ -131,7 +131,7 @@ func (f *follower) reportSilent(c core.LineChange) {
 	if !f.endedSilently(c) {
 		return
 	}
-	err := updateLine(f.root, f.cfg.QueuePrefix, func(l core.Line, _ []string) core.Line { return l.Report(c.Number, c.SHA, core.ResultNone) })
+	err := updateLine(f.root, f.cfg.QueuePrefix, func(l core.Line) core.Line { return l.Report(c.Number, c.SHA, core.ResultNone) })
 	if err != nil {
 		fmt.Fprintf(f.stderr, "! TBD: 変更 %d の結果を列に書けなかった: %v\n", c.Number, err)
 	}

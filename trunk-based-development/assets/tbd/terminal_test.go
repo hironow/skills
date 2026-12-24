@@ -58,7 +58,7 @@ func (tt trainTerminal) conflictOnQueue(t *testing.T) string {
 	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", below)
 	sha := tt.commit(t, "mine.txt", "theirs\n", "feat: another one #2")
 	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", head)
-	line, c, _ := state.line.JoinTrain("another", "w", 0)
+	line, c, _ := state.line.Join("another", "w", 0)
 	line = line.Stack(c.Number, core.Submission{SHA: sha, Base: below, Wording: "w"})
 	if out, err := pushWithLine(tt.dir, state.Commit, line, sha+":refs/heads/queue/"+core.SubmissionName(c.Number, sha)); err != nil {
 		t.Fatalf("%v: %s", err, out)

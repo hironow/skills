@@ -96,7 +96,7 @@ func (t terminal) submit(c *change) (core.LineChange, error) {
 
 // enter submits the change if it may go to the queue now. The error is errLineMoved when the line has to be read again.
 func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait string, err error) {
-	line, entry, outcome := state.line.JoinTrain(c.patch, c.wording, time.Now().Unix())
+	line, entry, outcome := state.line.Join(c.patch, c.wording, time.Now().Unix())
 	trunk := state.Heads[t.cfg.Trunk]
 	place := line.Place(c.head, trunk, c.needsPerson, t.urgent)
 	switch {

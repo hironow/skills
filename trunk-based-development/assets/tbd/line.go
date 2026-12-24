@@ -54,14 +54,14 @@ func readLine(root, queuePrefix string) (lineState, error) {
 }
 
 // updateLine writes what change makes of the line, and computes it again when somebody else wrote meanwhile.
-func updateLine(root, queuePrefix string, change func(line core.Line, queued []string) core.Line) error {
+func updateLine(root, queuePrefix string, change func(line core.Line) core.Line) error {
 	var err error
 	for range lineWriteTries {
 		var state lineState
 		if state, err = readLine(root, queuePrefix); err != nil {
 			return err
 		}
-		if err = pushLine(root, queuePrefix, state, change(state.line, state.Queued)); !errors.Is(err, errLineMoved) {
+		if err = pushLine(root, queuePrefix, state, change(state.line)); !errors.Is(err, errLineMoved) {
 			return err
 		}
 	}
