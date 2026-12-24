@@ -144,7 +144,7 @@ func TestSettlePushesEveryMove(t *testing.T) {
 			r.turnRed(t)
 		}, cancels: 2},
 		{name: "a rule of the trunk refuses the first", results: []core.Result{passed, passed}, arrange: func(t *testing.T, r *trainRepo) {
-			r.refuseMain(t)
+			r.refuseMain(t, "GH013: a rule")
 		}, left: []int{1}, comments: 1, cancels: 1},
 		{name: "a terminal does not land", results: []core.Result{passed}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 0 }, left: []int{1}},
 		{name: "its own run is one of those that it stops", results: []core.Result{failed, ""}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 7 }, comments: 1},

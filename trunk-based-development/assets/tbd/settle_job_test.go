@@ -11,9 +11,9 @@ import (
 )
 
 // refuseMain adds a rule to the remote that lets nobody push to main.
-func (r *trainRepo) refuseMain(t *testing.T) {
+func (r *trainRepo) refuseMain(t *testing.T, why string) {
 	t.Helper()
-	writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ] || { echo 'GH013: a rule' >&2; exit 1; }\n", 0o755)
+	writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ] || { echo '"+why+"' >&2; exit 1; }\n", 0o755)
 }
 
 func (r *trainRepo) turnRed(t *testing.T) {
@@ -49,7 +49,10 @@ func TestLandNumbered(t *testing.T) {
 		left              []int
 		says, wantErr     string
 		notices, comments int
-		postlands         int
+		// comment is a part of what the comments say.
+		comment   string
+		postlands int
+		moved     bool // main is at a commit of somebody else
 	}{
 		{name: "nothing is before it", results: []core.Result{"", ""}, number: 1, landed: 1, left: []int{2}, says: "変更 1 を trunk に反映した", postlands: 1},
 		{name: "it was the last one that the others waited for", results: []core.Result{"", passed}, number: 1, landed: 2, says: "変更 2 を trunk に反映した", postlands: 1},
@@ -73,8 +76,16 @@ func TestLandNumbered(t *testing.T) {
 				t.Fatalf("%v: %s", err, out)
 			}
 		}, left: []int{1}},
-		{name: "main moved", results: []core.Result{"*"}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.moveMain(t) }, says: "出し直しになる", comments: 1},
-		{name: "a rule refuses it", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.refuseMain(t) }, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1},
+		{name: "main moved", results: []core.Result{"*"}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.moveMain(t) }, says: "出し直しになる", comments: 1, moved: true},
+		{name: "main moves during the push", results: []core.Result{"*"}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.duringThePush(t, "grep -q ' refs/heads/main$' && git update-ref refs/heads/main "+r.other)
+		}, says: "出し直しになる", comments: 1, comment: "もう一度実行する", moved: true},
+		{name: "a rule refuses it", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.refuseMain(t, "GH013: a rule")
+		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "管理者が規則を確かめてから"},
+		{name: "its required check has failed in another run", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.refuseMain(t, `Required status check "tbd-verify" is failing.`)
+		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "tbd-verify が、別の実行で失敗のまま"},
 		{name: "nobody can write the line", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
 		}, left: []int{1}, wantErr: "列に書けない"},
@@ -93,13 +104,13 @@ func TestLandNumbered(t *testing.T) {
 			if tc.arrange != nil {
 				tc.arrange(t, r)
 			}
-			trunk := append([]string{r.base}, r.shas...)[tc.landed]
-			if r.remoteRef(t, "refs/heads/main") == r.other {
-				trunk = r.other
-			}
 			err := r.land(r.queueBranch(tc.number), r.shas[tc.number-1])
 			if says := r.out.String(); (err == nil) != (tc.wantErr == "") || err != nil && !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(says, tc.says) {
 				t.Fatalf("err = %v, want %q, and %q in\n%s%s", err, tc.wantErr, tc.says, says, r.errOut)
+			}
+			trunk := append([]string{r.base}, r.shas...)[tc.landed]
+			if tc.moved {
+				trunk = r.other
 			}
 			if got := r.remoteRef(t, "refs/heads/main"); got != trunk {
 				t.Errorf("main is %s, want %s", got, trunk)
@@ -111,6 +122,9 @@ func TestLandNumbered(t *testing.T) {
 			got := [3]int{notices, r.callsTo(t, "/comments\n") - notices, r.callsTo(t, "/deploy.yaml/dispatches\n")}
 			if want := [3]int{tc.notices, tc.comments, tc.postlands}; got != want {
 				t.Errorf("comments on the incident, on commits, and starts of the workflows after a landing: got %v, want %v", got, want)
+			}
+			if tc.comment != "" && !strings.Contains(r.bodies(t), tc.comment) {
+				t.Errorf("the comments do not say %q:\n%s", tc.comment, r.bodies(t))
 			}
 		})
 	}
@@ -144,7 +158,7 @@ func TestLandUnnumbered(t *testing.T) {
 		{name: "the trunk is frozen", arrange: func(t *testing.T, r *trainRepo, _ string) { r.write(t, "freeze") }, kept: true, says: "⏸ trunk は凍結中", notices: 1},
 		{name: "it is designated", arrange: func(t *testing.T, r *trainRepo, sha string) { r.write(t, "freeze", "designate "+sha) }, landed: true},
 		{name: "the trunk is red", arrange: func(t *testing.T, r *trainRepo, _ string) { r.turnRed(t) }, kept: true, says: "trunk が赤い"},
-		{name: "a rule refuses it", arrange: func(t *testing.T, r *trainRepo, _ string) { r.refuseMain(t) }, kept: true, says: "GH013: a rule"},
+		{name: "a rule refuses it", arrange: func(t *testing.T, r *trainRepo, _ string) { r.refuseMain(t, "GH013: a rule") }, kept: true, says: "GH013: a rule"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -317,6 +331,15 @@ func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 				t.Errorf("want a call of %q and none of %q\nout=%s\nerr=%s", tc.called, tc.not, out, errOut)
 			}
 		})
+	}
+}
+
+func TestAnApprovalStartsTheRunOfACommitWithoutANumber(t *testing.T) {
+	t.Parallel()
+	r := newSubmittedRepo(t, newSubmissionGH(t), "%s")
+	r.approve(t)
+	if code, out, errOut := r.tbd(t, "approve-requeue", "completed", "7", "1"); code != core.ExitOK || !r.called(t, "/rerun-failed-jobs") {
+		t.Errorf("exit %d, want %d and the run started again\nout=%s\nerr=%s", code, core.ExitOK, out, errOut)
 	}
 }
 

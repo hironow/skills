@@ -52,6 +52,7 @@ func (gh submissionGH) repo(t *testing.T, branchFormat string) submittedRepo {
 	}
 	r.branch = "queue/" + fmt.Sprintf(branchFormat, r.verified[:12])
 	writeFile(t, r.calls, "", 0o600)
+	writeFile(t, file("bodies"), "", 0o600)
 	writeFile(t, r.approvals, "[]", 0o600)
 	writeFile(t, r.comments, "[]", 0o600)
 	writeFile(t, r.role, `"maintain"`, 0o600)
@@ -117,6 +118,7 @@ func makeSubmissionGH(t *testing.T) submissionGH {
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,6 +137,11 @@ func main() {
 	f, _ := os.OpenFile(file("calls"), os.O_APPEND|os.O_WRONLY, 0o600)
 	_, _ = fmt.Fprintln(f, endpoint)
 	_ = f.Close()
+	if strings.Contains(strings.Join(os.Args, " "), " --input - ") {
+		f, _ := os.OpenFile(file("bodies"), os.O_APPEND|os.O_WRONLY, 0o600)
+		_, _ = io.Copy(f, os.Stdin)
+		_ = f.Close()
+	}
 	switch {
 	case strings.Contains(endpoint, "/issues/2/comments?"):
 		data, _ := os.ReadFile(file("approvals"))
@@ -235,6 +242,16 @@ func freezeLine(l core.Line) core.Line {
 func (r submittedRepo) moveMain(t *testing.T) {
 	t.Helper()
 	runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.other)
+}
+
+// bodies returns what the fake gh was given to post.
+func (r submittedRepo) bodies(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(r.calls), "bodies"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func (r submittedRepo) called(t *testing.T, endpoint string) bool {
