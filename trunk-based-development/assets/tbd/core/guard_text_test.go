@@ -101,3 +101,37 @@ func TestDecideGuardLetsHarmlessTextPass(t *testing.T) {
 		{`echo 'next: git merge x'; go test ./...`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardLetsReadsOfTheHooksPathPass(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`git config --show-origin --get-all core.hooksPath; ls`, DecisionAllow},
+		{`git config --get-regexp 'hook|core.hookspath'; python3 x.py`, DecisionAllow},
+		{`git -C ../wt config core.hooksPath`, DecisionAllow},
+		{`git config --global core.hooksPath`, DecisionAllow},
+		{`git config get --show-origin core.hooksPath`, DecisionAllow},
+		{`p=$(git config --local --get core.hooksPath); just check`, DecisionAllow},
+		{`git config --type=path -z --get core.hooksPath | cat`, DecisionAllow},
+
+		{`git config core.hooksPath > .githooks/x`, DecisionBlock},
+		{`git config --unset-al core.hooksPath`, DecisionBlock},
+		{`git config core.hooksPath "$x"`, DecisionBlock},
+		{`git config --local core.hooksPath x`, DecisionBlock},
+		{`git config set core.hooksPath x`, DecisionBlock},
+		{`echo x | xargs git config core.hooksPath`, DecisionBlock},
+	})
+}
+
+func TestDecideGuardLetsHelpPass(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`git worktree add -h 2>&1 | cat`, DecisionAllow},
+		{`git worktree add --help`, DecisionAllow},
+		{`git merge -h 2>&1 | head -20`, DecisionAllow},
+		{`git -C "$dir" push --help`, DecisionAllow},
+
+		{`git worktree add -h; git worktree add ../wt`, DecisionBlock},
+		{`git commit -n -m -h`, DecisionBlock},
+		{`git merge x -h`, DecisionBlock},
+		{`git merge -h; git merge x`, DecisionBlock},
+		{`git -c alias.x='push --force' x -h`, DecisionBlock},
+	})
+}

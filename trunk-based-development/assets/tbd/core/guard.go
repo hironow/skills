@@ -129,7 +129,7 @@ const (
 	patCommitValue      = `^(-[aeinopqsvz]*[mFcCt]|--(message|file|author|date|template|reedit-message|reuse-message|fixup|squash|trailer|cleanup|pathspec-from-file))$`
 	patHooksPathKey     = `^(?i:core\.hooksPath)`
 	patConfigValue      = `^(-f|--(file|blob|type|default|comment|value|url))$`
-	patConfigWrites     = `^(-e|--(edit|unset|unset-all|add|replace-all|(remove|rename)-section))$`
+	patConfigReads      = `^(-[flz]+|--(get|get-all|get-regexp|get-urlmatch|list|show-origin|show-scope|show-names|name-only|null|global|system|local|worktree|file|blob|includes|no-includes|type|bool|int|path|default|all|regexp|value|fixed-value|url)(=.*)?)$`
 	patConfigCommands   = `^(get|set|unset|list|edit|(remove|rename)-section)$`
 	patConfigSections   = `^--(rem|ren)[a-z-]*$`
 	patConfigInclude    = `^(?i:include(if\..*)?\.path)$`
@@ -797,6 +797,9 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 	if value, ok := s.aliases[strings.ToLower(sub)]; ok {
 		s.runAlias(value, args)
 	}
+	if showsHelp(sub, args) {
+		return
+	}
 	switch sub {
 	case "config":
 		s.judgeGitConfig(args, xargsAppends)
@@ -840,6 +843,14 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 	}
 }
 
+// showsHelp reports whether a subcommand of git only explains itself.
+func showsHelp(sub string, args []Word) bool {
+	if sub == "worktree" && len(args) > 1 {
+		args = args[1:]
+	}
+	return len(args) == 1 && (args[0].Value == "-h" || args[0].Value == "--help")
+}
+
 // abbreviates reports whether word is flag or a beginning of it that git accepts:
 // one at least as long as the shortest that no other flag shares.
 func abbreviates(word, flag, shortest string) bool {
@@ -847,11 +858,7 @@ func abbreviates(word, flag, shortest string) bool {
 }
 
 func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
-	flags, operands := splitFlags(args, patConfigValue)
-	if len(operands) > 1 && regexp.MustCompile(patConfigCommands).MatchString(operands[0].Value) {
-		flags = append(flags, "--"+operands[0].Value)
-		operands = operands[1:]
-	}
+	flags, operands := configArguments(args)
 	if len(operands) > 1 {
 		s.defineAlias(operands[0].Value, operands[1].Value)
 		s.changesHooksPath = s.changesHooksPath || regexp.MustCompile(patConfigInclude).MatchString(operands[0].Value) && !anyLineMatches(flags, patConfigElsewhere)
@@ -863,11 +870,29 @@ func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
 	if !slices.ContainsFunc(operands, func(w Word) bool { return reHooksPathKey.MatchString(w.Value) }) {
 		return
 	}
-	reads := len(operands) == 1 && !operands[0].HasExpansion && !xargsAppends && !anyLineMatches(flags, patConfigWrites)
+	reads := len(operands) == 1 && !xargsAppends && readsConfig(flags, operands)
 	s.changesHooksPath = s.changesHooksPath || !reads
 	if reads {
 		s.print(".githooks\n")
 	}
+}
+
+// configArguments parts the arguments of git config. The subcommand of its new
+// form counts as a flag: git config get x is git config --get x.
+func configArguments(args []Word) (flags []string, operands []Word) {
+	flags, operands = splitFlags(args, patConfigValue)
+	if len(operands) > 0 && regexp.MustCompile(patConfigCommands).MatchString(operands[0].Value) {
+		return append(flags, "--"+operands[0].Value), operands[1:]
+	}
+	return flags, operands
+}
+
+// readsConfig reports whether git config only prints. A flag that is not known
+// to read counts as a write.
+func readsConfig(flags []string, operands []Word) bool {
+	reReads := regexp.MustCompile(patConfigReads)
+	return len(operands) <= 1 && !slices.ContainsFunc(operands, func(w Word) bool { return w.HasExpansion }) &&
+		!slices.ContainsFunc(flags, func(f string) bool { return !reReads.MatchString(f) })
 }
 
 func (s *evalState) judgeGh(args []Word) {

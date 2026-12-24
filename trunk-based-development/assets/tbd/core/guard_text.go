@@ -85,6 +85,9 @@ func (t scriptText) silentRanges() []byteRange {
 // isUsed reports whether what a command prints can become a command or a file
 // that is not data.
 func (t scriptText) isUsed(c spelledCommand) bool {
+	if c.name == "git config" {
+		return c.isWritten
+	}
 	isMoved := t.isRedirected || c.isHeld || c.isWritten || t.writingPipes[c.pipeline] || t.loudPipes[c.pipeline]
 	return isMoved && (t.hasLoud || !t.isDataOnly)
 }
@@ -175,6 +178,9 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	case c.name == "set" || c.name == "printf" && len(c.args) > 0 && strings.HasPrefix(c.args[0].Value, "-v"):
 	case c.name == "git":
 		c.args, c.isLoud = gitArguments(c.args)
+		if len(c.args) > 0 && c.args[0].Value == "config" {
+			c.name = "git config"
+		}
 		c.texts = wordRanges(c.args)
 	case c.name == "gh":
 		c.isLoud = !isJudgedGh(c.args)
@@ -239,10 +245,16 @@ func gitArguments(args []Word) (rest []Word, isLoud bool) {
 		}
 		args = args[1:]
 	}
-	if len(args) == 0 || args[0].HasExpansion || anyFlagMatches(args, patGitRuns) {
+	switch {
+	case len(args) == 0 || args[0].HasExpansion || anyFlagMatches(args, patGitRuns):
 		return args, true
+	case showsHelp(args[0].Value, args[1:]):
+		return args, false
 	}
 	switch args[0].Value {
+	case "config":
+		flags, names := configArguments(args[1:])
+		return args, !readsConfig(flags, names)
 	case "add", "blame", "cat-file", "cherry-pick", "describe", "diff", "for-each-ref", "grep", "log", "ls-files", "ls-remote", "merge-base", "notes", "reset", "rev-parse", "revert", "shortlog", "show", "status", "tag":
 		return args, slices.ContainsFunc(args, func(w Word) bool { return strings.Contains(w.Value, "ext::") })
 	case "branch", "checkout", "commit", "fetch", "push", "restore", "stash", "switch", "worktree":
