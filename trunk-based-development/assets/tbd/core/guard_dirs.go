@@ -1,6 +1,7 @@
 package core
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -8,6 +9,8 @@ import (
 const (
 	maxWorkDirs      = 16
 	pathBytesPerCost = 4
+
+	patVariableIn = `\$\{?([A-Za-z_]\w*)`
 )
 
 // workDirs holds the directories that the shell can be in at a point: cwd and
@@ -221,6 +224,19 @@ func (s *evalState) isApart(target string) bool {
 	})
 }
 
+// canBeSeveral reports whether the shell can make several words of one that
+// holds the output of a command. The first of them stands behind the known start
+// of the word.
+func (s *evalState) canBeSeveral(w Word) bool {
+	if !w.wasSplit || !w.HasExpansion {
+		return false
+	}
+	holdsOutput := func(text string) bool { return strings.Contains(text, "$(") || strings.Contains(text, "`") }
+	return holdsOutput(w.Value) || slices.ContainsFunc(regexp.MustCompile(patVariableIn).FindAllStringSubmatch(w.Value, -1), func(m []string) bool {
+		return !s.isLoopWord[m[1]] && slices.ContainsFunc(s.possibleValues(m[1]), func(value []string) bool { return holdsOutput(strings.Join(value, " ")) })
+	})
+}
+
 func (s *evalState) writeTarget(w Word) {
 	if s.runsOnOtherHost {
 		return
@@ -228,7 +244,7 @@ func (s *evalState) writeTarget(w Word) {
 	target := slashPath(s.goos, w.Value)
 	s.targetUnresolved = s.targetUnresolved || s.cwdUnresolved && !isAbsOrTilde(s.goos, target)
 	isUnknown := w.HasExpansion && !hasPattern(w.Value) || strings.ContainsAny(w.Value, "${")
-	s.targetUnresolved = s.targetUnresolved || isUnknown && !s.isApart(target)
+	s.targetUnresolved = s.targetUnresolved || isUnknown && (!s.isApart(target) || s.canBeSeveral(w))
 	for _, resolved := range s.resolveAll(target) {
 		if s.collectOnly {
 			addAncestorDirs(s.goos, s.seenDirs, resolved)
