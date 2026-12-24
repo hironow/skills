@@ -555,6 +555,11 @@ ordered_json.go	writeJSONValue	i > 0	branch	JSON adapter: writes a comma between
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the members of an object
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the items of an array
 settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template
+stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
+stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
+stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error
+stack.go	gitCopyCommit	strings.TrimSpace(string(signs.stdout)) == "true"	branch	adapter: git commit-tree does not read commit.gpgSign, so the shell passes -S as git rebase would sign
+stack.go	gitStack	onto == base	branch	adapter: the commits already are where they should be
 submission.go	submission.land	gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	branch	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk)	nesting	git adapter: a job that runs again finds its commit on the trunk
 submission.go	submission.land	if why != ""	nesting	orchestration: stops when git or core.WhyNotLand gave a reason not to land
