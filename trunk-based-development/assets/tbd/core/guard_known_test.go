@@ -119,6 +119,7 @@ func TestDecideGuardKnowsAListOfFiles(t *testing.T) {
 		{`grep -rl foo . | { cat; echo a; } > /tmp/l; rm $(cat /tmp/l)`, DecisionAsk},
 		{`f() { printf '%s\n' docs/* .*rc; }; f | xargs rm`, DecisionAllow},
 		{`rm docs/$(stat -c %n .githooks/*)`, DecisionAsk},
+		{`stat -c %n .githooks/* > docs/$(stat -c %s a)`, DecisionAllow},
 		{`rm "docs/$(stat -c %n .githooks/*)"`, DecisionAllow},
 		{`x=$(stat -c %n .githooks/*); rm docs/$x`, DecisionAsk},
 		{`for x in $(stat -c %n .githooks/*); do rm docs/$x; done`, DecisionAllow},

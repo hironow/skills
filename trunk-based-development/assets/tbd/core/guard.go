@@ -425,6 +425,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	}
 	for _, r := range ev.Redirects {
 		if r.IsWrite {
+			r.Target.wasSplit = false
 			s.writeTarget(r.Target)
 		}
 		if r.Text != "" && s.codeDepth < maxCodeDepth {
