@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -254,15 +255,23 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 // failure is the result when the run does not start.
 func (s settler) requeue(branch, sha string, runID int64, failure core.Result) int {
 	c := s.changeOf(branch, sha)
-	if err := s.record(c, ""); err != nil {
-		fmt.Fprintf(s.stderr, "✗ TBD: run %d をやり直していない: %v\n", runID, err)
+	judged, err := s.restart(c, "")
+	if err != nil {
+		fmt.Fprintf(s.stderr, "✗ TBD: run %d をやり直していない。列に書けない: %v\n", runID, err)
 		return core.ExitViolation
 	}
-	code := s.rerunOnce(runID)
-	if code == core.ExitOK {
-		return code
+	code := core.ExitOK
+	if !judged {
+		if code = s.rerunOnce(runID); code == core.ExitOK {
+			return code
+		}
+		judged, err = s.restart(c, failure)
 	}
-	if err := s.report(c, failure); err != nil {
+	if judged {
+		fmt.Fprintf(s.stdout, "::notice::run %d の新しい試行が、もう結果を出している\n", runID)
+		return core.ExitOK
+	}
+	if err = errors.Join(err, s.settle()); err != nil {
 		fmt.Fprintf(s.stderr, "! TBD: %v\n", err)
 	}
 	return code

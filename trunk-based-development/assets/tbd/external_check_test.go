@@ -104,6 +104,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 		withdrawn, unreachable       bool
 		status                       string // the commit of a commit status. Without it, the event is the end of the run.
 		noRerun                      bool
+		verdict                      core.Result // of a newer attempt that another event started
 		wantCode                     int
 		wantRerun                    bool
 		wantResult                   core.Result
@@ -114,6 +115,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 		{name: "passed after the run ended", checkRuns: checkRun("completed", "success"), status: "SHA", wantRerun: true},
 		{name: "failed after the run ended", checkRuns: checkRun("completed", "failure"), status: "SHA", wantRerun: true},
 		{name: "passed, and the run does not start", checkRuns: checkRun("completed", "success"), noRerun: true, wantCode: core.ExitViolation, wantRerun: true, wantResult: core.ResultNone},
+		{name: "passed, and a newer attempt passed too", checkRuns: checkRun("completed", "success"), noRerun: true, verdict: core.ResultPassed, wantResult: core.ResultPassed},
 		{name: "a status that announces nothing", checkRuns: checkRun("in_progress", ""), status: "SHA"},
 		{name: "passed while the run goes on", checkRuns: checkRun("completed", "success"), run: "in_progress", status: "SHA"},
 		{name: "a status on a commit that is not in the queue", checkRuns: checkRun("completed", "success"), status: strings.Repeat("1", 40)},
@@ -134,7 +136,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
 			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", main)
 			r.updateLine(t, func(l core.Line) core.Line {
-				l.Changes = []core.LineChange{{Number: 1, Patch: "one", SHA: r.verified, Base: r.base}}
+				l.Changes = []core.LineChange{{Number: 1, Patch: "one", SHA: r.verified, Base: r.base, Result: tc.verdict}}
 				return l
 			})
 			if tc.withdrawn {

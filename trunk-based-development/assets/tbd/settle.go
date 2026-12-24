@@ -28,7 +28,7 @@ func (s settler) settle() (err error) {
 	var landed core.LineChange
 	defer func() {
 		if landed.SHA != "" {
-			err = errors.Join(err, s.startPostLand(landed))
+			err = errors.Join(err, s.startPostLand(landed, postLandWorkflows(s.cfg)))
 		}
 	}()
 	for lost := 0; ; {
@@ -50,8 +50,8 @@ func (s settler) settle() (err error) {
 
 // startPostLand starts the workflows that follow a landing, and says so at the commit when it cannot: its author may wait for
 // another run than this one.
-func (s settler) startPostLand(landed core.LineChange) error {
-	err := startPostLand(s.gh, s.slug, s.cfg, s.stderr)
+func (s settler) startPostLand(landed core.LineChange, workflows []string) error {
+	err := startPostLand(s.gh, s.slug, s.cfg.Trunk, workflows, s.stderr)
 	if err != nil {
 		s.comment(landed, fmt.Sprintf("⚠ trunk には入ったが、%v", err))
 	}

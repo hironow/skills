@@ -30,18 +30,24 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 	return core.ExitOK
 }
 
-const postLandWorkflow = "tbd-trunk.yaml"
+// trunkCheck is the workflow that checks the trunk after a landing.
+const trunkCheck = "tbd-trunk.yaml"
 
-// startPostLand starts the workflows that follow a landing, because the push of a job starts none. The run of postLandWorkflow
-// says that it did, so that one comes last.
-func startPostLand(gh *ghClient, slug string, cfg *core.Config, stderr io.Writer) error {
-	for _, wf := range cfg.PostlandWorkflows {
-		if err := gh.dispatchWorkflow(slug, wf, cfg.Trunk); err != nil {
-			fmt.Fprintf(stderr, "! TBD: %s を起動できなかった（workflow_dispatch があるか確認する）\n", wf)
+func postLandWorkflows(cfg *core.Config) []string {
+	return append([]string{trunkCheck}, cfg.PostlandWorkflows...)
+}
+
+// startPostLand starts the workflows that follow a landing, because the push of a job starts none. Only the check of the trunk has
+// to start.
+func startPostLand(gh *ghClient, slug, trunk string, workflows []string, stderr io.Writer) (err error) {
+	for _, workflow := range workflows {
+		switch failed := gh.dispatchWorkflow(slug, workflow, trunk); {
+		case failed == nil:
+		case workflow == trunkCheck:
+			err = fmt.Errorf("%s を起動できなかった: %w", workflow, failed)
+		default:
+			fmt.Fprintf(stderr, "! TBD: %s を起動できなかった（workflow_dispatch があるか確認する）\n", workflow)
 		}
 	}
-	if err := gh.dispatchWorkflow(slug, postLandWorkflow, cfg.Trunk); err != nil {
-		return fmt.Errorf("%s を起動できなかった: %w", postLandWorkflow, err)
-	}
-	return nil
+	return err
 }

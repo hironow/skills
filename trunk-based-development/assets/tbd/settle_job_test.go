@@ -334,6 +334,7 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 		moved               bool // main is at a commit of somebody else
 		left                []int
 		comments, postlands int
+		checked             bool // the check of the trunk was started before
 	}{
 		{name: "before it wrote a result", results: []core.Result{"", ""}, left: []int{1}, comments: 1},
 		{name: "before it cleared the line", results: []core.Result{passed, passed}, landed: 2, postlands: 1},
@@ -347,8 +348,14 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 			runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.shas[0])
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
 			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
-			writeFile(t, r.trunkRuns, r.shas[0], 0o600)
+			writeFile(t, r.trunkRuns, "tbd-trunk.yaml deploy.yaml "+r.shas[0], 0o600)
 		}, landed: 1},
+		{name: "after the landing, and one of the workflows after it", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
+			runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.shas[0])
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
+			writeFile(t, r.trunkRuns, "tbd-trunk.yaml "+r.shas[0], 0o600)
+		}, landed: 1, postlands: 1, checked: true},
 		{name: "after it landed another change", results: []core.Result{""}, arrange: func(t *testing.T, r *trainRepo) {
 			r.moveMain(t)
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
@@ -388,8 +395,13 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 					t.Errorf("left in the queue: %v, want %v", left, tc.left)
 				}
 			}
-			if comments, postlands := r.callsTo(t, "/comments\n"), r.callsTo(t, "/dispatches\n")/2; comments != tc.comments || postlands != tc.postlands {
-				t.Errorf("%d comments, %d workflows after a landing, want %d, %d", comments, postlands, tc.comments, tc.postlands)
+			got := [3]int{r.callsTo(t, "/comments\n"), r.callsTo(t, "/deploy.yaml/dispatches\n"), r.callsTo(t, "/tbd-trunk.yaml/dispatches\n")}
+			wanted := [3]int{tc.comments, tc.postlands, tc.postlands}
+			if tc.checked {
+				wanted[2] = 0
+			}
+			if got != wanted {
+				t.Errorf("comments, starts of deploy.yaml and of tbd-trunk.yaml: got %v, want %v", got, wanted)
 			}
 		})
 	}

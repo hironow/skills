@@ -70,6 +70,9 @@ cmd_approve_requeue.go	settler.requeueApproved	if !approvalCovers(s.root, s.cfg.
 cmd_approve_requeue.go	settler.requeue	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started
 cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "delete"	nesting	the event picks the function
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "delete"	branch	the event picks the function
+cmd_approve_requeue.go	settler.requeue	!judged	branch	core tells whether a newer attempt judged the submission
+cmd_approve_requeue.go	settler.requeue	if code == core.ExitOK	nesting	orchestration: a change gets its place in the line back only when its run started
+cmd_approve_requeue.go	settler.requeue	judged	branch	core tells whether a newer attempt judged the submission
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
@@ -357,6 +360,8 @@ cmd_queue_land.go	runQueueLand	len(args) != 0	branch	CLI usage: queue-land takes
 cmd_queue_land.go	runQueueLand	branch == ""	branch	input check: the workflow gives the branch
 cmd_queue_land.go	runQueueLand	sha == ""	branch	input check: the workflow gives the commit
 cmd_queue_land.go	runQueueLand	sha == "" || branch == ""	branch	input check: the workflow gives both
+cmd_queue_land.go	startPostLand	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
+cmd_queue_land.go	startPostLand	workflow == trunkCheck	branch	the name of a workflow file; only this one has to start
 cmd_queue_reject.go	currentRunURL	u != ""	branch	env/event: returns explicit RUN_URL override when set
 cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks action argument against "drop"
 cmd_queue_reject.go	runQueueReject	args[0] != "drop" && args[0] != "no-result"	branch	CLI usage: rejects actions other than drop or no-result
@@ -543,7 +548,8 @@ settle_job.go	settler.reject	c.Number != 0	branch	core.ChangeNumber says whether
 settle_job.go	settler.finish	state.Heads[branch] != sha	branch	a branch that is gone or has another commit was handled by somebody else
 settle_job.go	settler.pushUnnumbered	err != nil || onTrunk	branch	git tells whether another job landed the commit
 settle_job.go	settler.finish	state.Heads[branch] != sha || core.RunIsComplete(known.Result, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the run did all
-settle_job.go	settler.startMissedPostLand	err != nil || started	branch	GitHub tells whether the workflow was started for the commit
+settle_job.go	settler.startMissedPostLand	!started	branch	GitHub tells whether the workflow was started for the commit
+settle_job.go	settler.startMissedPostLand	if !started	nesting	GitHub tells whether the workflow was started for the commit
 stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
 stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error

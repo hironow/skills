@@ -211,12 +211,14 @@ func TestFate(t *testing.T) {
 
 func TestWhoseResultIsMissing(t *testing.T) {
 	const passed = ResultPassed
+	waiting, _, _ := trainOf("").Join("waits", "w", 0)
 	for _, tc := range []struct {
 		name string
 		line Line
 		own  int
 		want string
 	}{
+		{"the first one's, while its own is not submitted", waiting, 2, "c1"},
 		{"its own", trainOf("", ""), 1, "c1"},
 		{"its own and the first one's", trainOf("", "", ""), 3, "c3 c1"},
 		{"the first one's", trainOf("", "", passed), 3, "c1"},
@@ -376,6 +378,21 @@ func TestFreesUnnumbered(t *testing.T) {
 	} {
 		if got := tc.line.FreesUnnumbered(LineChange{Number: tc.number, SHA: "sha"}); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestALateEventKeepsTheVerdict(t *testing.T) {
+	for _, tc := range []struct{ before, want Result }{
+		{"", ResultNone},
+		{ResultAsked, ResultNone},
+		{ResultPassed, ResultPassed},
+		{ResultFailed, ResultFailed},
+	} {
+		line := trainOf(tc.before)
+		got, judged := line.Restart(line.Changes[0], ResultNone)
+		if got.Changes[0].Result != tc.want || judged != (tc.want != ResultNone) {
+			t.Errorf("%q becomes %q, judged %v, want %q", tc.before, got.Changes[0].Result, judged, tc.want)
 		}
 	}
 }

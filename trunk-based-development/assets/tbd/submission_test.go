@@ -48,7 +48,7 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	writeFile(t, r.approvals, "[]", 0o600)
 	writeFile(t, r.comments, "[]", 0o600)
 	writeFile(t, r.role, `"maintain"`, 0o600)
-	writeFile(t, r.trunkRuns, r.base, 0o600)
+	writeFile(t, r.trunkRuns, "tbd-trunk.yaml deploy.yaml "+r.base, 0o600)
 	writeFile(t, r.jobs, landJobs(rejectAsked), 0o600)
 	r.setRun(t, "completed", "failure")
 	r.env = map[string]string{
@@ -160,8 +160,10 @@ func main() {
 	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
 		data, _ := os.ReadFile(file("run"))
 		fmt.Printf("{\"workflow_runs\":[%s]}", data)
-	case strings.Contains(endpoint, "/tbd-trunk.yaml/runs?"):
-		if started, _ := os.ReadFile(file("trunk-runs")); strings.Contains(endpoint, "head_sha="+string(started)) {
+	case strings.Contains(endpoint, "/runs?head_sha="):
+		path, query, _ := strings.Cut(endpoint, "/runs?head_sha=")
+		sha, _, _ := strings.Cut(query, "&")
+		if started, _ := os.ReadFile(file("trunk-runs")); strings.Contains(string(started), path[strings.LastIndex(path, "/")+1:]) && strings.Contains(string(started), sha) {
 			fmt.Print("{\"workflow_runs\":[{\"id\":8}]}")
 			return
 		}

@@ -145,6 +145,16 @@ func (l Line) Report(number int, sha string, result Result) Line {
 	})
 }
 
+// Restart records result for a run that starts again, or that could not. When a newer attempt has judged c already, that stays: the
+// event that starts a run can come late.
+func (l Line) Restart(c LineChange, result Result) (line Line, judged bool) {
+	known, _ := l.Fate(c)
+	if known.Result == ResultPassed || known.Result == ResultFailed {
+		return l, true
+	}
+	return l.Report(c.Number, c.SHA, result), false
+}
+
 // WaitsForPerson reports whether the submission stays in the queue until somebody approves it or starts its run again.
 func (c LineChange) WaitsForPerson() bool {
 	return c.Alone && (c.Result == ResultNone || c.Result == ResultAsked)

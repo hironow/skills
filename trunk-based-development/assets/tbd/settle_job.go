@@ -34,21 +34,22 @@ func jobSettler(stdout, stderr io.Writer) (settler, error) {
 	return settler{root: root, slug: slug, cfg: cfg, gh: newGHClient(), job: job, stdout: stdout, stderr: stderr}, nil
 }
 
-// record writes how the run of a submission ended, or with an empty result that it starts again.
-func (s settler) record(c core.LineChange, result core.Result) error {
+// report records how the run of a submission ended, and clears the line.
+func (s settler) report(c core.LineChange, result core.Result) error {
 	err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line { return l.Report(c.Number, c.SHA, result) })
 	if err != nil {
 		return fmt.Errorf("変更 %d の結果を列に書けない: %w", c.Number, err)
 	}
-	return nil
+	return s.settle()
 }
 
-// report records how the run of a submission ended, and clears the line.
-func (s settler) report(c core.LineChange, result core.Result) error {
-	if err := s.record(c, result); err != nil {
-		return err
-	}
-	return s.settle()
+// restart records result for a run that starts again, or that could not, unless a newer attempt has judged the submission.
+func (s settler) restart(c core.LineChange, result core.Result) (judged bool, err error) {
+	err = updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line {
+		l, judged = l.Restart(c, result)
+		return l
+	})
+	return judged, err
 }
 
 // changeOf reads the number of a queue branch. It is 0 for a commit without a place in the line: an automatic revert, or a commit
@@ -65,7 +66,7 @@ func (s settler) land(branch, sha string) error {
 		return err
 	case onTrunk:
 		// This job runs again because the workflows after the landing did not start.
-		return s.startPostLand(c)
+		return s.startPostLand(c, postLandWorkflows(s.cfg))
 	case c.Number == 0:
 		return s.landUnnumbered(branch, sha)
 	default:
@@ -107,14 +108,20 @@ func (s settler) finish(branch, sha string, runID int64, jobs []core.WorkflowJob
 	return errors.Join(err, s.stopWithoutResult(branch, sha, runID))
 }
 
-// startMissedPostLand starts the workflows after a landing when the job that moved the trunk to this commit did not. Any job can
-// have landed it, so only GitHub knows.
+// startMissedPostLand starts the workflows after a landing that the job did not start which moved the trunk to this commit. Any job
+// can have landed it, so only GitHub knows.
 func (s settler) startMissedPostLand(trunk string) error {
-	started, err := s.gh.hasRunOf(s.slug, postLandWorkflow, trunk)
-	if err != nil || started {
-		return err
+	var missed []string
+	for _, workflow := range postLandWorkflows(s.cfg) {
+		started, err := s.gh.hasRunOf(s.slug, workflow, trunk)
+		if err != nil {
+			return err
+		}
+		if !started {
+			missed = append(missed, workflow)
+		}
 	}
-	return s.startPostLand(core.LineChange{SHA: trunk})
+	return s.startPostLand(core.LineChange{SHA: trunk}, missed)
 }
 
 func (s settler) isOnTrunk(sha string) (bool, error) {
@@ -173,7 +180,7 @@ func (s settler) landUnnumbered(branch, sha string) error {
 			return err
 		}
 		fmt.Fprintf(s.stdout, "✓ trunk に反映した: %s\n", sha)
-		return errors.Join(s.startPostLand(core.LineChange{SHA: sha}), s.settle())
+		return errors.Join(s.startPostLand(core.LineChange{SHA: sha}, postLandWorkflows(s.cfg)), s.settle())
 	}
 	return errLineMoved
 }
