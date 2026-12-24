@@ -141,3 +141,20 @@ func TestDecideGuardKnowsReadersThatCanWrite(t *testing.T) {
 		{`git format-patch -o /tmp HEAD~1 -- .githooks`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsAPullRequestOfAnyRepository(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`gh api "repos/$REPO/pulls" -f title=x -f head=y -f base=main`, DecisionBlock},
+		{`gh api "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/pulls" -f title=x -f head=y -f base=main`, DecisionBlock},
+		{`gh api -X POST "repos/$O/$R/pulls" --input /tmp/p.json`, DecisionBlock},
+		{`gh api "/repos/$REPO/pulls" -f title=x`, DecisionBlock},
+		{`curl -X POST -d @p.json https://api.github.com/repos/o/r/pulls`, DecisionBlock},
+		{`curl --json @p.json "https://api.github.com/repos/$R/pulls"`, DecisionBlock},
+
+		{`gh api "repos/$REPO/pulls"`, DecisionAllow},
+		{`curl -s https://api.github.com/repos/o/r/pulls`, DecisionAllow},
+		{`gh api "repos/$REPO/pulls?state=open" --jq '.[].number'`, DecisionAllow},
+		{`gh api "repos/$REPO/issues" -f title=x`, DecisionAllow},
+		{`gh api "repos/$REPO/issues/1/comments" -f body='see repos/o/r/pulls'`, DecisionAllow},
+	})
+}

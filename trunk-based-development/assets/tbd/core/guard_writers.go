@@ -26,6 +26,7 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 	files := operands(args)
 	switch name {
 	case "curl":
+		s.judgeDownload(args)
 		s.writeFlagValues(args, "oD", "--output", "--output-dir", "--dump-header")
 		if hasFlag(flags, "--remote-name", "--remote-n") || anyLineMatches(flags, `^-[a-zA-Z#]*O`) {
 			s.writeDownloads(files)

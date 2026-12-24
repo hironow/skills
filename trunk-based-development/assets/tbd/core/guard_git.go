@@ -12,7 +12,8 @@ const (
 	patUpdateRef    = `^-m$`
 	patRestoreValue = `^(-s|--(source|conflict|pathspec-from-file))$`
 	patMergesOnPull = `^(--no-(reb[a-z]*|ff)$|--reb[a-z]*=(false|no|off|0)$)`
-	patPullsPath    = `(^|/)repos/[^/]+/[^/]+/pulls/?$`
+	patPullsPath    = `(^|/)repos/([^/]+/[^/]+|[^?]*\$[^?]*)/pulls/?$`
+	patCurlSends    = `^(-[a-zA-Z]*[dFT]|--(data|json|form|upload-file).*)$|^(-X|--request=)?POST$`
 	patAPISends     = `(^|\s)(-f|-F|--field|--raw-field|--input|(?i:-X\s*POST|--method[ =]POST))`
 	patAPIReads     = `(^|\s)(?i:-X\s*GET|--method[ =]GET)(\s|$)`
 )
@@ -192,6 +193,15 @@ func (s *evalState) judgeGhAPI(args []Word) {
 	sends := regexp.MustCompile(patAPISends).MatchString(text) && !regexp.MustCompile(patAPIReads).MatchString(text)
 	rePulls := regexp.MustCompile(patPullsPath)
 	if strings.Contains(text, "createPullRequest") || sends && slices.ContainsFunc(args, func(w Word) bool { return rePulls.MatchString(w.Value) }) {
+		s.opensPR = true
+	}
+}
+
+// judgeDownload judges curl or wget when it sends a pull request to GitHub.
+func (s *evalState) judgeDownload(args []Word) {
+	rePulls := regexp.MustCompile(patPullsPath)
+	if slices.ContainsFunc(args, func(w Word) bool { return strings.Contains(w.Value, "api.github.com") && rePulls.MatchString(w.Value) }) &&
+		anyLineMatches(wordValues(args), patCurlSends) {
 		s.opensPR = true
 	}
 }
