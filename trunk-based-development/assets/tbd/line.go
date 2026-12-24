@@ -142,5 +142,5 @@ func commitLine(root, parent string, line core.Line) (string, error) {
 }
 
 func gitFailure(what string, res cmdResult, err error) error {
-	return fmt.Errorf("git %s: %w: %s", what, err, strings.TrimSpace(string(res.stderr)))
+	return commandFailure("git "+what, res, err)
 }

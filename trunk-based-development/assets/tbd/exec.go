@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -82,6 +83,11 @@ func runExec(ctx context.Context, dir string, env []string, stdin io.Reader, nam
 		res.exitCode = -1
 	}
 	return res, err
+}
+
+// commandFailure says what failed, and why in the program's own words.
+func commandFailure(what string, res cmdResult, err error) error {
+	return fmt.Errorf("%s: %w: %s", what, err, strings.TrimSpace(string(res.stderr)))
 }
 
 func writeGitHubStepSummary(text string) error {

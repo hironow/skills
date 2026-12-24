@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -33,7 +32,7 @@ func downloadRelease(lock core.Lock, dir string, assets []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
 	defer cancel()
 	if res, err := runExec(ctx, "", withoutGitEnv(os.Environ()), nil, "gh", args...); err != nil {
-		return fmt.Errorf("リリース %s を取得できない: gh release download: %w: %s", tag, err, res.stderr)
+		return commandFailure("リリース "+tag+" を取得できない: gh release download", res, err)
 	}
 	return nil
 }
@@ -55,7 +54,7 @@ func templatesOfRelease(bin, dir string, s core.InitSettings) (map[string]core.T
 	}
 	help, _ := runReleaseBinary(bin, dir, "init", "-h") // tbd prints its options and exits with an error
 	if res, err := runReleaseBinary(bin, dir, core.InitArgs(s, string(help.stderr))...); err != nil {
-		return nil, fmt.Errorf("前の版の雛形を作れない: tbd init: %w: %s", err, res.stderr)
+		return nil, commandFailure("前の版の雛形を作れない: tbd init", res, err)
 	}
 	return readFolder(dir)
 }
