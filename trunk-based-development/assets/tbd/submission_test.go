@@ -139,6 +139,12 @@ func main() {
 		}
 		data, _ := os.ReadFile(file("comments"))
 		fmt.Print(string(data))
+	case strings.Contains(endpoint, "/issues?"):
+		if data, err := os.ReadFile(file("red")); err == nil {
+			fmt.Print(string(data))
+			return
+		}
+		fmt.Print("[]")
 	case strings.Contains(endpoint, "/permission"):
 		data, _ := os.ReadFile(file("role"))
 		fmt.Printf("{\"role_name\":%s}", data)

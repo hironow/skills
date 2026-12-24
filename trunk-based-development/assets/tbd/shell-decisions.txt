@@ -554,6 +554,29 @@ ordered_json.go	writeJSONValue	i > 0	branch	JSON adapter: writes a comma between
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the members of an object
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the items of an array
 settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template
+settle.go	settler.cancel	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
+settle.go	settler.cancel	r.ID == 0 || r.ID == s.job	branch	I/O guard: only a run that exists and is not this one can be cancelled
+settle.go	settler.cancel	r.ID == 0 || r.ID == s.job || r.Status == "completed"	branch	I/O guard: only a run that goes on and is not this one can be cancelled
+settle.go	settler.cancel	r.ID == s.job	branch	I/O guard: a job must not cancel the run that it belongs to
+settle.go	settler.cancel	r.Status == "completed"	branch	I/O guard: GitHub refuses to cancel a run that has ended
+settle.go	settler.isTooRedFor	switch code	switch	orchestration: core.EvalRedGate decided; an answer that could not be read is an error and lands nothing
+settle.go	settler.push	!reflect.DeepEqual(latest.LineRefs, state.LineRefs)	branch	I/O race check: tells a push that lost against another writer from a push that a rule refused
+settle.go	settler.push	line.Report(move.Change.Number, move.Change.SHA, core.ResultNone)	pingpong	pingpong: core.Line.Settle chose the landing, only the push shows that a rule refuses it, and Settle goes on with that
+settle.go	settler.push	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
+settle.go	settler.push	red	branch	orchestration: core.EvalRedGate decided, and core.Line.Drop makes the move
+settle.go	settler.push	s.job == 0	branch	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
+settle.go	settler.settle	err != nil || move.Kind == ""	branch	orchestration: the loop ends when core.Line.Settle has no move left
+settle.go	settler.settle	errors.Is(err, errLineMoved) && lost < lineWriteTries	branch	I/O race check: reads again after a lost compare-and-swap, a limited number of times in a row
+settle.go	settler.settle	landed	branch	orchestration: starts the workflows after a landing once
+settle.go	settler.settle	landed || move.Kind == core.MoveLand	branch	orchestration: remembers that core.Line.Settle landed something
+settle.go	settler.settle	lost < lineWriteTries	branch	I/O race check: a limited number of lost compare-and-swaps in a row
+settle.go	settler.settle	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
+settle.go	settler.settle	move.Kind == core.MoveLand	branch	orchestration: only a landing needs the red gate and the ref of the trunk
+settle.go	settler.settle	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
+settle.go	settler.step	s.job != 0	branch	I/O guard: only a job lands, so only a job needs the newest commands of the freeze
+settle.go	settler.tell	d.Unwatched	branch	orchestration: core decided that no terminal waits, so a comment tells the author
+settle.go	settler.tell	if d.Unwatched	nesting	orchestration: core decided that no terminal waits, so a comment tells the author
+settle.go	settler.tell	switch m.Kind	switch	presentation: one message for each kind of core.Move
 stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
 stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error
