@@ -27,6 +27,7 @@ type unknownParts struct {
 func (s *evalState) startBody(name string) *unknownParts {
 	before := &unknownParts{s.targetUnresolved, s.runsUnseenCode, s.readsCode, s.cwdUnresolved, nil, s.hasUnseenCalls, s.knowsArguments, s.loopDepth > 0 || isCalledByShell(name)}
 	s.knowsArguments = false
+	s.openBodies++
 	if before.hasUnseenCaller || !s.spend(len(s.unknownNames)) {
 		before.hasUnseenCaller = true
 		return before
@@ -43,6 +44,7 @@ func (s *evalState) endBody(before *unknownParts, since int) {
 		return
 	}
 	s.knowsArguments = before.knewArguments
+	s.openBodies--
 	if before.hasUnseenCaller {
 		return
 	}

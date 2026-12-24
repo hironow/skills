@@ -171,6 +171,7 @@ func (s *evalState) assign(a Assignment) {
 	if a.IsMaybe && !replaces && len(before) == 0 {
 		s.addValue(a.Name, []string{""})
 	}
+	s.isLoopWord[a.Name] = a.EachWord && !slices.ContainsFunc(a.Words, func(w Word) bool { return w.HasExpansion && !w.wasSplit })
 	if a.Name == "IFS" {
 		s.unknownNames[anyName] = true
 	}

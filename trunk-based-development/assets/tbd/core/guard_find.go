@@ -85,10 +85,7 @@ func (s *evalState) judgeFind(args []Word) {
 	if first < 0 {
 		first = len(args)
 	}
-	starts, tests := args[:first], args[first:]
-	if len(starts) == 0 {
-		starts = []Word{{Value: "."}}
-	}
+	starts, tests := s.orCurrentDirectory(args[:first]), args[first:]
 	var named []string
 	changes, runsCode := false, false
 	for i, a := range tests {

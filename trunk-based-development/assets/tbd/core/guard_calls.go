@@ -1,6 +1,7 @@
 package core
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,8 @@ const (
 	maxRotations = 64
 
 	maxFunctionBodies = 16
+
+	patOnlyVariable = `^\$\{?(\w+)\}?$`
 )
 
 type shellFunction struct {
@@ -121,6 +124,26 @@ func argumentLists(args []Word) [][]string {
 		return [][]string{wordValues(args)}
 	}
 	return [][]string{wordValues(args), wordValues(kept)}
+}
+
+// mayVanish reports whether the shell can drop a word: only an expansion without
+// quotes stands in it, and its value can be empty. A loop gives its variable no
+// empty word. The body of a function counts where a call gives it its arguments.
+func (s *evalState) mayVanish(w Word) bool {
+	if !w.wasSplit || !w.HasExpansion || knownText(w) != "" || s.openBodies > 0 {
+		return false
+	}
+	m := regexp.MustCompile(patOnlyVariable).FindStringSubmatch(w.Value)
+	return m == nil || !s.isLoopWord[m[1]]
+}
+
+// orCurrentDirectory adds the current directory to the places where a search
+// starts when the shell can drop all of them.
+func (s *evalState) orCurrentDirectory(starts []Word) []Word {
+	if slices.ContainsFunc(starts, func(w Word) bool { return !s.mayVanish(w) }) {
+		return starts
+	}
+	return append(slices.Clip(starts), Word{Value: "."})
 }
 
 func rotations(args []string) [][]string {

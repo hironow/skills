@@ -143,9 +143,9 @@ func (s *evalState) listSearched(name string, args []Word) {
 		}
 		return
 	}
-	ownStart := ""
-	if len(found.starts) == 0 {
-		found.starts, ownStart = []Word{{Value: "."}}, "./"
+	ownStart, named := "", len(found.starts)
+	if found.starts = s.orCurrentDirectory(found.starts); len(found.starts) > named {
+		ownStart = "./"
 	}
 	filter := found.filter()
 	for _, start := range found.starts {

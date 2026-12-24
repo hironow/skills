@@ -34,10 +34,7 @@ func (s *evalState) judgeFd(args []Word) {
 		}
 	}
 	flags, operands := splitFlags(args, patFdValue)
-	starts := operands[min(1, len(operands)):]
-	if len(starts) == 0 {
-		starts = []Word{{Value: "."}}
-	}
+	starts := s.orCurrentDirectory(operands[min(1, len(operands)):])
 	if command != nil {
 		s.judgeRunCommand(s.onPlainFile(command, starts))
 	}
@@ -143,10 +140,7 @@ func (s *evalState) listDirectory(args []Word) {
 	if !anyLineMatches(flags, `^-[a-zA-Z0-9]*[aA]|^--(almost-)?all$`) {
 		return
 	}
-	if len(dirs) == 0 {
-		dirs = []Word{{Value: "."}}
-	}
-	for _, dir := range dirs {
+	for _, dir := range s.orCurrentDirectory(dirs) {
 		for _, file := range s.railsBelow(dir) {
 			if file.depth == 1 {
 				s.list(path.Base(file.path))

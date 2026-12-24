@@ -344,6 +344,8 @@ type evalState struct {
 	ownInputs        []Redirect
 	knowsInput       bool
 	knowsArguments   bool
+	openBodies       int
+	isLoopWord       map[string]bool
 	loopDepth        int
 	hasUnknownBody   bool
 	hasUnseenCalls   bool
@@ -373,6 +375,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		functions:      make(map[string][]shellFunction),
 		aliases:        make(map[string]string),
 		unknownNames:   make(map[string]bool),
+		isLoopWord:     make(map[string]bool),
 		runsUnseenCode: in.Script.HasUnseenCode,
 		hidesGit:       in.Script.IsUnparsed && mentionsGit(in.Command),
 	}
