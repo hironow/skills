@@ -8,6 +8,7 @@ import (
 
 const (
 	patToolVariable = `^(GIT_|GH_|LD_|DYLD_|SSH_|BASH|LESS|RIPGREP_|(ENV|PATH|SHELL|VISUAL|BROWSER)$)|(PAGER|EDITOR)$`
+	patNoProgram    = `^(GIT_(AUTHOR|COMMITTER)_|GIT_(INDEX_FILE|TERMINAL_PROMPT|OPTIONAL_LOCKS)$|GH_(TOKEN|REPO|HOST|PROMPT_DISABLED|NO_UPDATE_NOTIFIER)$)`
 	patGitRuns      = `^(-O|--(ou|op|ext|exe|te|up|rece))`
 	patTextFlag     = `^(-[a-zA-Z]*[mF]|--(message|file|author|date))$`
 	patTextValue    = `^(-[a-zA-Z]*[mF].|--(message|file|author|date)=)`
@@ -345,14 +346,14 @@ func isJudgedGh(args []Word) bool {
 // changesTools reports whether the script sets a variable that names a program,
 // or a setting of git, gh or a shell.
 func (s *evalState) changesTools() bool {
-	reTool := regexp.MustCompile(patToolVariable)
+	reTool, reNoProgram := regexp.MustCompile(patToolVariable), regexp.MustCompile(patNoProgram)
 	for name := range s.values {
-		if reTool.MatchString(name) {
+		if reTool.MatchString(name) && !reNoProgram.MatchString(name) {
 			return true
 		}
 	}
 	for name := range s.unknownNames {
-		if reTool.MatchString(name) {
+		if reTool.MatchString(name) && !reNoProgram.MatchString(name) {
 			return true
 		}
 	}

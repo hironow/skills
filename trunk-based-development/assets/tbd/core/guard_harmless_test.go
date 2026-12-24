@@ -77,3 +77,17 @@ func TestDecideGuardSkipsComments(t *testing.T) {
 		{"bash <<'EOF'\n# x\ngit merge x\nEOF", DecisionBlock},
 	})
 }
+
+func TestDecideGuardKnowsTheVariablesThatNameNoProgram(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`GIT_AUTHOR_DATE=2026-01-01 git commit -m "why git merge is refused"`, DecisionAllow},
+		{`export GIT_TERMINAL_PROMPT=0; git commit -m "why git merge is refused"`, DecisionAllow},
+		{`GH_REPO=o/r gh issue comment 1 --body "git merge is refused"`, DecisionAllow},
+		{`GH_TOKEN=x gh issue create --title t --body "git merge is refused"`, DecisionAllow},
+
+		{`GIT_EDITOR='git merge x' git commit`, DecisionBlock},
+		{`GIT_SSH_COMMAND='git merge x' git fetch origin`, DecisionBlock},
+		{`GH_PAGER='git merge x' gh issue list`, DecisionBlock},
+		{`GIT_SEQUENCE_EDITOR='git merge x' git rebase origin/main`, DecisionBlock},
+	})
+}
