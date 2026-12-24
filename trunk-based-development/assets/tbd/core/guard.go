@@ -228,7 +228,7 @@ func decideBash(in GuardInput) GuardDecision {
 	for _, l := range s.commandLines {
 		codeLines = append(codeLines, strings.Split(stripLineContinuations(l), "\n")...)
 	}
-	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions, codeLines)
+	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions, codeLines, s.editedTexts)
 	s.targetUnresolved = s.targetUnresolved || s.usesUnknownNames()
 	if s.onlyDataCommands(in.Script) {
 		lines = in.Script.CodeLines
@@ -299,6 +299,7 @@ type evalState struct {
 	readsPatch       bool
 	texts            []string
 	printed          []string
+	editedTexts      []string
 	listed           map[string]bool
 	home             string
 	written          writtenFiles

@@ -12,6 +12,8 @@ const (
 	patReadsPatchOnly = `^--(stat|numstat|summary|check)$`
 	patOtherHost      = `^[^/]{2,}:`
 	patCopyValue      = `^-([a-zA-Z]*[eTBMfFiJloPS]|-(exclude|exclude-from|include|include-from|filter|files-from|rsh|rsync-path|temp-dir|compare-dest|copy-dest|link-dest|backup-dir|suffix|bwlimit|port|password-file|log-file|chmod|chown|max-size|min-size|timeout))$`
+	sedPlainCommands  = "0123456789$,;!{}~+ \t\n=dDgGhHlnNpPqQx"
+	sedFlags          = "gpiIMme0123456789"
 	patSedWrites      = `(?:^|[;{}\n0-9$/|,!][gpiI]*)[ \t]*[wW][ \t]+([^\n;}]+)`
 	patSedRuns        = `(?:^|[;{\n0-9$/])[ \t]*e[ \t]+([^\n]+)`
 )
@@ -154,36 +156,59 @@ func (s *evalState) judgeSedScripts(args []Word) {
 		for _, m := range regexp.MustCompile(patSedRuns).FindAllStringSubmatch(script, -1) {
 			s.judgeShellCode([]Word{{Value: m[1]}})
 		}
-		if text, flags, _ := sedSubstitution(script); strings.Contains(flags, "e") {
-			s.judgeShellCode([]Word{{Value: text}})
-			s.runsUnseenCode = true
+		texts, flags, _ := sedEdits(script)
+		for _, text := range texts {
+			s.print(text + "\n")
+			if strings.Contains(flags, "e") {
+				s.judgeShellCode([]Word{{Value: text}})
+				s.runsUnseenCode = true
+			}
+		}
+		s.editedTexts = append(s.editedTexts, texts...)
+		if anyFlagMatches(args, patSedInPlace) {
+			for _, f := range operands(args) {
+				s.writeTexts(f, texts, false)
+			}
 		}
 	}
 }
 
-// sedSubstitution returns the new text and the flags of a script that is one
-// s/old/new/flags, with any character as the separator.
-func sedSubstitution(script string) (text, flags string, ok bool) {
-	script = strings.TrimLeft(script, "0123456789$, ")
-	if len(script) < 2 || script[0] != 's' {
-		return "", "", false
+// sedEdits returns the new texts and the flags of the substitutions in a sed
+// script, up to the first command that can name a file or run a command.
+func sedEdits(script string) (texts []string, flags, rest string) {
+	for {
+		script = strings.TrimLeft(script, sedPlainCommands)
+		if address, ok := strings.CutPrefix(script, "/"); ok {
+			if _, script, ok = cutUnescaped(address, "/"); ok {
+				continue
+			}
+		}
+		if len(script) < 2 || script[0] != 's' {
+			return texts, flags, script
+		}
+		separator := script[1:2]
+		_, after, _ := cutUnescaped(script[2:], separator)
+		text, after, ok := cutUnescaped(after, separator)
+		if !ok {
+			return texts, flags, script
+		}
+		texts = append(texts, strings.ReplaceAll(text, `\`+separator, separator))
+		script = strings.TrimLeft(after, sedFlags)
+		flags += after[:len(after)-len(script)]
 	}
-	separator := script[1]
-	var parts []string
-	start := 2
-	for i := start; i < len(script) && len(parts) < 2; i++ {
-		switch script[i] {
-		case '\\':
+}
+
+// cutUnescaped cuts a text at a separator that has no backslash in front of it.
+func cutUnescaped(text, separator string) (before, after string, ok bool) {
+	for i := 0; i < len(text); i++ {
+		switch text[i : i+1] {
+		case `\`:
 			i++
 		case separator:
-			parts = append(parts, script[start:i])
-			start = i + 1
+			return text[:i], text[i+1:], true
 		}
 	}
-	if len(parts) < 2 {
-		return "", "", false
-	}
-	return parts[1], script[start:], true
+	return text, "", false
 }
 
 func sedScripts(args []Word) []string {

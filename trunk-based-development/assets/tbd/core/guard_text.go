@@ -57,7 +57,36 @@ func (s *evalState) linesToSearch(sc ScriptFacts) []string {
 			t.writingPipes[c.pipeline] = t.writingPipes[c.pipeline] || c.isWritten
 		}
 	}
-	return sc.linesWithout(t.silentRanges())
+	lines := sc.linesWithout(t.silentRanges())
+	isSilent := t.silentEdits()
+	for _, text := range s.editedTexts {
+		if !isSilent[text] {
+			lines = append(lines, text)
+		}
+	}
+	return lines
+}
+
+// silentEdits returns the new texts of each sed that does nothing with them.
+func (t scriptText) silentEdits() map[string]bool {
+	silent := map[string]bool{}
+	for _, c := range t.commands {
+		if c.name != "sed" {
+			continue
+		}
+		for _, script := range sedScripts(c.args) {
+			texts, _, _ := sedEdits(script)
+			for _, text := range texts {
+				before, isKnown := silent[text]
+				silent[text] = t.isSilent(c) && (before || !isKnown)
+			}
+		}
+	}
+	return silent
+}
+
+func (t scriptText) isSilent(c spelledCommand) bool {
+	return !c.isLoud && !t.isUsed(c)
 }
 
 // silentRanges returns the texts that do nothing.
@@ -68,7 +97,7 @@ func (t scriptText) silentRanges() []byteRange {
 			silent = append(silent, quotedRanges(c.assigned)...)
 		}
 		switch {
-		case !c.isLoud && !t.isUsed(c):
+		case t.isSilent(c):
 			silent = append(silent, c.texts...)
 			silent = append(silent, t.textsInside(c)...)
 		case !liftsSubstitutions(c.name):

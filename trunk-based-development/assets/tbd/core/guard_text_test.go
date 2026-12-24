@@ -74,6 +74,15 @@ func TestDecideGuardFollowsTextIntoACommand(t *testing.T) {
 		{`sed 's/x/y/;e git merge x' /tmp/x.txt`, DecisionBlock},
 		{`sed 's/x/git merge x/w run.sh' /tmp/x.txt`, DecisionBlock},
 		{`sed 's/x/git merge x/' /tmp/x.txt | sh`, DecisionBlock},
+		{`sed 's/x/git push -f/' /tmp/x.txt | sh`, DecisionBlock},
+		{`sed 's/x/git push -f/' /tmp/x.txt | python3 -`, DecisionBlock},
+		{`sed -e 's#a#b#g;s#x#git push -f#' /tmp/x.txt | python3 -`, DecisionBlock},
+		{`sed '/a\/b/s/x/git push -f/' /tmp/x.txt | python3 -`, DecisionBlock},
+		{`F=--force; sed "s/x/git push $F/" /tmp/x.txt | bash`, DecisionBlock},
+		{`x=$(sed 's/x/git push -f/' /tmp/x.txt); $x`, DecisionBlock},
+		{`sed 's/x/git push -f/' /tmp/x.txt > /tmp/y.txt; bash /tmp/y.txt`, DecisionBlock},
+		{`sed -i 's/x/git push -f/' /tmp/x.txt; bash /tmp/x.txt`, DecisionBlock},
+		{`sed -i 's/x/git push -f/' run.sh`, DecisionBlock},
 	})
 }
 
@@ -102,6 +111,8 @@ func TestDecideGuardLetsHarmlessTextPass(t *testing.T) {
 		{`sed -i 's/git merge/git rebase/' /tmp/notes.md`, DecisionAllow},
 		{`sed -i -e 's#git push -f#git push#g' -e '3d' /tmp/notes.md; git status`, DecisionAllow},
 		{`git log --format=%s | sed 's/git merge/m/' | head`, DecisionAllow},
+		{`sed 's/x/git push -f/' /tmp/x.txt | head; go test ./...`, DecisionAllow},
+		{`sed -n 's/a/b/;s/git merge x/y/gp;3,5p' /tmp/x.txt; go test ./...`, DecisionAllow},
 	})
 }
 
