@@ -47,8 +47,7 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 		return core.ExitConfigError
 	}
 	if result.withdrawn {
-		sub.release(stderr)
-		fmt.Fprintf(stderr, "✗ TBD: %s は queue に無い（取り下げ済み）。反映しない\n", refName)
+		sub.reportWithdrawn(stderr)
 		return core.ExitViolation
 	}
 	if result.frozen != "" {
@@ -67,7 +66,13 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, result.refusal)
 		switch core.ClassifyLandPushFailure(result.refusal, result.stale == "") {
 		case core.LandPushOvertaken:
-			sub.overtaken(result.stale, gh, slug, stderr)
+			withdrawn, err := sub.overtaken(result.stale, gh, slug, stderr)
+			if err != nil {
+				fmt.Fprintf(stderr, "! TBD: %v。待っている tbd land が代わりに書く\n", err)
+			}
+			if withdrawn {
+				return core.ExitViolation
+			}
 			fmt.Fprintf(stdout, "TBD-STALE: %s。tbd land が rebase して出し直す\n", result.stale)
 		case core.LandPushCheckNotPassed:
 			fmt.Fprintln(stderr, "✗ trunk への反映が拒否された: このコミットの tbd-verify が別の実行で失敗のまま。失敗した実行を re-run する")

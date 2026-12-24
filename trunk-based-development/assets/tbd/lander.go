@@ -23,6 +23,7 @@ const maxLineFailures = 60
 
 var (
 	errNothingToLand  = errors.New("trunk に入れるコミットはない")
+	errWithdrawn      = errors.New("この変更は queue から取り下げられた。入れるなら、もう一度 tbd land を実行する")
 	errRebaseConflict = errors.New("rebase が衝突した。解いて git rebase --continue してから再実行する")
 )
 
@@ -38,9 +39,9 @@ type lander struct {
 }
 
 func (l lander) land() int {
-	lastRun := int64(0)
+	lastRun, last := int64(0), submission{}
 	for {
-		sub, code := l.enter()
+		sub, code := l.enter(last)
 		if sub == nil {
 			return code
 		}
@@ -57,16 +58,17 @@ func (l lander) land() int {
 		if code, stale := l.watch(*sub, runID); !stale {
 			return code
 		}
-		lastRun = runID
+		lastRun, last = runID, *sub
 		fmt.Fprintf(l.stdout, "… 先に別の変更が入った。番号 %d のまま、rebase して出し直す\n", sub.number)
 	}
 }
 
 // enter waits until it is the change's turn and pushes it to the queue. Without a submission the exit code says why.
-func (l lander) enter() (*submission, int) {
-	joined, told, failures := submission{}, "", 0
+// last is the submission of this terminal that could not land.
+func (l lander) enter(last submission) (*submission, int) {
+	joined, told, failures := last, "", 0
 	for {
-		entry, err := l.join()
+		entry, err := l.join(joined.number, last)
 		switch {
 		case err == nil:
 			joined, failures = l.submission(entry), 0
@@ -76,6 +78,9 @@ func (l lander) enter() (*submission, int) {
 			fmt.Fprintln(l.stdout, "✓ "+err.Error())
 			joined.release(l.stderr)
 			return nil, core.ExitOK
+		case errors.Is(err, errWithdrawn):
+			fmt.Fprintln(l.stderr, "✗ TBD: "+err.Error())
+			return nil, core.ExitViolation
 		case errors.Is(err, errRebaseConflict):
 			fmt.Fprintln(l.stderr, "✗ TBD: "+err.Error())
 			joined.release(l.stderr)
@@ -114,10 +119,13 @@ func (l lander) enter() (*submission, int) {
 }
 
 // join reads the line before it fetches the trunk: a change that is gone from the line is then on the trunk that is fetched.
-func (l lander) join() (landingEntry, error) {
+func (l lander) join(number int, last submission) (landingEntry, error) {
 	state, err := readLine(l.root, l.cfg.QueuePrefix)
 	if err != nil {
 		return landingEntry{}, err
+	}
+	if state.line.Submitted(last.number, last.sha) {
+		return landingEntry{}, l.giveUp(last)
 	}
 	head, err := l.rebase()
 	if err != nil {
@@ -127,8 +135,24 @@ func (l lander) join() (landingEntry, error) {
 	if err != nil {
 		return landingEntry{}, err
 	}
-	entry := state.line.Enter(patch, head, time.Now().Unix(), state.queued, l.urgent)
+	now := time.Now().Unix()
+	if state.line.TakenOver(number, now, last.sha, head) {
+		return landingEntry{Entry: core.Entry{Number: number, Outcome: core.JoinTaken}}, nil
+	}
+	entry := state.line.Enter(patch, head, now, state.queued, l.urgent)
 	return landingEntry{Entry: entry, head: head}, pushLine(l.root, l.cfg.QueuePrefix, state, entry.Line)
+}
+
+// giveUp does what the run of a stale submission could not do. The error says how to go on.
+func (l lander) giveUp(stale submission) error {
+	withdrawn, err := stale.overtaken("trunk が先に進んだ", l.gh, l.slug, l.stderr)
+	if err != nil {
+		return err
+	}
+	if withdrawn {
+		return errWithdrawn
+	}
+	return errLineMoved
 }
 
 // landingEntry is the change's entry in the line and the commit it was made for.
@@ -286,7 +310,7 @@ func (l lander) pollRun(sub submission, run ghWorkflowRun, done func(ghWorkflowR
 			return run
 		}
 		if err == nil && time.Since(renewed) >= l.renewEvery {
-			sub.record(l.stderr, func(line core.Line, now int64) core.Line { return line.Renew(sub.number, sub.sha, now) })
+			sub.renew(l.stderr)
 			renewed = time.Now()
 		}
 		if l.poll == 0 {

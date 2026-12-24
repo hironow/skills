@@ -134,7 +134,7 @@ func TestOnlyTheCurrentSubmissionCanWrite(t *testing.T) {
 		"overtaken": line.Overtaken(1, "old", true, start),
 		"leave":     line.Leave(1, "old"),
 		"release":   line.Release(1, "old", start),
-		"renew":     line.Renew(1, "old", start+59*minute),
+		"renew":     line.Renew(1, "old", start+59*minute, []string{SubmissionName(1, "old")}),
 	} {
 		if !slices.Equal(got.Changes, line.Changes) {
 			t.Errorf("%s by an old run: got %+v", name, got.Changes)
@@ -145,20 +145,45 @@ func TestOnlyTheCurrentSubmissionCanWrite(t *testing.T) {
 	}
 }
 
+func TestTakenOverIsASubmissionOfAnotherTerminal(t *testing.T) {
+	const mine, other = "0123456789abcdef", "fedcba9876543210"
+	line := joined("a", "b").Submit(1, other, start)
+	for name, tc := range map[string]struct {
+		line   Line
+		number int
+		now    int64
+		own    []string
+		want   bool
+	}{
+		"another terminal submitted":       {line, 1, start, []string{"", mine}, true},
+		"it is the commit of this one":     {line, 1, start, []string{"", other}, false},
+		"nobody submitted":                 {joined("a", "b"), 1, start, []string{"", mine}, false},
+		"the other terminal is long gone":  {line, 1, start + 60*minute, []string{"", mine}, false},
+		"a change that is not in the line": {line, 0, start, []string{"", mine}, false},
+	} {
+		if got := tc.line.TakenOver(tc.number, tc.now, tc.own...); got != tc.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
 func TestRenewKeepsOnlyARunThatStillHoldsTheLine(t *testing.T) {
 	checking := joined("a").Submit(1, "s", start)
+	queued := []string{SubmissionName(1, "s")}
 	late := start + 58*minute
 	for name, tt := range map[string]struct {
-		line Line
-		now  int64
-		want int64
+		line   Line
+		now    int64
+		queued []string
+		want   int64
 	}{
-		"early":     {checking, start + 50*minute, start + 60*minute},
-		"late":      {checking, late, late + 10*minute},
-		"expired":   {checking, start + 61*minute, start + 60*minute},
-		"no result": {checking.Release(1, "s", late), late, late},
+		"early":     {checking, start + 50*minute, queued, start + 60*minute},
+		"late":      {checking, late, queued, late + 10*minute},
+		"expired":   {checking, start + 61*minute, queued, start + 60*minute},
+		"no result": {checking.Release(1, "s", late), late, queued, late},
+		"withdrawn": {checking, late, nil, start + 60*minute},
 	} {
-		if got := tt.line.Renew(1, "s", tt.now).Changes[0].Until; got != tt.want {
+		if got := tt.line.Renew(1, "s", tt.now, tt.queued).Changes[0].Until; got != tt.want {
 			t.Errorf("%s: got %d, want %d", name, got, tt.want)
 		}
 	}
@@ -267,10 +292,10 @@ func TestTheLimitsOfTimeInTheLine(t *testing.T) {
 	}
 	running := line.Submit(1, "0123456789ab", start)
 	atRenewal = running.Changes[0].Until - renewBelow
-	if got := running.Renew(1, "0123456789ab", atRenewal); got.Changes[0].Until != running.Changes[0].Until {
+	if got := running.Renew(1, "0123456789ab", atRenewal, []string{SubmissionName(1, "0123456789ab")}); got.Changes[0].Until != running.Changes[0].Until {
 		t.Errorf("a run with %d seconds left: got %+v", renewBelow, got.Changes)
 	}
-	if got := running.Renew(1, "0123456789ab", atRenewal+1); got.Changes[0].Until != atRenewal+1+terminalLease {
+	if got := running.Renew(1, "0123456789ab", atRenewal+1, []string{SubmissionName(1, "0123456789ab")}); got.Changes[0].Until != atRenewal+1+terminalLease {
 		t.Errorf("a run with less: got %+v", got.Changes)
 	}
 	forgetAt := line.Changes[0].Until + forgetAfter
@@ -285,7 +310,7 @@ func TestAHoldEndsAtItsTime(t *testing.T) {
 	line := joined("a").Submit(1, "0123456789ab", start)
 	line.Changes[0].HoldUntil = start + minute
 	for now, want := range map[int64]int{start + minute - 1: 0, start + minute: 1} {
-		if got := line.Renew(1, "0123456789ab", now).Changes[0].ExpiredHolds; got != want {
+		if got := line.Renew(1, "0123456789ab", now, []string{SubmissionName(1, "0123456789ab")}).Changes[0].ExpiredHolds; got != want {
 			t.Errorf("%d seconds after the end: %d holds expired, want %d", now-start-minute, got, want)
 		}
 	}

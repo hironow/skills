@@ -52,7 +52,7 @@ func (w *lineWalk) play() {
 			if c := &w.changes[i]; c.place == "waiting" {
 				w.line, c.number, _ = w.line.Join(c.patch, "", w.now, w.queued())
 			} else {
-				w.line = w.line.Renew(c.number, c.sha, w.now)
+				w.line = w.line.Renew(c.number, c.sha, w.now, w.queued())
 			}
 		}
 		w.command()

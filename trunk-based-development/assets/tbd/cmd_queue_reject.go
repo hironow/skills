@@ -39,8 +39,17 @@ func runQueueReject(args []string, stderr io.Writer) int {
 	gh := newGHClient()
 	sub := newSubmission(root, cfg, refName, sha)
 	if args[0] == "drop" {
-		if why, err := sub.whyStale(); err == nil && why != "" && sub.number != 0 {
-			sub.overtaken(why, gh, slug, stderr)
+		why, err := sub.whyStale()
+		if err != nil {
+			sub.release(stderr)
+			fmt.Fprintf(stderr, "✗ TBD: 不合格か、trunk が先に進んだだけか分からない: %v\n", err)
+			return core.ExitConfigError
+		}
+		if why != "" && sub.number != 0 {
+			if _, err := sub.overtaken(why, gh, slug, stderr); err != nil {
+				fmt.Fprintf(stderr, "✗ TBD: %v\n", err)
+				return core.ExitConfigError
+			}
 			return core.ExitOK
 		}
 		sub.record(stderr, func(line core.Line, _ int64) core.Line { return line.Leave(sub.number, sha) })

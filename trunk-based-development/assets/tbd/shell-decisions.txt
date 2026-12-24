@@ -364,11 +364,10 @@ cmd_queue_reject.go	runQueueReject	len(args) != 1 || (args[0] != "drop" && args[
 cmd_queue_reject.go	runQueueReject	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is set
 cmd_queue_reject.go	runQueueReject	refName == "" || sha == ""	branch	env/event: exits with ExitConfigError when queue ref or SHA is missing
 cmd_queue_reject.go	runQueueReject	sha == ""	branch	env/event: verifies GITHUB_SHA/SHA is set
-cmd_queue_reject.go	runQueueReject	err == nil && why != ""	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
-cmd_queue_reject.go	runQueueReject	err == nil && why != "" && sub.number != 0	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
-cmd_queue_reject.go	runQueueReject	if err == nil && why != "" && sub.number != 0	nesting	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
 cmd_queue_reject.go	runQueueReject	sub.number != 0	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
 cmd_queue_reject.go	runQueueReject	why != ""	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
+cmd_queue_reject.go	runQueueReject	if why != "" && sub.number != 0	nesting	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
+cmd_queue_reject.go	runQueueReject	why != "" && sub.number != 0	branch	orchestration: a numbered change that submission.whyStale found overtaken keeps its number; anything else leaves the line
 cmd_queue_verify.go	runQueueVerify	!upToDate	branch	git adapter: fails fast as stale when origin/<trunk> is not an ancestor of the queue HEAD
 cmd_queue_verify.go	runQueueVerify	len(args) != 0	branch	CLI usage: queue-verify takes no positional arguments
 cmd_queue_verify.go	runQueueVerify	len(shas) == 0	branch	git adapter: rejects an empty commit range between origin/<trunk> and HEAD
@@ -531,6 +530,8 @@ lander.go	lander.enter	entry.Why != told	branch	report: prints what the change w
 lander.go	lander.enter	if entry.Why != told	nesting	report: prints what the change waits for only when that changed
 lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || giveUp(r)	branch	polling: ends when the run started again or the caller's condition holds
 lander.go	lander.watch	goesOn	branch	orchestration: watches the run again when the next attempt started
+lander.go	lander.giveUp	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
+lander.go	lander.join	state.line.TakenOver(number, now, last.sha, head)	pingpong	orchestration: core.Line.TakenOver says whether another terminal submitted the change; otherwise this one enters the line that was read
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
@@ -564,12 +565,23 @@ submission.go	submission.updateLine	s.number == 0	branch	orchestration: a commit
 submission.go	submission.whyStale	!gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk)	branch	git adapter: the commit is overtaken when neither it nor the trunk contains the other
 submission.go	submission.land	state.line.Obey(commands, now.Unix(), state.queued)	pingpong	pingpong: the freeze is what the line and the comments together say; the core applies the comments to the line that was read
 cmd_queue_land.go	runQueueLand	result.withdrawn	branch	report: says that the queue entry is gone, and nothing else follows
-submission.go	submission.land	!s.queuedIn(state)	branch	git adapter: whoever deleted the queue entry withdrew the commit; asked before stale, or tbd land would submit it again
-submission.go	submission.land	if !s.queuedIn(state)	nesting	git adapter: whoever deleted the queue entry withdrew the commit; asked before stale, or tbd land would submit it again
+cmd_queue_land.go	runQueueLand	if withdrawn	nesting	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
+cmd_queue_land.go	runQueueLand	withdrawn	branch	report: a change whose queue entry is gone gets no marker that asks tbd land to submit it again
 submission.go	submission.land	stale != ""	branch	orchestration: stops when the trunk went on without the commit
 submission.go	submission.land	if stale != ""	nesting	orchestration: stops when the trunk went on without the commit
 submission.go	submission.land	latest.commit == state.commit && s.queuedIn(latest)	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
 submission.go	submission.land	if latest.commit == state.commit && s.queuedIn(latest)	nesting	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
 submission.go	submission.land	latest.commit == state.commit	branch	I/O guard: neither the line nor the queue entry changed, so the trunk itself refused the push
+submission.go	submission.overtaken	!s.queuedIn(state)	branch	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
+submission.go	submission.overtaken	if !s.queuedIn(state)	nesting	report: the queue entry is gone, so the change was withdrawn and nothing is written about its commit
+submission.go	submission.overtaken	if approved	nesting	report: tells the author to land again only when an approval was lost; otherwise tbd land is still waiting
+submission.go	submission.overtaken	state.line.Overtaken(s.number, s.sha, approved, time.Now().Unix())	pingpong	git adapter: computes the state again from the line that was read, after somebody else wrote it
+submission.go	submission.land	if s.withdrawnIn(state)	nesting	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
+submission.go	submission.land	s.withdrawnIn(state)	branch	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
+submission.go	submission.overtaken	if s.withdrawnIn(state)	nesting	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
+submission.go	submission.overtaken	s.withdrawnIn(state)	branch	report: core.Line.Withdrawn says that the queue entry was deleted, so nothing is written about the commit
+submission.go	submission.withdrawnIn	!s.queuedIn(state) && (s.number == 0 || state.line.Submitted(s.number, s.sha))	branch	report: core.Line.Submitted says that no run gave the commit up, so somebody deleted its branch
+submission.go	submission.withdrawnIn	s.number == 0	branch	report: the line knows only numbered submissions
+submission.go	submission.withdrawnIn	s.number == 0 || state.line.Submitted(s.number, s.sha)	branch	report: the line knows only numbered submissions; without a number the missing branch is all there is to go by
 cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
 cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name

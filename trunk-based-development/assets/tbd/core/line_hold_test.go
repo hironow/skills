@@ -12,7 +12,7 @@ func TestAChangeThatWaitsForItsFirstApprovalDoesNotHoldTheLine(t *testing.T) {
 	if got := asked.Ahead(2, start, queued); got != nil {
 		t.Errorf("not answered yet: ahead %v", got)
 	}
-	if got := asked.Renew(1, sha, start); !slices.Equal(got.Changes, asked.Changes) {
+	if got := asked.Renew(1, sha, start, []string{SubmissionName(1, sha)}); !slices.Equal(got.Changes, asked.Changes) {
 		t.Errorf("its terminal brought it back: %+v", got.Changes)
 	}
 	answered := asked.Answered(1, sha, start)

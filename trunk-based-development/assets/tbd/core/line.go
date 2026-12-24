@@ -170,6 +170,14 @@ func (l Line) Submitted(number int, sha string) bool {
 	return slices.ContainsFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
 }
 
+// TakenOver reports whether another terminal submitted the change: its commit counts, and it is none of own. The queue
+// branch can be missing because that terminal is still pushing it, or because somebody withdrew it.
+func (l Line) TakenOver(number int, now int64, own ...string) bool {
+	return slices.ContainsFunc(l.Changes, func(c LineChange) bool {
+		return c.Number == number && c.SHA != "" && !slices.Contains(own, c.SHA) && now < c.Until
+	})
+}
+
 // WhyNotLand says why a checked commit may not land now. It is empty when it may. number is 0 for a commit without one.
 func (l Line) WhyNotLand(number int, sha string, now int64, queued []string) string {
 	if why := l.WhyFrozen(sha); why != "" {
@@ -208,10 +216,11 @@ func (l Line) Submit(number int, sha string, now int64) Line {
 	return l.write(number, "", now, func(c *LineChange) { c.SHA, c.Until = sha, now+runLease })
 }
 
-// Renew keeps a change in the line while its run goes on. It revives nothing that already let go of the line.
-func (l Line) Renew(number int, sha string, now int64) Line {
+// Renew keeps a change in the line while its run goes on and its queue branch is there. It revives nothing that already
+// let go of the line.
+func (l Line) Renew(number int, sha string, now int64, queued []string) Line {
 	return l.write(number, sha, now, func(c *LineChange) {
-		if c.AskedAt == 0 && now < c.Until && c.Until-now < renewBelow {
+		if c.queued(queued) && c.AskedAt == 0 && now < c.Until && c.Until-now < renewBelow {
 			c.Until = now + terminalLease
 		}
 	})

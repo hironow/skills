@@ -25,7 +25,11 @@ type fakeQueue struct {
 	stderr           *lockedBuffer
 	// beforeLanding runs when a commit was checked. When it returns false, the run ends without landing it.
 	beforeLanding func(sub submission) bool
-	landed        []int
+	// beforeGivingUp runs between the verdict that a commit is stale and the push that gives it up.
+	beforeGivingUp func(submission)
+	// cannotGiveUp means that the runs find commits stale and cannot write it into the line.
+	cannotGiveUp bool
+	landed       []int
 	// waits, when it is set, runs while the first attempt waits for the external check. False means that no result comes.
 	waits   func() bool
 	attempt int
@@ -110,6 +114,13 @@ func (q *fakeQueue) terminal(t *testing.T, name string) lander {
 	runGitOut(t, dir, "add", ".")
 	runGitOut(t, dir, "commit", "-m", "feat: "+name+" #2")
 	return lander{root: dir, slug: "owner/repo", cfg: q.cfg, gh: q.gh, poll: 100 * time.Millisecond, renewEvery: time.Hour, stdout: &lockedBuffer{}, stderr: q.stderr}
+}
+
+// commitOnMain makes a commit without a number on top of main.
+func (q *fakeQueue) commitOnMain(t *testing.T) string {
+	t.Helper()
+	tree := runGitOut(t, q.bare, "rev-parse", "main^{tree}")
+	return runGitOut(t, q.bare, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", "main", "-m", "a commit without a number")
 }
 
 func (q *fakeQueue) line(t *testing.T) lineState {
@@ -206,7 +217,14 @@ func (q *fakeQueue) finish(t *testing.T, sub submission, id int) {
 			sub.drop()
 		} else {
 			conclusion, log = "failure", "TBD-STALE: "+result.stale
-			sub.overtaken(result.stale, q.gh, "owner/repo", q.stderr)
+			if q.beforeGivingUp != nil {
+				q.beforeGivingUp(sub)
+			}
+			if !q.cannotGiveUp {
+				if _, err := sub.overtaken(result.stale, q.gh, "owner/repo", q.stderr); err != nil {
+					t.Error(err)
+				}
+			}
 		}
 	} else {
 		conclusion, log = "failure", "--- FAIL: TestExample"
@@ -264,9 +282,7 @@ func TestAnOvertakenChangeLandsWithItsNumber(t *testing.T) {
 	checks := 0
 	q.beforeLanding = func(submission) bool {
 		if checks++; checks <= 3 {
-			tree := runGitOut(t, q.bare, "rev-parse", "main^{tree}")
-			revert := runGitOut(t, q.bare, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", "main", "-m", "a commit without a number")
-			runGitOut(t, q.bare, "update-ref", "refs/heads/main", revert)
+			runGitOut(t, q.bare, "update-ref", "refs/heads/main", q.commitOnMain(t))
 		}
 		return true
 	}
@@ -275,6 +291,73 @@ func TestAnOvertakenChangeLandsWithItsNumber(t *testing.T) {
 	}
 	if !slices.Equal(q.landed, []int{1}) || checks != 4 {
 		t.Errorf("landed %v after %d checks, want 1 after 4", q.landed, checks)
+	}
+}
+
+func TestTheTerminalGivesUpAStaleCommitWhenTheRunCouldNot(t *testing.T) {
+	t.Parallel()
+	q := newFakeQueue(t)
+	q.cannotGiveUp = true
+	checks := 0
+	q.beforeLanding = func(submission) bool {
+		if checks++; checks == 1 {
+			runGitOut(t, q.bare, "update-ref", "refs/heads/main", q.commitOnMain(t))
+		}
+		return true
+	}
+	if codes := q.land(t, q.terminal(t, "a")); codes[0] != core.ExitOK || checks != 2 || !slices.Equal(q.landed, []int{1}) {
+		t.Fatalf("exit code = %v after %d checks, landed %v\n%s", codes, checks, q.landed, q.stderr)
+	}
+}
+
+func TestOnlyOneTerminalOfAChangeSubmitsItAgain(t *testing.T) {
+	t.Parallel()
+	for name, stale := range map[string]bool{"its own commit was given up": true, "it still waited for its turn": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			q := newFakeQueue(t)
+			l := q.terminal(t, "a")
+			first, err := l.join(0, submission{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mine, last := l.submission(first), submission{}
+			if stale {
+				last = mine
+			}
+			const other = "0123456789abcdef"
+			if err := mine.updateLine(func(line core.Line, now int64) core.Line {
+				return line.Overtaken(1, mine.sha, false, now).Submit(1, other, now)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if again, err := l.join(1, last); err != nil || again.Outcome != core.JoinTaken {
+				t.Errorf("outcome %v, error %v", again.Outcome, err)
+			}
+			if left := q.line(t); !left.line.Submitted(1, other) {
+				t.Errorf("the other terminal lost its submission: %+v", left)
+			}
+		})
+	}
+}
+
+func TestAWithdrawnChangeIsNotSubmittedAgain(t *testing.T) {
+	t.Parallel()
+	q := newFakeQueue(t)
+	checks := 0
+	q.beforeLanding = func(submission) bool {
+		if checks++; checks == 1 {
+			runGitOut(t, q.bare, "update-ref", "refs/heads/main", q.commitOnMain(t))
+		}
+		return true
+	}
+	q.beforeGivingUp = func(sub submission) { runGitOut(t, q.bare, "update-ref", "-d", "refs/heads/"+sub.branch) }
+	terminal := q.terminal(t, "a")
+	if codes := q.land(t, terminal); codes[0] != core.ExitViolation || checks != 1 || q.landed != nil {
+		t.Fatalf("exit code = %v after %d checks, landed %v\n%s", codes, checks, q.landed, q.stderr)
+	}
+	if !strings.Contains(q.stderr.String(), "取り下げ") {
+		t.Errorf("nobody says that the change was withdrawn:\n%s", q.stderr)
 	}
 }
 
