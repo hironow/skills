@@ -3,6 +3,7 @@ package core
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -45,6 +46,9 @@ func (s *evalState) spend(size int) bool {
 // judgeCommand judges a command as it is written, and once more for each value
 // that the script gives to its variables, the last value first.
 func (s *evalState) judgeCommand(ev ScriptEvent) {
+	if s.codeDepth > 0 && !s.spend(16) {
+		return
+	}
 	for _, a := range ev.Assignments {
 		s.assign(a)
 	}
@@ -136,7 +140,49 @@ func (s *evalState) valuesOf(e Expansion) [][]string {
 	if e.Fallback != nil {
 		values = append(values, e.Fallback)
 	}
+	if e.Name == "@" || e.Name == "*" {
+		return append(values, s.arguments...)
+	}
+	if position, err := strconv.Atoi(e.Name); err == nil {
+		for _, a := range s.arguments {
+			if 0 < position && position <= len(a) {
+				values = append(values, a[position-1:position])
+			}
+		}
+	}
 	return append(values, s.values[e.Name]...)
+}
+
+func (s *evalState) addArguments(words []Word) {
+	arguments := make([]string, len(words))
+	for i, w := range words {
+		arguments[i] = w.Value
+	}
+	s.arguments = append(slices.Clip(s.arguments), arguments)
+}
+
+// callFunction judges the body of a function with the arguments of a call.
+// Code that is judged later, such as a substitution in the body, sees the
+// arguments of every call.
+func (s *evalState) callFunction(body []ScriptEvent, args []Word) {
+	if s.codeDepth == maxCodeDepth {
+		s.runsUnseenCode = true
+		return
+	}
+	outer := s.arguments
+	s.arguments = nil
+	s.addArguments(args)
+	call := s.arguments
+	frame := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
+	s.codeDepth++
+	s.walkEvents(body)
+	s.codeDepth--
+	s.cwd, s.cwdUnresolved, s.cdCount = frame.cwd, frame.unresolved, frame.cdCount
+	s.arguments = slices.Concat(call, outer)
+	if len(s.arguments) > maxVariableValues {
+		s.runsUnseenCode = true
+		s.arguments = s.arguments[:maxVariableValues]
+	}
 }
 
 func (s *evalState) countRounds(words []Word) int {

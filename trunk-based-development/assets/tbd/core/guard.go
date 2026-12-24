@@ -49,6 +49,7 @@ const (
 	EventBranchEnter
 	EventBranchExit
 	EventAssign
+	EventDefine
 )
 
 type ScriptEvent struct {
@@ -56,6 +57,7 @@ type ScriptEvent struct {
 	Words       []Word
 	Redirects   []Redirect
 	Assignments []Assignment
+	Body        []ScriptEvent
 }
 
 type ScriptFacts struct {
@@ -241,6 +243,8 @@ type evalState struct {
 	xargsCommands    [][]Word
 	mayRunElsewhere  bool
 	values           map[string][][]string
+	functions        map[string][]ScriptEvent
+	arguments        [][]string
 }
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
@@ -252,6 +256,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		seenDirs:       make(map[string]bool),
 		seenRemotes:    make(map[RemoteBranchKey]bool),
 		values:         make(map[string][][]string),
+		functions:      make(map[string][]ScriptEvent),
 		runsUnseenCode: in.Script.HasUnseenCode,
 	}
 }
@@ -294,6 +299,8 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			for _, a := range ev.Assignments {
 				s.assign(a)
 			}
+		case EventDefine:
+			s.functions[ev.Words[0].Value] = ev.Body
 		case EventSubshellEnter:
 			subshells = append(subshells, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
 		case EventSubshellExit:
@@ -399,6 +406,9 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		s.runsUnseenCode = true
 	}
 	args := ev.Words[idx+1:]
+	if body, ok := s.functions[cmd.Value]; ok {
+		s.callFunction(body, args)
+	}
 	name := s.nameCommand(ev.Words[idx:])
 	switch name {
 	case "git":
@@ -457,6 +467,14 @@ func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
 		s.texts = append(s.texts, strings.ReplaceAll(joinWords(args, wordValue), `\n`, "\n"))
 	case "source", ".":
 		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
+	case "set":
+		if i := slices.IndexFunc(args, func(w Word) bool { return w.Value == "--" }); i >= 0 {
+			s.addArguments(args[i+1:])
+		}
+	case "shift":
+		if n := len(s.arguments); n > 0 && len(s.arguments[n-1]) > 0 {
+			s.arguments = append(s.arguments, s.arguments[n-1][1:])
+		}
 	case "trap":
 		s.judgeShellCode(operands(args)[:min(1, len(operands(args)))])
 	default:

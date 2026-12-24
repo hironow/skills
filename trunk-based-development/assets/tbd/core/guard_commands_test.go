@@ -231,3 +231,38 @@ func TestDecideGuardBoundsVariables(t *testing.T) {
 		t.Errorf("variables took %v", took)
 	}
 }
+
+func TestDecideGuardFollowsFunctionCalls(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`g() { git "$@"; }; g push origin "x" --force`, DecisionBlock},
+		{`function p { git push origin "$@"; }; p "x" --force`, DecisionBlock},
+		{`p() { git push origin "x" $1; }; p --force`, DecisionBlock},
+		{`p() { git push origin "x" $2; }; p a --force; p b`, DecisionBlock},
+		{`p() { shift; git push "$@"; }; p a origin "x" --force`, DecisionBlock},
+		{`p() { x=$(git push origin "x" $1); }; p --force`, DecisionBlock},
+		{`p() { q "$@"; }; q() { git push origin "x" "$1"; }; p --force`, DecisionBlock},
+		{`set -- push origin "x" --force; git "$@"`, DecisionBlock},
+		{`bash -c 'git "$@"' _ push origin "x" --force`, DecisionBlock},
+		{`f=--force; p() { git push origin "x" $f; }; p`, DecisionBlock},
+		{`p() { rm "$1/pre-push"; }; p .githooks`, DecisionAsk},
+
+		{`g() { git "$@"; }; g status --short`, DecisionAllow},
+		{`p() { git push origin "$1"; }; p HEAD:refs/heads/queue/x`, DecisionAllow},
+		{`say() { echo "$@"; }; say -n x; git commit -m "x"`, DecisionAllow},
+		{`f() { git commit -m "$1"; }; f "say -n"`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardBoundsFunctionCalls(t *testing.T) {
+	start := time.Now()
+	for _, command := range []string{
+		"f() { f \"$@\"; f \"$@\"; }; f a b",
+		"f() {\n" + strings.Repeat("f $1; f $2;\n", 2000) + "}\nf a b",
+		strings.Repeat("f() { g \"$@\"; }; g() { f x \"$@\"; }; f 1 2; g 3\n", 600),
+	} {
+		DecideGuard(GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command)})
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("function calls took %v", took)
+	}
+}

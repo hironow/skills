@@ -70,7 +70,7 @@ func (s *evalState) judgeOperandCommand(name string, args []Word) {
 	case "--":
 		words = words[1:]
 	case "sh", "bash", "zsh", "fish", "dash", "ksh":
-		if shellCode(words[1:]) == nil {
+		if code, _ := shellCode(words[1:]); code == nil {
 			return
 		}
 	}
@@ -118,9 +118,12 @@ func (s *evalState) noteUnread(code []Word) {
 }
 
 func (s *evalState) judgeShell(args []Word) {
-	code := shellCode(args)
+	code, operands := shellCode(args)
 	if code != nil {
+		outer := s.arguments
+		s.addArguments(operands[min(1, len(operands)):])
 		s.judgeShellCode(code)
+		s.arguments = outer
 	}
 	valueNext := false
 	for _, a := range args {
@@ -153,8 +156,8 @@ func (s *evalState) judgeShell(args []Word) {
 }
 
 // shellCode returns the code that a shell takes with -c: its first operand
-// after all of its options.
-func shellCode(args []Word) []Word {
+// after all of its options. The operands after it are $0, $1 and so on.
+func shellCode(args []Word) (code, operands []Word) {
 	takesCode, valueNext := false, false
 	for i, a := range args {
 		v := a.Value
@@ -163,7 +166,7 @@ func shellCode(args []Word) []Word {
 		case valueNext:
 			valueNext = false
 		case isCommand:
-			return []Word{{Value: code, HasExpansion: a.HasExpansion, HasCmdSubst: a.HasCmdSubst}}
+			return []Word{{Value: code, HasExpansion: a.HasExpansion, HasCmdSubst: a.HasCmdSubst}}, args[i+1:]
 		case v == "--command":
 			takesCode = true
 		case v == "--rcfile" || v == "--init-file":
@@ -173,12 +176,12 @@ func shellCode(args []Word) []Word {
 			takesCode = takesCode || v[0] == '-' && strings.Contains(v, "c")
 			valueNext = strings.ContainsAny(v, "oO")
 		case takesCode:
-			return args[i : i+1]
+			return args[i : i+1], args[i+1:]
 		default:
-			return nil
+			return nil, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // prefixCode returns the code that env -S or rtk, somewhere before the command
@@ -271,7 +274,7 @@ func (s *evalState) judgeRebaseCommands(args []Word) {
 // isUnknownCommand reports whether only the line rules judge a command.
 func isUnknownCommand(name string) bool {
 	switch name {
-	case "eval", "trap", "xargs", "find", "cd", "pushd", "popd", "chown", "chgrp", "install", "ln", "source", ".":
+	case "set", "shift", "eval", "trap", "xargs", "find", "cd", "pushd", "popd", "chown", "chgrp", "install", "ln", "source", ".":
 		return false
 	default:
 		return !isJudgedOperand(name) && !takesNoCommand(name)

@@ -244,9 +244,13 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		}
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: name}}, Redirects: redirs, Assignments: assignments})
 	case *syntax.FuncDecl:
+		body := b.walkStmt(cmd.Body)
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
+		if cmd.Name != nil {
+			out = append(out, ScriptEvent{Kind: EventDefine, Words: []Word{{Value: cmd.Name.Value}}, Body: body})
+		}
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, b.walkStmt(cmd.Body)...)
+		out = append(out, body...)
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	case *syntax.CoprocClause:
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "coproc"}}})
