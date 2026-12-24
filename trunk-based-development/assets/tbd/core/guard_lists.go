@@ -105,10 +105,37 @@ func (s *evalState) listTrackedFiles(args []Word) {
 	if anyLineMatches(flags, patLsFilesChanged) {
 		return
 	}
+	for _, name := range s.trackedRails(specs) {
+		s.list(name)
+	}
+}
+
+// trackedRails returns the guard rails in the index that pathspecs let through.
+func (s *evalState) trackedRails(specs []Word) []string {
+	var names []string
 	for _, file := range s.railsBelow(Word{Value: "."}) {
 		name := strings.TrimPrefix(file.path, "./")
 		if !file.isDir && !strings.HasPrefix(name, ".git/") && isSelected(specs, name) {
-			s.list(name)
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// listDirectory lists the directories of the guard rails that ls prints.
+func (s *evalState) listDirectory(args []Word) {
+	flags, dirs := splitFlags(args, noFlagTakesValue)
+	if !anyLineMatches(flags, `^-[a-zA-Z0-9]*[aA]|^--(almost-)?all$`) {
+		return
+	}
+	if len(dirs) == 0 {
+		dirs = []Word{{Value: "."}}
+	}
+	for _, dir := range dirs {
+		for _, file := range s.railsBelow(dir) {
+			if file.depth == 1 {
+				s.list(path.Base(file.path))
+			}
 		}
 	}
 }
@@ -177,15 +204,16 @@ func extendedPattern(basic string) string {
 	return out.String()
 }
 
-// changeTrees judges a command that changes all that is in a directory.
-func (s *evalState) changeTrees(args []Word) {
-	flags, trees := splitFlags(args, noFlagTakesValue)
-	if !anyLineMatches(flags, patChangesTree) {
+// changeTrees judges a command that changes all that is in a directory when one
+// of its flags matches recursive.
+func (s *evalState) changeTrees(flags []string, trees []Word, recursive string) {
+	if !anyLineMatches(flags, recursive) {
 		return
 	}
 	for _, tree := range trees {
 		for _, dir := range s.all() {
-			if s.holdsRepo(resolvePath(s.goos, dir, slashPath(s.goos, tree.Value))) {
+			changed := resolvePath(s.goos, dir, slashPath(s.goos, tree.Value))
+			if s.holdsRepo(changed) || s.home != "" && changed == s.home+"/.git" {
 				s.writesGuardrail = true
 			}
 		}

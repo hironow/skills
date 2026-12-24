@@ -68,3 +68,29 @@ func TestDecideGuardReadsGitArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideGuardKnowsWhatGitWritesFromAnotherCommit(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`git checkout HEAD~1 .`, DecisionAsk},
+		{`git checkout HEAD~1 -- .`, DecisionAsk},
+		{`git checkout HEAD~1 -- '*.yaml'`, DecisionAsk},
+		{`git restore --source HEAD~1 .`, DecisionAsk},
+		{`git restore --source=HEAD~1 -- ':(glob)**/*.yaml'`, DecisionAsk},
+		{`git update-index --chmod=-x .githooks/pre-push`, DecisionAsk},
+		{`git update-index --skip-worktree .githooks/pre-push`, DecisionAsk},
+		{`git clean -fdx .claude`, DecisionAsk},
+		{`git config include.path /tmp/x`, DecisionBlock},
+		{`git config set includeIf.gitdir:/repo/.path /tmp/x`, DecisionBlock},
+		{`git -c include.path=/tmp/x push`, DecisionBlock},
+
+		{`git checkout HEAD~1 -- docs`, DecisionAllow},
+		{`git checkout HEAD~1 -- '*.md'`, DecisionAllow},
+		{`git restore --source=HEAD~1 -- docs ':!docs/a.md'`, DecisionAllow},
+		{`git restore .`, DecisionAllow},
+		{`git checkout -- .`, DecisionAllow},
+		{`git update-index --refresh`, DecisionAllow},
+		{`git clean -fdx`, DecisionAllow},
+		{`git config --get include.path`, DecisionAllow},
+		{`git config --global include.path ~/.gitconfig.local`, DecisionAllow},
+	})
+}

@@ -130,6 +130,8 @@ func (s *evalState) passFilesOn(name string, args []Word, redirects []Redirect) 
 				s.print(text)
 			}
 		}
+	case "ls":
+		s.listDirectory(args)
 	case "tee":
 		appends := slices.ContainsFunc(args, func(w Word) bool { return w.Value == "-a" || w.Value == "--append" })
 		for _, f := range operands(args) {

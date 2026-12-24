@@ -11,6 +11,9 @@ const (
 	patPatchedFile    = `(?m)^(?:---|\+\+\+|rename to|copy to|\*\*\* (?:Add|Update|Delete) File:|\*\*\* Move to:) +"?([^"\t\r\n]+)`
 	patReadsPatchOnly = `^--(stat|numstat|summary|check)$`
 	patOtherHost      = `^[^/]{2,}:`
+	patCopyValue      = `^-([a-zA-Z]*[eTBMfFiJloPS]|-(exclude|exclude-from|include|include-from|filter|files-from|rsh|rsync-path|temp-dir|compare-dest|copy-dest|link-dest|backup-dir|suffix|bwlimit|port|password-file|log-file|chmod|chown|max-size|min-size|timeout))$`
+	patSedWrites      = `(?:^|[;{}\n0-9$/|,!][gpiI]*)[ \t]*[wW][ \t]+([^\n;}]+)`
+	patSedRuns        = `(?:^|[;{\n0-9$/])[ \t]*e[ \t]+([^\n]+)`
 )
 
 // judgeWriter judges the files that a program writes when its arguments name them.
@@ -33,10 +36,18 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 	case "unzip":
 		if !anyLineMatches(flags, `^-[a-zA-Z]*[lptvzZ]`) {
 			s.writeAllOperands(args)
+			s.extractInto(anyLineMatches(flags, `^-[a-zA-Z]*d`))
+		}
+	case "7z", "7za", "7zr", "7zz":
+		if len(files) > 0 && (files[0].Value == "x" || files[0].Value == "e") {
+			s.writeFlagValues(args, "o")
+			s.extractInto(anyLineMatches(flags, `^-o`))
 		}
 	case "rsync", "scp":
+		flags, files = splitFlags(args, patCopyValue)
 		if len(files) > 0 && !regexp.MustCompile(patOtherHost).MatchString(files[len(files)-1].Value) {
 			s.writeCopies(files)
+			s.changeTrees(flags, files[len(files)-1:], `^--del`)
 		}
 	case "patch":
 		s.writeFlagValues(args, "od", "--output", "--directory")
@@ -117,9 +128,55 @@ func (s *evalState) judgeTar(args []Word) {
 	case anyLineMatches(flags, `^-[a-zA-Z]*x`) || hasFlag(flags, "--extract", "--ext") || hasFlag(flags, "--get", "--get"):
 		s.writeFlagValues(args, "C", "--directory")
 		s.writeAllOperands(args)
+		s.extractInto(anyLineMatches(flags, `^-[a-zA-Z]*C|^--directory`))
 	case !anyLineMatches(flags, `^-[a-zA-Z]*t`) && !hasFlag(flags, "--list", "--li"):
 		s.writeFlagValues(args, "f", "--file")
 	}
+}
+
+// extractInto judges the directory that an archive goes to when no flag names one.
+func (s *evalState) extractInto(isNamed bool) {
+	if !isNamed {
+		s.writeTarget(Word{Value: "."})
+	}
+}
+
+// judgeSedScripts judges the files that the command w of sed writes, and the
+// commands that e runs.
+func (s *evalState) judgeSedScripts(args []Word) {
+	for _, script := range sedScripts(args) {
+		for _, m := range regexp.MustCompile(patSedWrites).FindAllStringSubmatch(script, -1) {
+			for _, dir := range s.all() {
+				file := resolvePath(s.goos, dir, slashPath(s.goos, m[1]))
+				s.writesGuardrail = s.writesGuardrail || s.canBeGuardPath(file)
+			}
+		}
+		for _, m := range regexp.MustCompile(patSedRuns).FindAllStringSubmatch(script, -1) {
+			s.judgeShellCode([]Word{{Value: m[1]}})
+		}
+	}
+}
+
+func sedScripts(args []Word) []string {
+	var scripts, operands []string
+	for i := 0; i < len(args); i++ {
+		v := args[i].Value
+		script, isJoined := strings.CutPrefix(v, "--expression=")
+		switch {
+		case isJoined:
+			scripts = append(scripts, script)
+		case v == "--expression" || strings.HasPrefix(v, "-") && !strings.HasPrefix(v, "--") && strings.HasSuffix(v, "e"):
+			if i++; i < len(args) {
+				scripts = append(scripts, args[i].Value)
+			}
+		case !strings.HasPrefix(v, "-"):
+			operands = append(operands, v)
+		}
+	}
+	if len(scripts) == 0 && len(operands) > 0 {
+		return operands[:1]
+	}
+	return scripts
 }
 
 // writeCopies judges the last operand and the names that the others get when

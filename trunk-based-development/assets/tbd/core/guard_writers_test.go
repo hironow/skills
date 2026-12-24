@@ -100,3 +100,47 @@ func TestDecideGuardKnowsACopyIntoAnotherRepository(t *testing.T) {
 		t.Errorf("DecideGuard(%s) = %s, want ask", command, got)
 	}
 }
+
+func TestDecideGuardKnowsTheFilesThatAScriptOfSedWrites(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`sed -n 'w .githooks/pre-push' /tmp/x`, DecisionAsk},
+		{`sed 's/a/b/w .githooks/pre-push' /tmp/x`, DecisionAsk},
+		{`sed -e p -e '1,3W .githooks/pre-push' /tmp/x`, DecisionAsk},
+		{`sed --expression='$w .tbd/config.yaml' /tmp/x`, DecisionAsk},
+		{`sed '1e rm .githooks/pre-push' /tmp/x`, DecisionAsk},
+
+		{`sed -n '1,5p;w /tmp/y' .githooks/pre-push`, DecisionAllow},
+		{`sed 's/w $x/y/' .githooks/pre-push`, DecisionAllow},
+		{`sed -n '/use .githooks/p' docs/a.md`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardKnowsTheFilesThatAnArchiveOrACopyWrites(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`7z x a.zip -o.githooks`, DecisionAsk},
+		{`cd .githooks && 7z e /tmp/a.zip`, DecisionAsk},
+		{`rsync -a --delete /tmp/x/ .`, DecisionAsk},
+		{`rsync -a --delete-after /tmp/x/ /repo/`, DecisionAsk},
+		{`rm -rf .git`, DecisionAsk},
+		{`rm -rf /repo/.git && git init`, DecisionAsk},
+
+		{`7z a /tmp/a.zip .githooks`, DecisionAllow},
+		{`rsync -a --exclude .githooks src/ dst/`, DecisionAllow},
+		{`rsync -a -f '- .githooks' --exclude-from .githooks src/ dst/`, DecisionAllow},
+		{`rsync -a --delete /tmp/x/ docs/`, DecisionAllow},
+		{`rsync -a /tmp/x/ .`, DecisionAllow},
+		{`rm -rf /tmp/x/.git`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardKnowsTheDirectoryThatEnvEnters(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`env -C .githooks rm pre-push`, DecisionAsk},
+		{`env --chdir=.githooks rm pre-push`, DecisionAsk},
+		{`env --chdir .githooks rm pre-push`, DecisionAsk},
+		{`sudo -D .githooks rm pre-push`, DecisionAsk},
+
+		{`env -C .githooks cat pre-push; rm x`, DecisionAllow},
+		{`env -C docs rm x`, DecisionAllow},
+	})
+}

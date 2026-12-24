@@ -114,11 +114,11 @@ func (s *evalState) judgeRestoredPaths(sub string, args []Word) {
 				return
 			}
 		}
-		s.writeAllOperands(targets[1:])
+		s.restorePaths(targets[1:])
 	case sub == "restore" && (hasFlag(flags, "--source", "--so") || anyLineMatches(flags, `^-[a-zA-Z]*s`)):
 		stagedOnly := hasFlag(flags, "--staged", "--st") || anyLineMatches(flags, `^-[a-zA-Z]*S`)
 		if !stagedOnly || hasFlag(flags, "--worktree", "--w") || anyLineMatches(flags, `^-[a-zA-Z]*W`) {
-			s.writeAllOperands(targets)
+			s.restorePaths(targets)
 		}
 	}
 }
@@ -134,6 +134,32 @@ func (s *evalState) printGitPaths(args []Word) {
 				s.print(".git/" + args[i+1].Value + "\n")
 			}
 		}
+	}
+}
+
+// judgeGitFiles judges a subcommand that writes, lists or names files.
+func (s *evalState) judgeGitFiles(sub string, args []Word) {
+	switch sub {
+	case "rm", "mv", "update-index":
+		s.writeAllOperands(args)
+	case "clean":
+		if flags, files := splitFlags(args, patCleanValue); !anyLineMatches(flags, patCleanShows) {
+			s.writeAllOperands(files)
+		}
+	case "restore":
+		s.judgeRestoredPaths(sub, args)
+	case "rev-parse":
+		s.printGitPaths(args)
+	case "ls-files":
+		s.listTrackedFiles(args)
+	}
+}
+
+// restorePaths judges the files that pathspecs of git name or select.
+func (s *evalState) restorePaths(specs []Word) {
+	s.writeAllOperands(specs)
+	for _, name := range s.trackedRails(specs) {
+		s.writeTarget(Word{Value: name})
 	}
 }
 

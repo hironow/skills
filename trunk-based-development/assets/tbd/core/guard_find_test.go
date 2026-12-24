@@ -58,6 +58,12 @@ func TestDecideGuardKnowsWhatAListOfFilesHolds(t *testing.T) {
 		{`git ls-files | grep -v '\.md$' | xargs rm`, DecisionAsk},
 		{`sed -i s/a/b/ $(git ls-files)`, DecisionAsk},
 
+		{`ls -A | xargs rm -rf`, DecisionAsk},
+		{`rm -rf $(ls -a)`, DecisionAsk},
+
+		{`ls -A | xargs -n1 echo`, DecisionAllow},
+		{`ls | xargs rm -rf`, DecisionAllow},
+		{`ls -A docs | xargs -I{} rm -rf docs/{}`, DecisionAllow},
 		{`git ls-files | wc -l`, DecisionAllow},
 		{`git ls-files | xargs wc -l`, DecisionAllow},
 		{`git ls-files '*.go' | xargs gofmt -w`, DecisionAllow},

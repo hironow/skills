@@ -224,6 +224,22 @@ func shellCode(args []Word) (code, operands []Word) {
 	return nil, nil
 }
 
+// wrapperDirectory returns the directory in which env -C or sudo -D runs the
+// command behind it.
+func wrapperDirectory(goos string, words []Word) (dir Word, ok bool) {
+	for i, w := range words {
+		file, isJoined := strings.CutPrefix(w.Value, "--chdir=")
+		first := commandName(goos, words[0].Value)
+		switch {
+		case isJoined:
+			dir, ok = Word{Value: file, HasExpansion: w.HasExpansion}, true
+		case w.Value == "--chdir" || w.Value == "-C" && first == "env" || w.Value == "-D" && first == "sudo":
+			dir, ok = words[min(i+1, len(words)-1)], true
+		}
+	}
+	return dir, ok
+}
+
 // prefixCode returns the code that env -S or rtk, somewhere before the command
 // at idx, takes as one string.
 func prefixCode(goos string, words []Word, idx int) []Word {

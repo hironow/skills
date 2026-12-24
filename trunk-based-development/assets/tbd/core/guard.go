@@ -132,6 +132,10 @@ const (
 	patConfigWrites     = `^(-e|--(edit|unset|unset-all|add|replace-all|(remove|rename)-section))$`
 	patConfigCommands   = `^(get|set|unset|list|edit|(remove|rename)-section)$`
 	patConfigSections   = `^--(rem|ren)[a-z-]*$`
+	patConfigInclude    = `^(?i:include(if\..*)?\.path)$`
+	patConfigElsewhere  = `^--(global|system)$`
+	patCleanValue       = `^-([a-zA-Z]*e|-exclude)$`
+	patCleanShows       = `^-([a-zA-Z]*n|-dry-run)`
 	patGhValue          = `^(-R|--repo)$`
 	patWorktreeNoBranch = `^(--detach|-[fq]*d[dfq]*)$`
 	patWorktreeValue    = `^(-[fq]*[bB]|--reason)$`
@@ -375,6 +379,11 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.judgeShellCode(code)
 	}
 	s.assignWords(ev.Words[:min(idx, len(ev.Words))])
+	if dir, ok := wrapperDirectory(s.goos, ev.Words[:min(idx, len(ev.Words))]); ok {
+		outer := s.workDirs
+		defer func() { s.workDirs = outer }()
+		s.enterDirectory(dir)
+	}
 	for _, w := range wrappers {
 		s.commands = append(s.commands, w.Value)
 		if w.HasCmdSubst {
@@ -438,7 +447,8 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 	switch name {
 	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
 		s.writeAllOperands(args)
-		s.changeTrees(args)
+		flags, trees := splitFlags(args, noFlagTakesValue)
+		s.changeTrees(flags, trees, patChangesTree)
 	case "cp", "install", "ln":
 		flags, _ := splitFlags(args, noFlagTakesValue)
 		if name == "ln" || name == "cp" && (anyLineMatches(flags, `^-[a-zA-Z]*[ls]`) || hasFlag(flags, "--link", "--l") || hasFlag(flags, "--symbolic-link", "--sy")) {
@@ -453,6 +463,7 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 		}
 	case "sed":
 		s.writeInPlaceFiles(args, "ef")
+		s.judgeSedScripts(args)
 	case "perl":
 		s.writeInPlaceFiles(args, "eE")
 	default:
@@ -615,11 +626,11 @@ func isShellKeyword(w string) bool {
 func wrapperTakesValue(wrapper, flag string) bool {
 	switch wrapper {
 	case "sudo":
-		return len(flag) == 2 && flag[0] == '-' && strings.ContainsRune("ughpCDrtUT", rune(flag[1]))
+		return flag == "--chdir" || len(flag) == 2 && flag[0] == '-' && strings.ContainsRune("ughpCDrtUT", rune(flag[1]))
 	case "doas":
 		return flag == "-u" || flag == "-C"
 	case "env":
-		return flag == "-u" || flag == "-C" || flag == "-S"
+		return flag == "-u" || flag == "-C" || flag == "-S" || flag == "--chdir"
 	case "nice":
 		return flag == "-n"
 	case "timeout":
@@ -755,7 +766,7 @@ func isGitFlagWithValue(flag string) bool {
 
 func (s *evalState) judgeGitSetting(setting string) {
 	name, value, _ := strings.Cut(setting, "=")
-	if strings.EqualFold(name, "core.hooksPath") {
+	if strings.EqualFold(name, "core.hooksPath") || regexp.MustCompile(patConfigInclude).MatchString(name) {
 		s.changesHooksPath = true
 	}
 	s.defineAlias(name, value)
@@ -780,14 +791,10 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		if len(targets) > 0 && targets[0].Value == "branch" {
 			s.createsBranch = true
 		}
-	case "rm", "mv":
-		s.writeAllOperands(args)
 	case "branch", "switch":
 		s.judgeBranchCreation(sub, args, xargsAppends)
 	case "checkout":
 		s.judgeBranchCreation(sub, args, xargsAppends)
-		s.judgeRestoredPaths(sub, args)
-	case "restore":
 		s.judgeRestoredPaths(sub, args)
 	case "fetch", "pull":
 		s.judgeFetch(sub, args)
@@ -804,10 +811,6 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 		s.writesCommitText = true
 	case "apply", "am":
 		s.readsPatch = s.readsPatch || !anyLineMatches(flags, patReadsPatchOnly)
-	case "rev-parse":
-		s.printGitPaths(args)
-	case "ls-files":
-		s.listTrackedFiles(args)
 	case "worktree":
 		s.judgeWorktree(args)
 	case "merge":
@@ -819,6 +822,8 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 			first := slices.IndexFunc(args, func(w Word) bool { return w.Source == targets[1].Source })
 			s.judgeShellCode(args[first:])
 		}
+	default:
+		s.judgeGitFiles(sub, args)
 	}
 }
 
@@ -836,6 +841,7 @@ func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
 	}
 	if len(operands) > 1 {
 		s.defineAlias(operands[0].Value, operands[1].Value)
+		s.changesHooksPath = s.changesHooksPath || regexp.MustCompile(patConfigInclude).MatchString(operands[0].Value) && !anyLineMatches(flags, patConfigElsewhere)
 	}
 	if len(operands) > 0 && strings.EqualFold(operands[0].Value, "core") && anyLineMatches(flags, patConfigSections) {
 		s.changesHooksPath = true
