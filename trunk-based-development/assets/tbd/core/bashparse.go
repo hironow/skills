@@ -793,28 +793,7 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		res.HasOtherExpansion = true
 		b.recordStmts(p.Stmts)
 	case *syntax.ParamExp:
-		res.HasExpansion = true
-		start := buf.Len()
-		buf.WriteByte('$')
-		if p.Param != nil {
-			buf.WriteString(p.Param.Value)
-			if isIndirect := p.Excl && p.Names == 0 && p.Index == nil; !p.Length && (!p.Excl || isIndirect) {
-				res.Expansions = append(res.Expansions, Expansion{
-					Start: start, End: buf.Len(), Name: p.Param.Value, Fallbacks: fallbackTexts(p), Quoted: inDbl,
-					EachField: p.Param.Value == "@" || indexText(p) == "@", IsPlain: isPlainExpansion(p),
-					isIndirect: isIndirect, key: b.expansionText(p),
-				})
-				if p.Exp != nil && (p.Exp.Op == syntax.AssignUnset || p.Exp.Op == syntax.AssignUnsetOrNull) {
-					b.unknownNames = append(b.unknownNames, p.Param.Value)
-					if values := fallbackTexts(p); values != nil {
-						b.fallbackAssigns = append(b.fallbackAssigns, Assignment{Name: p.Param.Value, Words: []Word{{Value: values[0][0]}}})
-					}
-				}
-			} else {
-				res.unknown = append(res.unknown, [2]int{start, buf.Len()})
-			}
-		}
-		b.scanNode(p)
+		b.appendParameter(p, inDbl, buf, res)
 	default:
 		res.HasExpansion = true
 		res.HasOtherExpansion = true
@@ -822,6 +801,31 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		buf.WriteByte('$')
 		b.scanNode(p)
 	}
+}
+
+func (b *astBuilder) appendParameter(p *syntax.ParamExp, inDbl bool, buf *strings.Builder, res *Word) {
+	res.HasExpansion = true
+	start := buf.Len()
+	buf.WriteByte('$')
+	if p.Param != nil {
+		buf.WriteString(p.Param.Value)
+		if isIndirect := p.Excl && p.Names == 0 && p.Index == nil; !p.Length && (!p.Excl || isIndirect) {
+			res.Expansions = append(res.Expansions, Expansion{
+				Start: start, End: buf.Len(), Name: p.Param.Value, Fallbacks: fallbackTexts(p), Quoted: inDbl,
+				EachField: p.Param.Value == "@" || indexText(p) == "@", IsPlain: isPlainExpansion(p),
+				isIndirect: isIndirect, key: b.expansionText(p),
+			})
+			if p.Exp != nil && (p.Exp.Op == syntax.AssignUnset || p.Exp.Op == syntax.AssignUnsetOrNull) {
+				b.unknownNames = append(b.unknownNames, p.Param.Value)
+				if values := fallbackTexts(p); values != nil {
+					b.fallbackAssigns = append(b.fallbackAssigns, Assignment{Name: p.Param.Value, Words: []Word{{Value: values[0][0]}}})
+				}
+			}
+		} else {
+			res.unknown = append(res.unknown, [2]int{start, buf.Len()})
+		}
+	}
+	b.scanNode(p)
 }
 
 // expansionText returns the source of an expansion that is more than a name.
