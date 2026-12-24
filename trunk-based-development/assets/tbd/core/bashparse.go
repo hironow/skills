@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"regexp"
 	"slices"
 	"sort"
@@ -466,7 +467,7 @@ func (b *astBuilder) convertAssigns(assigns []*syntax.Assign) []Assignment {
 			b.unknownNames = append(b.unknownNames, a.Name.Value)
 		}
 		out = append(out, Assignment{
-			Name: a.Name.Value, Words: words, Appends: a.Append, IsMaybe: b.maybeDepth > 0,
+			Name: a.Name.Value, Words: words, Appends: a.Append, isList: a.Array != nil, IsMaybe: b.maybeDepth > 0,
 			Replaces: b.branchDepth == 0 && a.Index == nil && !a.Naked && !b.isReadonly[a.Name.Value] && !slices.ContainsFunc(words, isComputed),
 		})
 	}
@@ -990,9 +991,34 @@ func (b *astBuilder) scanNode(node syntax.Node) {
 		case *syntax.ProcSubst:
 			b.recordStmts(x.Stmts)
 			return false
+		case *syntax.LetClause:
+			for _, expr := range x.Exprs {
+				b.noteCalculated(expr)
+			}
+		case *syntax.BinaryArithm:
+			switch x.Op {
+			case syntax.Eql, syntax.Neq, syntax.Leq, syntax.Geq:
+			default:
+				if strings.HasSuffix(x.Op.String(), "=") {
+					b.noteCalculated(x.X)
+				}
+			}
+		case *syntax.UnaryArithm:
+			if x.Op == syntax.Inc || x.Op == syntax.Dec {
+				b.noteCalculated(x.X)
+			}
 		}
 		return true
 	})
+}
+
+// noteCalculated records that arithmetic gives a variable its value. The
+// expression is its name, or a quoted text that starts with it.
+func (b *astBuilder) noteCalculated(expr syntax.ArithmExpr) {
+	if w, ok := expr.(*syntax.Word); ok {
+		name := regexp.MustCompile(`^[A-Za-z_]\w*`).FindString(b.convertParts(w.Parts).Value)
+		b.unknownNames = append(b.unknownNames, cmp.Or(name, anyName))
+	}
 }
 
 func isLiteral(w *syntax.Word) bool {

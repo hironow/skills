@@ -34,6 +34,7 @@ type Assignment struct {
 
 	isReference bool
 	isText      bool
+	isList      bool
 }
 
 const (
@@ -193,7 +194,7 @@ func (s *evalState) assign(a Assignment) {
 			}
 		case a.Appends && len(before) > 0:
 			for _, old := range before[max(0, len(before)-maxAppendedValues):] {
-				s.addValue(a.Name, appendFields(old, fields))
+				s.addValue(a.Name, appendFields(old, fields, a.isList))
 			}
 		default:
 			s.addValue(a.Name, fields)
@@ -218,11 +219,13 @@ func withoutUnknown(words []Word) []string {
 	return values
 }
 
-func appendFields(old, added []string) []string {
-	if len(old) == 1 && len(added) == 1 {
-		return []string{old[0] + added[0], old[0] + " " + added[0]}
+// appendFields returns what a+=(b) gives, or a+=b, which makes the text of the
+// first element longer.
+func appendFields(old, added []string, isList bool) []string {
+	if isList || len(old) == 0 {
+		return slices.Concat(old, added)
 	}
-	return slices.Concat(old, added)
+	return slices.Concat([]string{old[0] + strings.Join(added, " ")}, old[1:])
 }
 
 func (s *evalState) addValue(name string, fields []string) {

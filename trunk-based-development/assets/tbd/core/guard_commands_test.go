@@ -649,6 +649,9 @@ func TestDecideGuardKnowsTheTargetOfAKnownVariable(t *testing.T) {
 		{`D=$(printf '%s/pre-push' .githooks); rm "$D"`, DecisionAsk},
 		{`true && F=${F:---force}; git push origin "x" $F`, DecisionBlock},
 		{`F=; F=${F:---force}; git push origin "x" $F`, DecisionBlock},
+		{`F=--f; F+=orce; git push origin "x" "$F"`, DecisionBlock},
+		{`a=(x); a+=(--force); git push origin "${a[@]}"`, DecisionBlock},
+		{`a=(--f y); a+=orce; git push origin "${a[@]}"`, DecisionBlock},
 		{`cd "$D" || cd sub; rm "${D:-.githooks}/x"`, DecisionAsk},
 		{`D=/tmp/x; export "D=$X"; rm -rf "$D"; ls .githooks`, DecisionAsk},
 		{`D=/tmp/x; export "$N=.githooks"; rm -rf "$D"`, DecisionAsk},
@@ -668,5 +671,12 @@ func TestDecideGuardKnowsTheTargetOfAKnownVariable(t *testing.T) {
 		{`for d in /tmp .githooks; do cd "$d"; done; rm pre-push`, DecisionAsk},
 		{`for D; do rm "$D/x"; done; ls .githooks`, DecisionAsk},
 		{`declare -n D=E; E=.githooks; rm "$D/pre-push"`, DecisionAsk},
+		{`D=/tmp; cd .githooks; let D=1; rm "$D/x"`, DecisionAsk},
+		{`D=/tmp; cd .githooks; let "D=1"; rm "$D/x"`, DecisionAsk},
+		{`D=/tmp; cd .githooks; ((D=1)); rm "$D/x"`, DecisionAsk},
+		{`D=/tmp; cd .githooks; ((D++)); rm "$D/x"`, DecisionAsk},
+		{`D=/tmp; cd .githooks; echo $((D+=1)); rm "$D/x"`, DecisionAsk},
+		{`D=/tmp; cd .githooks; for ((D=0; D<3; D++)); do rm "$D/x"; done`, DecisionAsk},
+		{`D=/tmp; n=1; if ((n == 1)); then cp README.md "$D/a"; fi; ls .githooks`, DecisionAllow},
 	})
 }
