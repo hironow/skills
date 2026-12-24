@@ -91,10 +91,13 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 
 // judgeForms judges a command once for each combination of values.
 func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
-	start, end := s.workDirs, s.workDirs
+	start, end, outer := s.workDirs, s.workDirs, s.guessesOutput
+	defer func() { s.guessesOutput = outer }()
 	if idx, _ := findCommand(s.goos, ev.Words); !forms.isAll && idx < len(ev.Words) && (ev.Words[idx].HasExpansion || isJudgedOperand(ev.Words[idx].Value)) {
 		s.exceedsLimit = true
 	}
+	s.guessesOutput = slices.ContainsFunc(ev.Words, s.holdsGuess)
+	guesses := s.guessesOutput
 	for round := range forms.rounds {
 		if !s.spend(judgeCost + forms.size(ev, round)) {
 			return
@@ -111,6 +114,7 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 			}
 		}
 		s.workDirs = start
+		s.guessesOutput = guesses
 		s.noteFilledText(filled.Words)
 		s.judgeOnce(filled)
 		if round == 0 {
@@ -119,6 +123,14 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 		end = end.or(s.workDirs)
 	}
 	s.workDirs = end
+}
+
+// holdsGuess reports whether a word holds the output of a program that the guard
+// does not run. The guard then knows the words of the output, but not their order.
+func (s *evalState) holdsGuess(w Word) bool {
+	return slices.ContainsFunc(w.Expansions, func(e Expansion) bool {
+		return e.isOutput && !s.knownOutputs[e.Name] || s.unknownNames[e.Name] && len(s.valuesOf(e)) > 0 && !s.isLoopWord[e.Name]
+	})
 }
 
 // fillHeredocs adds the texts that here-documents have with the values of their

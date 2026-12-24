@@ -107,3 +107,19 @@ func TestDecideGuardSeesEachCallOfAFunction(t *testing.T) {
 		checkGuardCases(t, []guardCase{{script, DecisionAsk}})
 	}
 }
+
+func TestDecideGuardKnowsThatAProgramCanChangeTheOrderOfItsOutput(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`set -- $(echo a .githooks/pre-push | awk '{print $2}'); rm "$1"`, DecisionAsk},
+		{`set -- b; set -- $(echo a .githooks/pre-push | awk '{print $2}'); rm "$1"`, DecisionAsk},
+		{`set -- a $(echo a .githooks/pre-push | cut -d' ' -f2); rm "$2"`, DecisionAsk},
+		{`x=$(echo a .githooks/pre-push | awk '{print $2}'); set -- $x; rm "$1"`, DecisionAsk},
+		{`f() { rm "$1"; }; f $(echo a .githooks/pre-push | awk '{print $2}')`, DecisionAsk},
+		{`bash -c 'rm "$1"' _ $(echo a .githooks/pre-push | awk '{print $2}')`, DecisionAsk},
+
+		{`set -- $(echo a .githooks/pre-push); rm "$1"`, DecisionAllow},
+		{`set -- $(echo a b | awk '{print $2}') .githooks/pre-push; cat "$2"`, DecisionAllow},
+		{`f() { rm "$1"; }; f a; cat .githooks/pre-push`, DecisionAllow},
+		{`f() { cat "$1"; }; f $(echo a .githooks/pre-push | awk '{print $2}')`, DecisionAllow},
+	})
+}

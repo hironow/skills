@@ -352,6 +352,7 @@ type evalState struct {
 	hasOwnInput      bool
 	passesInput      bool
 	knowsArguments   bool
+	guessesOutput    bool
 	dropsPatterns    bool
 	openBodies       int
 	isLoopWord       map[string]bool

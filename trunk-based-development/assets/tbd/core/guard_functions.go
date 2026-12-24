@@ -73,7 +73,7 @@ func isCalledByShell(name string) bool {
 // areArgumentsKnown reports whether the run decides nothing about the arguments
 // of a call but which files a pattern names, and how many they are.
 func (s *evalState) areArgumentsKnown(args []Word) bool {
-	return !slices.ContainsFunc(args, func(w Word) bool {
+	return !s.guessesOutput && !slices.ContainsFunc(args, func(w Word) bool {
 		return w.HasExpansion && !isOnlyPattern(w) || s.dropsPatterns && hasPattern(w.Value)
 	})
 }
