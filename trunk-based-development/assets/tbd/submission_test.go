@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,7 +68,30 @@ func (r submittedRepo) setRun(t *testing.T, status, conclusion string) {
 	writeFile(t, r.refs, fmt.Sprintf(`[{"ref":"refs/heads/%s","object":{"sha":%q}}]`, r.branch, r.verified), 0o600)
 }
 
+var sharedSubmissionGH struct {
+	sync.Once
+	submissionGH
+}
+
 func newSubmissionGH(t *testing.T) submissionGH {
+	t.Helper()
+	sharedSubmissionGH.Do(func() {
+		gh, name := makeSubmissionGH(t), func(s string) string { return filepath.Join(sharedDir, "submission", s) }
+		gh.made = gh.made.copyTo(t, name("work"), name("remote.git"))
+		bin := name(filepath.Base(gh.bin))
+		if err := os.Rename(gh.bin, bin); err != nil {
+			t.Fatal(err)
+		}
+		gh.bin = bin
+		sharedSubmissionGH.submissionGH = gh
+	})
+	if sharedSubmissionGH.bin == "" {
+		t.Fatal("another test could not make the repository or the fake gh")
+	}
+	return sharedSubmissionGH.submissionGH
+}
+
+func makeSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
 	made, now := newQueueLandRepo(t), time.Now().Unix()
 	if err := updateLine(made.dir, "queue/", func(l core.Line, _ []string) core.Line {

@@ -308,6 +308,7 @@ func TestTheSameCommitIsSubmittedAgainAfterAnEarlierChangeLeft(t *testing.T) {
 }
 
 func TestPatchIDTellsChangesApart(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	file := filepath.Join(repo, "f")
 	commit := func(content, date string) string {

@@ -217,6 +217,7 @@ func setupShimFixture(t *testing.T) (tmp, repo, fakeBin, payloadPath, payloadSHA
 }
 
 func TestShimTBDContract(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell shim test")
 	}

@@ -43,6 +43,7 @@ func patchesOf(l core.Line) []string {
 }
 
 func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
+	t.Parallel()
 	repo, _ := newLineRepo(t)
 	got, err := readLine(repo, "queue/")
 	if err != nil || got.commit != "" || got.line.Next != 1 {
@@ -54,6 +55,7 @@ func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
 }
 
 func TestUpdateLineKeepsWhatAnotherWriterWroteMeanwhile(t *testing.T) {
+	t.Parallel()
 	repo, bare := newLineRepo(t)
 	other := filepath.Join(t.TempDir(), "other")
 	runGitOut(t, "", "clone", "--quiet", bare, other)
@@ -85,6 +87,7 @@ func TestUpdateLineKeepsWhatAnotherWriterWroteMeanwhile(t *testing.T) {
 }
 
 func TestUpdateLineWritesNothingWhenNothingChanges(t *testing.T) {
+	t.Parallel()
 	repo, bare := newLineRepo(t)
 	if err := updateLine(repo, "merge-queue/", func(l core.Line, _ []string) core.Line { return l.Leave(1, lineTestSHA) }); err != nil {
 		t.Fatal(err)
@@ -95,6 +98,7 @@ func TestUpdateLineWritesNothingWhenNothingChanges(t *testing.T) {
 }
 
 func TestUpdateLineReportsAPushThatIsNotARace(t *testing.T) {
+	t.Parallel()
 	repo, bare := newLineRepo(t)
 	writeFile(t, filepath.Join(bare, "hooks/update"), "#!/bin/sh\necho 'no right to write' >&2\nexit 1\n", 0o755)
 	calls := 0
@@ -108,6 +112,7 @@ func TestUpdateLineReportsAPushThatIsNotARace(t *testing.T) {
 }
 
 func TestReadLineRefusesAStateItDoesNotKnow(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct{ message, want string }{
 		"newer": {`{"version":2,"next":1,"changes":[]}`, "tbd を更新"},
 		"other": {"not json", core.LineRef},
