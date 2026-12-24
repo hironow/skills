@@ -1,5 +1,5 @@
 # id	対処
-existing-ci	この workflow の検査を残すなら、tbd-queue から呼ぶ（workflow_call を足し、tbd-verify の needs に入れる）か、.tbd/config.yaml の build.cmd に移して git rm する。trunk への push で動かすもの（スキャン、デプロイ）は workflow_dispatch を足して postland_workflows に並べる。pull_request の trigger は外す
+existing-ci	この workflow の検査を残すなら、tbd-queue から呼ぶ（workflow_call を足し、build の needs に入れる）か、.tbd/config.yaml の build.cmd に移して git rm する。trunk への push で動かすもの（スキャン、デプロイ）は workflow_dispatch を足して postland_workflows に並べる。pull_request の trigger は外す
 concurrency-workflow-name	tbd-queue から呼ぶと github.workflow は呼び出し元の名前になり、呼ばれた workflow どうしが同じ group で取り消し合う。group を workflow ごとの固定の名前にする
 hook-overlap	tbd init は .githooks に TBD の hook を置き、git が hook を探す場所を .githooks にする。この hook は動かなくなるか、TBD の hook と重なる。中の検査は .tbd/config.yaml の build.local_cmd か build.cmd に移し、同じ検査が二重に走らないようにする
 pr-bot	PR を作る bot は、PR を止めた TBD では動かない。続け方を人に聞く。Dependabot をやめるなら導入コミットで git rm する

@@ -113,7 +113,7 @@ Name a single issue in a commit that needs approval so the bot asks in one place
 
 A person approves in one of two ways:
 
-- **On GitHub (queue mode).** Land as usual. CI keeps the queue entry and posts on the referenced issue. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs the queue (immediately or when a running check ends) and the commit lands. Bots and logins listed in `policy.agent_logins` never count.
+- **On GitHub (queue mode).** Land as usual. When every check has passed, CI keeps the queue entry and posts on the referenced issue; a commit whose check fails is rejected without asking. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs `tbd-verify` (immediately or when a running check ends), not the build, and the commit lands. Bots and logins listed in `policy.agent_logins` never count.
 - **In their own terminal.** `git commit --amend --no-edit --trailer "Reviewed-by: Name <email>"` (plus `--trailer "TBD-Large-Change: <reason>"` for size), then land. This is the only way in `direct` mode.
 
 **Test changes.** Deleting test files (`policy.test_paths`) or adding skip markers (`policy.skip_patterns`) requires `TBD-Test-Change: <reason>`. The daily audit lists those commits for human review.
@@ -181,7 +181,7 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
    Defaults: `mode` auto-detects `queue` when the rulesets API succeeds (else `direct`); `runs-on` defaults to `ubuntu-latest`. `tbd init` writes `.tbd/config.yaml`, `.tbd/tbd.lock`, `.tbd/bin/{tbd,ensure-gh}`, `.tbd/{flags,quarantine,checkpoints.txt,badge.svg}`, `.githooks/{commit-msg,pre-push}`, `.github/workflows/tbd-*.yaml`, merges `.claude/settings.json` (no `jq` needed), and runs `tbd setup`.
 4. **Fit to the repository.**
    - Edit `.tbd/config.yaml` (strict YAML, schema v1, RE2 regex arrays; unknown keys, duplicate keys, and invalid regexes fail with exit `2`): set `build.cmd`, `build.local_cmd`, optional `build.local_check`, `build.postland_cmd`, `build.skip_paths`, `build.include_paths`, `policy.sensitive_paths`, `postland_workflows` (workflows that must run after fast-forward; each needs `workflow_dispatch`), and `repo_files` (repository-owned scripts inside `.tbd/bin/`).
-   - Add toolchain setup at the `TODO(tbd-setup)` markers in `tbd-queue.yaml` and `tbd-trunk.yaml`.
+   - Add toolchain setup at the `TODO(tbd-setup)` markers in `tbd-queue.yaml` and `tbd-trunk.yaml`. In `tbd-queue.yaml` change only the `build` job. To check in parallel, add jobs like it, and name each in the `needs`, the `Every check passed` step and the `flaky` and `judged` outputs of `tbd-verify`.
    - Remove redundant legacy CI workflows (`git rm`) whose checks now run inside `tbd-queue`.
    - Put the badge line from the `tbd init` output in the root README, directly under its title. This is the default; leave it out only when the user says so.
    - Verify `bash .tbd/bin/tbd build local` passes.
@@ -200,8 +200,8 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 
 ### Existing CI, hooks, and protection (B)
 
-- **Workflow called from the queue (`existing-ci`):** add `workflow_call:` to its `on:`, give its `concurrency` group a fixed name (not `github.workflow`), and call it after a `build-needed` job running `bash .tbd/bin/tbd build-needed`. Pass the outputs to `bash .tbd/bin/tbd called-checks "$BUILD" "$CI"` inside `tbd-verify`, in a step after Build with `id: called` and `if: always()`, and set `tbd-verify.outputs.judged` to `(steps.policy.outputs.judged == 'true' || steps.build.outputs.judged == 'true') && steps.called.outputs.judged == 'true'`.
-- **External check (GitHub App):** grant `checks: read`, add a step after Build with `id: external` running `bash .tbd/bin/tbd external-check <app-id> "<check-name>" <minutes>` (refuses GitHub Actions App ID `15368`), and set `tbd-verify.outputs.judged` to `(steps.policy.outputs.judged == 'true' || steps.build.outputs.judged == 'true') && (steps.external.outcome == 'skipped' || steps.external.outputs.judged == 'true')`.
+- **Workflow called from the queue (`existing-ci`):** add `workflow_call:` to its `on:`, give its `concurrency` group a fixed name (not `github.workflow`), and call it after a `build-needed` job running `bash .tbd/bin/tbd build-needed`. Add both jobs to the `needs` of the `build` job, set its `if` to `${{ always() && !github.event.deleted }}`, run `bash .tbd/bin/tbd called-checks "$BUILD" "$CI"` (`BUILD` is the `build` output of `build-needed`, `CI` the `result` of the called job) in a step after Build with `id: called` and `if: always()`, and set `build.outputs.judged` to `steps.build.outputs.judged == 'true' && steps.called.outputs.judged == 'true'`.
+- **External check (GitHub App):** in the `build` job, add `checks: read` to `permissions`, run `bash .tbd/bin/ensure-gh`, raise `timeout-minutes` by the check's minutes, and add a step after Build with `id: external` and `GH_TOKEN` running `bash .tbd/bin/tbd external-check <app-id> "<check-name>" <minutes>` (refuses GitHub Actions App ID `15368`), and set `build.outputs.judged` to `steps.build.outputs.judged == 'true' && (steps.external.outcome == 'skipped' || steps.external.outputs.judged == 'true')`.
 - **Post-land workflows:** add `workflow_dispatch` and list each workflow filename in `postland_workflows` in `.tbd/config.yaml`.
 - **Hooks (`hook-overlap`):** move checks into `build.local_cmd` or `build.cmd` so `pre-push` does not run them twice.
 - **Trunk protection:** remove classic required checks or rulesets blocking fast-forward after `tbd apply-github` makes `tbd-verify` required.
