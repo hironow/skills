@@ -224,7 +224,7 @@ v2 does not include `migrate.sh` or `.tbd/config` auto-conversion. Convert in on
 Upgrade a v2 repository in one commit, because the `tbd-*.yaml` workflows and the binary rely on each other's version:
 
 1. From a clean checkout, run `bash .tbd/bin/tbd upgrade X.Y.Z` with the newest version ("Start here" says where the releases are). It checks the release against its lock, replaces the lock and the parts together, keeps the repository's own changes, runs `drift`, and lists what is left to do. It never commits or pushes. A release older than `0.1.0-rc.4` has no `upgrade`: there, get the new binary and its `tbd.lock` as in "Start here", and run that binary in the repository: `"$dir/tbd-linux-amd64" upgrade --lock "$dir/tbd.lock"`.
-   - Exit `0`: upgraded. Exit `1`: conflicts or drift are left. Exit `2`: it stopped, and nothing changed.
+   - Exit `0`: upgraded. Exit `1`: conflicts or drift are left, or writing failed half-way; the output says which, and how to undo it. Exit `2`: it stopped, and nothing changed.
 2. Resolve each conflict that it names so that both the release's change and the repository's own survive, then run `bash .tbd/bin/tbd drift`. `drift` cannot tell a stale workflow from a fitted one, so also read the printed difference between each workflow and its template: only the repository's own changes belong in it.
 3. Run the repository's own checks, and land the lock and the parts as one commit with a person's approval. Then an admin runs `tbd apply-github` when the release changed the GitHub settings, every clone runs `tbd setup`, and every machine updates its installed copy of this skill.
 

@@ -139,13 +139,27 @@ func mergeTexts(ours, base, theirs []byte) (merged []byte, clean bool, err error
 	return res.stdout, true, nil
 }
 
-// diffFromTemplate shows how a file of the target differs from its template. It needs scratch, a folder of its own.
-func diffFromTemplate(target, scratch, path string, template []byte) ([]byte, error) {
-	here, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(path))) //nolint:gosec // G304: a template's path
+// diffFromTemplate shows how a file of the target differs from its template. A link is shown as git stores it: what it
+// points to may be private.
+func diffFromTemplate(target, path string, template []byte) ([]byte, error) {
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	here, err := root.ReadFile(filepath.FromSlash(path))
+	if link, linkErr := root.Readlink(filepath.FromSlash(path)); linkErr == nil {
+		here, err = []byte(link), nil
+	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	here = bytes.ReplaceAll(here, []byte("\r\n"), []byte("\n"))
+	scratch, err := os.MkdirTemp("", "tbd-upgrade-diff")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
 	for side, data := range map[string][]byte{"template": template, "here": here} {
 		file := filepath.Join(scratch, side, filepath.FromSlash(path))
 		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {

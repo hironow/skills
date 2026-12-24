@@ -108,10 +108,15 @@ func (u upgrader) runNewer(root, wanted string) (cmdResult, error) {
 
 // toThisRelease moves the repository at root to the release of this tbd, whose lock is the file at lockPath.
 func (u upgrader) toThisRelease(root, lockPath string) int {
-	outcome, err := u.replaceParts(root, lockPath)
+	plan, err := u.plan(root, lockPath)
 	if err != nil {
 		fmt.Fprintf(u.stderr, "tbd upgrade: %v\n", err)
 		return core.ExitConfigError
+	}
+	outcome, err := u.apply(root, plan)
+	if err != nil {
+		fmt.Fprintf(u.stderr, "tbd upgrade: 書き込みを始めた後で止まった。git restore と git clean で戻せる: %v\n", err)
+		return core.ExitViolation
 	}
 	fmt.Fprintln(u.stdout, "\n残りの作業:")
 	for i, step := range core.UpgradeStepsLeft(outcome) {
@@ -123,8 +128,16 @@ func (u upgrader) toThisRelease(root, lockPath string) int {
 	return core.ExitOK
 }
 
-func (u upgrader) replaceParts(root, lockPath string) (core.UpgradeOutcome, error) {
-	var none core.UpgradeOutcome
+// upgradePlan is what an upgrade knows before it writes the first file.
+type upgradePlan struct {
+	current, next core.Lock
+	settings      core.InitSettings
+	ours          map[string]core.TreeFile
+	changes       []core.UpgradeChange
+}
+
+func (u upgrader) plan(root, lockPath string) (upgradePlan, error) {
+	var none upgradePlan
 	lockText, err := os.ReadFile(lockPath) //nolint:gosec // G304: explicit CLI flag path
 	if err != nil {
 		return none, err
@@ -175,20 +188,24 @@ func (u upgrader) replaceParts(root, lockPath string) (core.UpgradeOutcome, erro
 	if now, err := managedTree(root); err != nil || !slices.Equal(now, target.tree) {
 		return none, errors.Join(errors.New("調べている間に、リポジトリが変わった。もう一度動かす"), err)
 	}
-	fmt.Fprintf(u.stdout, "%s: tbd %s → %s\n", root, current.Version, next.Version)
-	if err := writeUpgrade(root, changes); err != nil {
-		return none, fmt.Errorf("書き込みの途中で止まった。git restore と git clean で戻せる: %w", err)
+	return upgradePlan{current: current, next: next, settings: settings, ours: ours, changes: changes}, nil
+}
+
+func (u upgrader) apply(root string, p upgradePlan) (core.UpgradeOutcome, error) {
+	fmt.Fprintf(u.stdout, "%s: tbd %s → %s\n", root, p.current.Version, p.next.Version)
+	if err := writeUpgrade(root, p.changes); err != nil {
+		return core.UpgradeOutcome{}, err
 	}
-	if err := u.report(root, filepath.Join(work, "diff"), changes); err != nil {
-		return none, err
+	if err := u.report(root, p.changes); err != nil {
+		return core.UpgradeOutcome{}, err
 	}
 	outcome := core.UpgradeOutcome{
-		Mode: settings.Mode, Changed: core.UpgradeChanges(changes),
-		Conflicts: core.UpgradeConflicts(changes), NeedChmod: core.UpgradeNeedsChmod(changes, ours, u.goos),
+		Mode: p.settings.Mode, Changed: core.UpgradeChanges(p.changes),
+		Conflicts: core.UpgradeConflicts(p.changes), NeedChmod: core.UpgradeNeedsChmod(p.changes, p.ours, u.goos),
 	}
 	if !outcome.Open() {
 		fmt.Fprintln(u.stdout)
-		outcome.Drift = reportDrift(root, settings.RunsOn, settings.LightRunsOn, u.stdout, u.stderr) != core.ExitOK
+		outcome.Drift = reportDrift(root, p.settings.RunsOn, p.settings.LightRunsOn, u.stdout, u.stderr) != core.ExitOK
 	}
 	return outcome, nil
 }
@@ -220,12 +237,12 @@ func (u upgrader) checkBinary(lock core.Lock, path string) error {
 
 // report names every change, and shows how a workflow or a conflicting file differs from the new template: `tbd drift`
 // passes a workflow that differs, so a stale one would go unnoticed.
-func (u upgrader) report(root, scratch string, changes []core.UpgradeChange) error {
+func (u upgrader) report(root string, changes []core.UpgradeChange) error {
 	for _, line := range core.FormatUpgradeChanges(changes) {
 		fmt.Fprintln(u.stdout, line)
 	}
 	for _, c := range core.UpgradeChangesToShow(changes) {
-		diff, err := diffFromTemplate(root, scratch, c.Path, c.New.Data)
+		diff, err := diffFromTemplate(root, c.Path, c.New.Data)
 		if err != nil {
 			return err
 		}

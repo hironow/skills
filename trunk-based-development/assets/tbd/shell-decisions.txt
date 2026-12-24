@@ -448,18 +448,17 @@ cmd_trunk_policy.go	runTrunkPolicy	if !exists	nesting	git adapter: skips policy 
 cmd_trunk_policy.go	runTrunkPolicy	len(args) != 0	branch	CLI usage: trunk-policy takes no positional arguments
 cmd_trunk_policy.go	runTrunkPolicy	rc != core.ExitOK	branch	orchestration: posts commit comment on trunk when policy check returned a non-OK exit code
 cmd_upgrade.go	runUpgrade	*lockPath == ""	branch	CLI usage: the lock is required and no positional argument is accepted
-cmd_upgrade.go	upgrader.replaceParts	core.LockInUse(ours)	pingpong	I/O order: git, the old release and the new parts are read step by step, and the core decides once all are there
-cmd_upgrade.go	upgrader.replaceParts	core.PlanUpgrade(base, ours, theirs, lockText)	pingpong	I/O order: git, the old release and the new parts are read step by step, and the core decides once all are there
-cmd_upgrade.go	upgrader.replaceParts	core.UpgradeChanges(changes)	pingpong	I/O order: git, the old release and the new parts are read step by step, and the core decides once all are there
-cmd_upgrade.go	upgrader.replaceParts	err != nil || !slices.Equal(now, target.tree)	branch	I/O guard: stops before it writes when the repository changed while the release was downloaded
-cmd_upgrade.go	upgrader.replaceParts	next != current	branch	I/O guard: the release in use is downloaded only when it is another one than this tbd
-cmd_upgrade.go	upgrader.replaceParts	reportDrift(root, settings.RunsOn, settings.LightRunsOn, u.stdout, u.stderr) != core.ExitOK	branch	report: drift found a problem
 cmd_upgrade.go	upgrader.report	if len(diff) > 0	nesting	report: a file equal to its template has no difference to show
 cmd_upgrade.go	upgrader.report	len(diff) > 0	branch	report: a file equal to its template has no difference to show
 cmd_upgrade.go	upgrader.toThisRelease	outcome.Open()	pingpong	report: core.UpgradeOutcome.Open says whether somebody still has to solve something
 cmd_upgrade.go	upgrader.runNewer	core.ParseLockOfAnyRelease(string(text))	pingpong	I/O order: the lock in use says where the release is, and the new lock what its binary must be
 cmd_upgrade.go	upgrader.runNewer	core.ReleaseBinaryName(u.goos, u.goarch)	pingpong	I/O order: the lock in use says where the release is, and the new lock what its binary must be
 cmd_upgrade.go	upgrader.runNewer	res.exitCode < 0	branch	process adapter: the program could not run, so it has no answer to pass on
+cmd_upgrade.go	upgrader.apply	reportDrift(root, p.settings.RunsOn, p.settings.LightRunsOn, u.stdout, u.stderr) != core.ExitOK	branch	report: drift found a problem
+cmd_upgrade.go	upgrader.plan	core.LockInUse(ours)	pingpong	I/O order: git, the old release and the new parts are read step by step, and the core decides once all are there
+cmd_upgrade.go	upgrader.plan	core.PlanUpgrade(base, ours, theirs, lockText)	pingpong	I/O order: git, the old release and the new parts are read step by step, and the core decides once all are there
+cmd_upgrade.go	upgrader.plan	err != nil || !slices.Equal(now, target.tree)	branch	I/O guard: stops before it writes when the repository changed while the release was downloaded
+cmd_upgrade.go	upgrader.plan	next != current	branch	I/O guard: the release in use is downloaded only when it is another one than this tbd
 config.go	loadConfigAtRev	!exists	branch	git adapter: returns (nil, false) when .tbd/config.yaml did not exist at the requested revision
 exec.go	limitedBuffer.Write	if len(p) > rem	nesting	I/O guard: truncates the slice written into the buffer to the remaining capacity
 exec.go	limitedBuffer.Write	len(p) > rem	branch	I/O guard: truncates the slice written into the buffer to the remaining capacity

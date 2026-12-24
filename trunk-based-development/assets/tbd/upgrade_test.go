@@ -228,6 +228,20 @@ func TestUpgradeStopsBeforeItWrites(t *testing.T) {
 	}
 }
 
+// git status is silent about a file that skip-worktree hides, so tbd first meets the folder when it writes.
+func TestUpgradeThatStopsHalfWayIsNotUnchanged(t *testing.T) {
+	w := newUpgradeWorld(t)
+	runGitOut(t, w.repo, "update-index", "--skip-worktree", shimPath)
+	shim := filepath.Join(w.repo, filepath.FromSlash(shimPath))
+	if err := errors.Join(os.Remove(shim), os.Mkdir(shim, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	w.wants(core.ExitViolation, w.upgrade(), filepath.FromSlash(shimPath), "git restore")
+	if status := runGitOut(t, w.repo, "status", "--porcelain"); status == "" {
+		t.Error("the fixture must stop after the first write")
+	}
+}
+
 // nextRelease lets the world download release 2.0.0, whose lock has a key that this tbd does not know.
 func (w *upgradeWorld) nextRelease(lock core.Lock, binary string, code int) {
 	w.u.download = func(asked core.Lock, dir string, assets []string) error {
