@@ -395,6 +395,8 @@ func (b *astBuilder) walkFor(cmd *syntax.ForClause) []ScriptEvent {
 		}
 		if len(loop.Items) == 0 {
 			b.unknownNames = append(b.unknownNames, items.Name)
+			all := Expansion{End: len("$@"), Name: argumentList, Quoted: true, EachField: true}
+			items.Words = []Word{{Value: "$@", HasExpansion: true, Expansions: []Expansion{all}}}
 		}
 		out = append(out, ScriptEvent{Kind: EventAssign, Assignments: []Assignment{items}})
 	}

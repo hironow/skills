@@ -476,6 +476,17 @@ func TestDecideGuardFollowsFunctionCalls(t *testing.T) {
 	})
 }
 
+func TestDecideGuardFollowsALoopOverTheArguments(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f() { for x; do git push origin "x" "$x"; done; }; f -q --force`, DecisionBlock},
+		{`set -- --force; for x do git push origin "x" "$x"; done`, DecisionBlock},
+		{`bash -c 'for f; do rm "$f"; done' _ a .githooks/pre-push`, DecisionAsk},
+
+		{`f() { for x; do git push origin "$x"; done; }; f main`, DecisionAllow},
+		{`bash -c 'for f; do rm "$f"; done' _ a b`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardBoundsFunctionCalls(t *testing.T) {
 	for i, command := range []string{
 		"f() { f \"$@\"; f \"$@\"; }; f a b",
