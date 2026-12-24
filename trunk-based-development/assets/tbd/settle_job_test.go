@@ -79,7 +79,7 @@ func TestLandNumbered(t *testing.T) {
 		}, left: []int{1}, wantErr: "列に書けない"},
 		{name: "the workflows after it do not start", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-dispatch"), "", 0o600)
-		}, landed: 1, wantErr: "tbd-trunk.yaml を起動できなかった", comments: 1},
+		}, landed: 1, wantErr: "tbd-trunk.yaml を起動できなかった", comments: 1, postlands: 1},
 		{name: "it landed, and its job runs again", results: []core.Result{passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.shas[0])
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.queueBranch(1))
@@ -192,7 +192,7 @@ func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
 	reject := settler.reject
-	stop := func(s settler, branch, sha string) error { return s.stopWithoutResult(branch, sha, "7") }
+	stop := func(s settler, branch, sha string) error { return s.stopWithoutResult(branch, sha, 7) }
 	for _, tc := range []struct {
 		name    string
 		results []core.Result
@@ -265,6 +265,9 @@ func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 		{name: "it failed", args: []string{"queue-reject", "drop"}, gone: true, called: "/commits/SHA/comments"},
 		{name: "it failed, and nobody can write the line", args: []string{"queue-reject", "drop"}, arrange: noLine, code: core.ExitViolation, not: "/comments"},
 		{name: "no result", args: []string{"queue-reject", "no-result"}, result: none, called: "/commits/SHA/comments"},
+		{name: "no result, and somebody deleted its branch", args: []string{"queue-reject", "no-result"}, arrange: func(t *testing.T, r submittedRepo) {
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+		}, gone: true, not: "/comments\n"},
 		{name: "it needs an approval", args: []string{"ask-approval"}, arrange: func(_ *testing.T, r submittedRepo) { r.env["APPROVE"] = r.verified + " 2" }, result: asked, called: "/issues/2/comments"},
 		{name: "it needs an approval, and nobody can write the line", args: []string{"ask-approval"}, arrange: func(t *testing.T, r submittedRepo) {
 			r.env["APPROVE"] = r.verified + " 2"
@@ -319,7 +322,7 @@ func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
-	const passed, none = core.ResultPassed, core.ResultNone
+	const passed, none, asked = core.ResultPassed, core.ResultNone, core.ResultAsked
 	saidSo := landJobs(failedBuild, rejectAskedNoResult)
 	for _, tc := range []struct {
 		name    string
@@ -328,6 +331,7 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 		arrange func(*testing.T, *trainRepo)
 		// landed is how many of the commits are on main, and left are the changes that keep their submission.
 		landed              int
+		moved               bool // main is at a commit of somebody else
 		left                []int
 		comments, postlands int
 	}{
@@ -339,6 +343,18 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
 			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
 		}, landed: 1, postlands: 1},
+		{name: "after the landing, and the workflows after it", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
+			runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.shas[0])
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
+			writeFile(t, r.trunkRuns, r.shas[0], 0o600)
+		}, landed: 1},
+		{name: "after it landed another change", results: []core.Result{""}, arrange: func(t *testing.T, r *trainRepo) {
+			r.moveMain(t)
+			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
+			r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
+		}, moved: true, postlands: 1},
+		{name: "before it asked for an approval", results: []core.Result{asked}, left: []int{1}, comments: 1},
 		{name: "after somebody withdrew the change", results: []core.Result{""}, arrange: func(t *testing.T, r *trainRepo) {
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.branch)
 		}},
@@ -360,6 +376,9 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 			want := r.base
 			if tc.landed > 0 {
 				want = r.shas[tc.landed-1]
+			}
+			if tc.moved {
+				want = r.other
 			}
 			if got := r.remoteRef(t, "refs/heads/main"); got != want {
 				t.Errorf("main is %s, want %s", got, want)

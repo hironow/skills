@@ -87,36 +87,34 @@ func (s settler) reject(branch, sha string) error {
 }
 
 // stopWithoutResult tells the author that the run stopped before it could tell, and lets the other changes go on.
-func (s settler) stopWithoutResult(branch, sha, runID string) error {
+func (s settler) stopWithoutResult(branch, sha string, runID int64) error {
 	c := s.changeOf(branch, sha)
-	s.comment(c, fmt.Sprintf("⚠ queue（`%s`）の検証か、その後の反映が途中で止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %s --failed` で検証をやり直す: %s", branch, runID, runURL(s.slug, runID)))
+	s.comment(c, fmt.Sprintf("⚠ queue（`%s`）の検証か、その後の反映が途中で止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %d --failed` で検証をやり直す: %s", branch, runID, runURL(s.slug, strconv.FormatInt(runID, 10))))
 	return s.report(c, core.ResultNone)
 }
 
-// finish does what the run of a commit left undone: its runner can have died between any two steps.
+// finish does what a run without a result left undone: its runner can have died between any two steps.
 func (s settler) finish(branch, sha string, runID int64, jobs []core.WorkflowJob) error {
 	state, err := readLine(s.root, s.cfg.QueuePrefix)
 	if err != nil {
 		return err
 	}
-	c := s.changeOf(branch, sha)
-	if state.Heads[branch] != sha {
-		if err := gitFetchCommit(s.root, sha); err != nil {
-			return err
-		}
-		onTrunk, err := s.isOnTrunk(sha)
-		if err != nil {
-			return err
-		}
-		if onTrunk {
-			err = s.startPostLand(c)
-		}
+	err = s.startMissedPostLand(state.Heads[s.cfg.Trunk])
+	known, _ := state.line.Fate(s.changeOf(branch, sha))
+	if state.Heads[branch] != sha || core.RunIsComplete(known.Result, jobs) {
 		return errors.Join(err, s.settle())
 	}
-	if known, _ := state.line.Fate(c); known.Result != "" || core.SaidNoResult(jobs) {
-		return s.settle()
+	return errors.Join(err, s.stopWithoutResult(branch, sha, runID))
+}
+
+// startMissedPostLand starts the workflows after a landing when the job that moved the trunk to this commit did not. Any job can
+// have landed it, so only GitHub knows.
+func (s settler) startMissedPostLand(trunk string) error {
+	started, err := s.gh.hasRunOf(s.slug, postLandWorkflow, trunk)
+	if err != nil || started {
+		return err
 	}
-	return s.stopWithoutResult(branch, sha, strconv.FormatInt(runID, 10))
+	return s.startPostLand(core.LineChange{SHA: trunk})
 }
 
 func (s settler) isOnTrunk(sha string) (bool, error) {

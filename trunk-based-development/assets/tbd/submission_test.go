@@ -28,7 +28,7 @@ type submissionGH struct {
 }
 
 // submissionFiles stand next to the fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
-type submissionFiles struct{ calls, approvals, comments, role, run, jobs, checkRuns, refs string }
+type submissionFiles struct{ calls, approvals, comments, role, run, jobs, checkRuns, refs, trunkRuns string }
 
 func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submittedRepo {
 	t.Helper()
@@ -36,7 +36,7 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	file := func(name string) string { return filepath.Join(dir, name) }
 	r := submittedRepo{queueLandRepo: gh.made.copy(t), submissionFiles: submissionFiles{
 		calls: file("calls"), approvals: file("approvals"), comments: file("comments"), role: file("role"),
-		run: file("run"), jobs: file("jobs"), checkRuns: file("check-runs"), refs: file("refs"),
+		run: file("run"), jobs: file("jobs"), checkRuns: file("check-runs"), refs: file("refs"), trunkRuns: file("trunk-runs"),
 	}}
 	// Linux refuses to start a program while another process still has it open for writing, so this is a link and not a copy.
 	if err := os.Link(gh.bin, file(filepath.Base(gh.bin))); err != nil {
@@ -48,6 +48,7 @@ func newSubmittedRepo(t *testing.T, gh submissionGH, branchFormat string) submit
 	writeFile(t, r.approvals, "[]", 0o600)
 	writeFile(t, r.comments, "[]", 0o600)
 	writeFile(t, r.role, `"maintain"`, 0o600)
+	writeFile(t, r.trunkRuns, r.base, 0o600)
 	writeFile(t, r.jobs, landJobs(rejectAsked), 0o600)
 	r.setRun(t, "completed", "failure")
 	r.env = map[string]string{
@@ -159,6 +160,12 @@ func main() {
 	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
 		data, _ := os.ReadFile(file("run"))
 		fmt.Printf("{\"workflow_runs\":[%s]}", data)
+	case strings.Contains(endpoint, "/tbd-trunk.yaml/runs?"):
+		if started, _ := os.ReadFile(file("trunk-runs")); strings.Contains(endpoint, "head_sha="+string(started)) {
+			fmt.Print("{\"workflow_runs\":[{\"id\":8}]}")
+			return
+		}
+		fmt.Print("{\"workflow_runs\":[]}")
 	case strings.HasSuffix(endpoint, "/dispatches"):
 		if _, err := os.Stat(file("no-dispatch")); err == nil {
 			os.Exit(1)

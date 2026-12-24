@@ -467,6 +467,7 @@ gh.go	ghClient.collaboratorPermission	resp.RoleName == ""	branch	I/O guard: an a
 gh.go	ghWorkflowRun.over	r.ID == 0	branch	I/O result: GitHub has no run
 gh.go	ghWorkflowRun.over	r.ID == 0 || r.Status == "completed"	branch	I/O result: the run ended
 gh.go	ghWorkflowRun.over	r.Status == "completed"	branch	I/O result: the run ended
+gh.go	ghClient.hasRunOf	len(runs) > 0	branch	GitHub lists the runs, and an empty list means that there is none
 git.go	gitCheckAncestor	res.exitCode == 1	branch	git adapter: merge-base --is-ancestor exits 1 for no and 128 when it cannot answer
 git.go	gitCommitAddedLines	len(paths) == 0	branch	I/O guard: returns nil without invoking git diff when no paths are given
 git.go	gitGenuineRevert	err != nil || !ok	branch	git adapter: a target that is not an ancestor of the parent undoes nothing in this history; a git failure goes to the caller
@@ -533,12 +534,10 @@ settle_job.go	settler.landUnnumbered	switch	nesting	orchestration: turns the way
 settle_job.go	settler.pushUnnumbered	state.Heads[branch] == sha	branch	compares what git read; core.MoveUnnumbered decides
 settle_job.go	settler.land	c.Number == 0	branch	core.ChangeNumber says whether the commit has a place in the line
 settle_job.go	settler.reject	c.Number != 0	branch	core.ChangeNumber says whether the commit has a place in the line
-settle_job.go	settler.finish	if onTrunk	nesting	git says that the commit landed before; only the workflows after it are left
-settle_job.go	settler.finish	known.Result != ""	branch	core tells the result, and an empty one means that nothing was written
-settle_job.go	settler.finish	known.Result != "" || core.SaidNoResult(jobs)	branch	core tells both: a result in the line, or a job that said there is none
-settle_job.go	settler.finish	onTrunk	branch	git says that the commit landed before; only the workflows after it are left
 settle_job.go	settler.finish	state.Heads[branch] != sha	branch	a branch that is gone or has another commit was handled by somebody else
 settle_job.go	settler.pushUnnumbered	err != nil || onTrunk	branch	git tells whether another job landed the commit
+settle_job.go	settler.finish	state.Heads[branch] != sha || core.RunIsComplete(known.Result, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the run did all
+settle_job.go	settler.startMissedPostLand	err != nil || started	branch	GitHub tells whether the workflow was started for the commit
 stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
 stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error

@@ -30,15 +30,18 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 	return core.ExitOK
 }
 
-// startPostLand starts the workflows that follow a landing, because the push of a job starts none.
+const postLandWorkflow = "tbd-trunk.yaml"
+
+// startPostLand starts the workflows that follow a landing, because the push of a job starts none. The run of postLandWorkflow
+// says that it did, so that one comes last.
 func startPostLand(gh *ghClient, slug string, cfg *core.Config, stderr io.Writer) error {
-	if err := gh.dispatchWorkflow(slug, "tbd-trunk.yaml", cfg.Trunk); err != nil {
-		return fmt.Errorf("tbd-trunk.yaml を起動できなかった: %w", err)
-	}
 	for _, wf := range cfg.PostlandWorkflows {
 		if err := gh.dispatchWorkflow(slug, wf, cfg.Trunk); err != nil {
 			fmt.Fprintf(stderr, "! TBD: %s を起動できなかった（workflow_dispatch があるか確認する）\n", wf)
 		}
+	}
+	if err := gh.dispatchWorkflow(slug, postLandWorkflow, cfg.Trunk); err != nil {
+		return fmt.Errorf("%s を起動できなかった: %w", postLandWorkflow, err)
 	}
 	return nil
 }

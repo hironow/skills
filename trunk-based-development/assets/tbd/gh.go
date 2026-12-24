@@ -532,6 +532,12 @@ func (c *ghClient) greenRunsCount(slug, sha string) int {
 	return core.CountSuccessRuns(conclusions)
 }
 
+// hasRunOf reports whether a workflow was started for a commit.
+func (c *ghClient) hasRunOf(slug, workflow, sha string) (bool, error) {
+	runs, err := c.listWorkflowRuns(slug, workflow, url.Values{"head_sha": {sha}, "per_page": {"1"}})
+	return len(runs) > 0, err
+}
+
 // newestQueueRun returns the newest tbd-queue run of one commit in the queue. Without a run its ID is 0.
 func (c *ghClient) newestQueueRun(slug, branch, sha string) (ghWorkflowRun, error) {
 	q := url.Values{}

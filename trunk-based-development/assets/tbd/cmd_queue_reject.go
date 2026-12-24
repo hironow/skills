@@ -26,7 +26,7 @@ func runQueueReject(args []string, stdout, stderr io.Writer) int {
 	if args[0] == "drop" {
 		err = s.reject(branch, sha)
 	} else {
-		err = s.stopWithoutResult(branch, sha, os.Getenv("GITHUB_RUN_ID"))
+		err = s.finish(branch, sha, s.job, nil)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "✗ TBD: %v\n", err)

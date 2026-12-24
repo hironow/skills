@@ -125,9 +125,10 @@ func ReasonToWait(jobs []WorkflowJob) WaitReason {
 	return WaitsForNothing
 }
 
-// SaidNoResult reports whether the run told the people itself that it gave no result.
-func SaidNoResult(jobs []WorkflowJob) bool {
-	return FailedRun{Jobs: jobs}.rejectStep(NoResultStepName) == "success"
+// RunIsComplete reports whether a run that waits for nothing did all it had to do. result is what the line says about its commit.
+// A run writes ResultAsked before it asks, so without that step nobody was asked.
+func RunIsComplete(result Result, jobs []WorkflowJob) bool {
+	return result != "" && result != ResultAsked || FailedRun{Jobs: jobs}.rejectStep(NoResultStepName) == "success"
 }
 
 // ResultIsOverdue says whether a run that was created at createdAt has waited long enough for the external check.
