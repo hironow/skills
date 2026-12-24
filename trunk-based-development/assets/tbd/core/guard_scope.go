@@ -16,6 +16,7 @@ type variableChange struct {
 // possibleValues returns the values that a variable can have at this point. A
 // trap can run at any moment and see each value of the script.
 func (s *evalState) possibleValues(name string) [][]string {
+	name = s.variable(name)
 	if s.isAnyMoment {
 		return s.values[name]
 	}
@@ -23,12 +24,14 @@ func (s *evalState) possibleValues(name string) [][]string {
 }
 
 func (s *evalState) setCurrent(name string, values [][]string, isLost bool) {
+	name = s.variable(name)
 	s.journal = append(s.journal, variableChange{name, s.current[name], isLost})
 	s.current[name] = values
 }
 
 // keepValue adds a value to those that a variable can have.
 func (s *evalState) keepValue(name string, value []string) {
+	name = s.variable(name)
 	if !s.spend(len(s.values[name]) / 4) {
 		return
 	}

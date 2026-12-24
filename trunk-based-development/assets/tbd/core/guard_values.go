@@ -4,7 +4,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -18,6 +17,8 @@ type Expansion struct {
 	EachField  bool
 	IsPlain    bool
 	isOutput   bool
+	isIndirect bool
+	key        string
 }
 
 // Assignment gives a variable one value, or one value after another for the
@@ -29,6 +30,9 @@ type Assignment struct {
 	EachWord bool
 	IsMaybe  bool
 	Replaces bool
+
+	isReference bool
+	isText      bool
 }
 
 const (
@@ -121,9 +125,17 @@ func (s *evalState) noteFilledText(words []Word) {
 // assign gives a variable its values. A path with one pattern behind another,
 // as a walk through directories makes it, counts as a path with one pattern.
 func (s *evalState) assign(a Assignment) {
+	switch {
+	case a.isText:
+		s.assignText(a)
+		return
+	case s.isReference(a):
+		s.refer(a)
+		return
+	}
 	before := s.possibleValues(a.Name)
 	forms := newValueForms(a.Words, s.valuesOf)
-	replaces := a.Replaces && forms.isAll
+	replaces := a.Replaces && forms.isAll && !s.isShared[s.variable(a.Name)]
 	if a.IsMaybe && !replaces && len(before) == 0 {
 		s.addValue(a.Name, []string{""})
 	}
@@ -201,11 +213,9 @@ func (s *evalState) addValue(name string, fields []string) {
 }
 
 func (s *evalState) valuesOf(e Expansion) [][]string {
-	values := s.possibleValues(e.Name)
-	if position, err := strconv.Atoi(e.Name); err == nil && position > 0 {
-		values = s.argumentsAt(position)
-	} else if e.Name == "*" {
-		values = s.possibleValues(argumentList)
+	values := s.valuesOfName(e.Name)
+	if e.isIndirect {
+		values = s.valuesBehind(e.Name)
 	}
 	if len(e.Fallbacks) == 0 {
 		return values
@@ -351,6 +361,9 @@ func newValueForms(words []Word, valuesOf func(Expansion) [][]string) valueForms
 }
 
 func expansionKey(e Expansion) string {
+	if e.key != "" {
+		return e.key
+	}
 	if len(e.Fallbacks) == 0 {
 		return e.Name
 	}

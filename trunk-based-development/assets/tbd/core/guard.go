@@ -266,6 +266,7 @@ type evalState struct {
 	gitFacts
 	guardPaths
 	workDirs
+	variableNames
 	humanText        *regexp.Regexp
 	remoteBranches   map[RemoteBranchKey]string
 	collectOnly      bool
@@ -307,6 +308,7 @@ type evalState struct {
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
 	return &evalState{
 		guardPaths:     newGuardPaths(in.GOOS, in.DotGitDirs),
+		variableNames:  newVariableNames(),
 		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
 		remoteBranches: in.RemoteBranches,
 		collectOnly:    collectOnly,

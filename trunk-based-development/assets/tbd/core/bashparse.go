@@ -488,11 +488,12 @@ func (b *astBuilder) convertDeclaredWord(a *syntax.Assign) []Assignment {
 	switch {
 	case computed:
 		b.unknownNames = append(b.unknownNames, anyName)
-		return nil
+		return []Assignment{{Words: []Word{w}, isText: true}}
 	case !ok:
 		return nil
 	case w.HasExpansion:
 		b.unknownNames = append(b.unknownNames, name)
+		return []Assignment{{Words: []Word{w}, isText: true}}
 	}
 	return []Assignment{{Name: name, Words: []Word{{Value: value}}, IsMaybe: b.maybeDepth > 0}}
 }
@@ -502,7 +503,7 @@ func (b *astBuilder) convertDeclaredWord(a *syntax.Assign) []Assignment {
 func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) []Assignment {
 	var valued []*syntax.Assign
 	var names []string
-	changesValues, locksValues := false, command == "readonly"
+	changesValues, locksValues, isReference := false, command == "readonly", false
 	for _, a := range args {
 		flag := ""
 		if a.Name == nil && a.Value != nil {
@@ -510,6 +511,7 @@ func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) [
 		}
 		changesValues = changesValues || strings.HasPrefix(flag, "-") && strings.ContainsAny(flag, "niluA")
 		locksValues = locksValues || strings.HasPrefix(flag, "-") && strings.Contains(flag, "r")
+		isReference = isReference || strings.HasPrefix(flag, "-") && strings.Contains(flag, "n") && command != "export"
 		if a.Name != nil {
 			names = append(names, a.Name.Value)
 		}
@@ -521,6 +523,9 @@ func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) [
 		b.unknownNames = append(b.unknownNames, names...)
 	}
 	assignments := b.convertAssigns(valued)
+	for i := range assignments {
+		assignments[i].isReference = isReference
+	}
 	if locksValues {
 		for _, name := range names {
 			b.isReadonly[name] = true
@@ -793,10 +798,11 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		buf.WriteByte('$')
 		if p.Param != nil {
 			buf.WriteString(p.Param.Value)
-			if !p.Length && !p.Excl {
+			if isIndirect := p.Excl && p.Names == 0 && p.Index == nil; !p.Length && (!p.Excl || isIndirect) {
 				res.Expansions = append(res.Expansions, Expansion{
 					Start: start, End: buf.Len(), Name: p.Param.Value, Fallbacks: fallbackTexts(p), Quoted: inDbl,
 					EachField: p.Param.Value == "@" || indexText(p) == "@", IsPlain: isPlainExpansion(p),
+					isIndirect: isIndirect, key: b.expansionText(p),
 				})
 				if p.Exp != nil && (p.Exp.Op == syntax.AssignUnset || p.Exp.Op == syntax.AssignUnsetOrNull) {
 					b.unknownNames = append(b.unknownNames, p.Param.Value)
@@ -818,10 +824,19 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 	}
 }
 
+// expansionText returns the source of an expansion that is more than a name.
+func (b *astBuilder) expansionText(p *syntax.ParamExp) string {
+	start, end := p.Pos().Offset(), p.End().Offset()
+	if p.Short || start >= end || end > uint(len(b.src)) {
+		return ""
+	}
+	return b.src[start:end]
+}
+
 // isPlainExpansion reports whether an expansion gives the value of its variable
 // as it is: $x, ${x}, ${x:-word} and ${a[@]}.
 func isPlainExpansion(p *syntax.ParamExp) bool {
-	if p.Width || p.IsSet || p.Slice != nil || p.Repl != nil || p.Names != 0 || p.Index != nil && indexText(p) != "@" {
+	if p.Excl || p.Width || p.IsSet || p.Slice != nil || p.Repl != nil || p.Names != 0 || p.Index != nil && indexText(p) != "@" {
 		return false
 	}
 	return p.Exp == nil || fallbackTexts(p) != nil && (p.Exp.Op == syntax.DefaultUnset || p.Exp.Op == syntax.DefaultUnsetOrNull)
