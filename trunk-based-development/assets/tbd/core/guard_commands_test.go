@@ -273,6 +273,65 @@ func TestDecideGuardFollowsEachPassOfALoop(t *testing.T) {
 	})
 }
 
+func TestDecideGuardKnowsTheValueAtEachPoint(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f=x; git push origin "x" $f; f=--force; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; [ -d x ] && f=x; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; g() { local f=x; }; g; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; g() { [ -n "$1" ] && return; f=x; }; g 1; git push origin "x" $f`, DecisionBlock},
+		{`g() { f=--force; }; f=x; g; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; (f=x); git push origin "x" $f`, DecisionBlock},
+		{`f=--force; f=x & git push origin "x" $f`, DecisionBlock},
+		{`f=--force; x=$(f=x); git push origin "x" $f`, DecisionBlock},
+		{`f=--force; bash -c 'f=x'; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; false && eval 'f=x'; git push origin "x" $f`, DecisionBlock},
+		{`readonly f=--force; f=x; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; declare f; git push origin "x" $f`, DecisionBlock},
+		{`f=--force; f=x git push origin "x" $f`, DecisionBlock},
+		{`f=x; trap 'git push origin "x" $f' EXIT; f=--force; ls; f=x`, DecisionBlock},
+		{`f=--fo; [ -d x ] && f=x; f+=rce; git push origin "x" $f`, DecisionBlock},
+		{`set -- a --force; shift; git push origin "x" $1`, DecisionBlock},
+		{`set -- a b --force; shift 2; git push origin "x" $1`, DecisionBlock},
+		{`set -- a b c d --force; while [ $# -gt 0 ]; do git push origin "x" "$1"; shift; done`, DecisionBlock},
+		{`set -- --force; g() { set -- x; }; g; git push origin "x" "$@"`, DecisionBlock},
+		{`p() { git push origin "x" --for$1ce; }; p`, DecisionBlock},
+
+		{`f=--force; f=x; git push origin "x" $f`, DecisionAllow},
+		{`f=--force; bash -c 'f=x; git push origin "x" $f'`, DecisionAllow},
+		{`p() { git push origin "$1"; }; q() { echo "$1"; }; q --force; p main`, DecisionAllow},
+		{`set -- --force; set -- main; git push origin "$@"`, DecisionAllow},
+	})
+}
+
+func TestDecideGuardReadsARepetitiveScriptToTheEnd(t *testing.T) {
+	const times = 150
+	repeat := func(line string) string {
+		var script strings.Builder
+		for i := range times {
+			script.WriteString(strings.ReplaceAll(line, "N", strconv.Itoa(i)) + "\n")
+		}
+		return script.String()
+	}
+	for name, command := range map[string]string{
+		"local file":        `show() { local f=$1; echo "== $f"; git show "HEAD:$f" | wc -l; git log -1 --format=%h -- "$f"; }` + "\n" + repeat("show src/fileN.go"),
+		"case table":        `check() { local want=$1 cmd=$2; got=$(run "$cmd" "$want"); [ "$got" = "$want" ] || echo "$cmd: $got"; git status; }` + "\n" + repeat("check allow 'ls N'"),
+		"output file":       repeat(`f=/tmp/outN.txt; go run ./cmd/x > "$f"; tail -3 "$f"`) + "git status",
+		"output in a value": repeat(`f=/tmp/outN.txt; n=$(wc -l < "$f"); echo "$f $n"`) + "git status",
+		"loops":             repeat(`for f in aN bN cN; do echo "$f"; git add "$f"; done`),
+		"subshells":         repeat(`(d=dirN; cd "$d" && git log -1 "$d")`),
+		"pipes":             repeat(`f=N; git show "$f" | while read -r l; do echo "$l $f"; done`),
+	} {
+		start := time.Now()
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: command, Script: ParseBashScript(command), DotGitDirs: map[string]bool{"/repo": true}}
+		if got := DecideGuard(in); got.Kind != DecisionAllow {
+			t.Errorf("%s: %d bytes: DecideGuard = %s, want allow", name, len(command), got.Kind)
+		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s: %d bytes took %v", name, len(command), took)
+		}
+	}
+}
+
 func TestDecideGuardJudgesASubstitutionInItsPlace(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`x=$(trap 'rm pre-push' EXIT; cd .githooks)`, DecisionAsk},

@@ -53,9 +53,9 @@ func (s *evalState) knownValuesOf(e Expansion) [][]string {
 		return nil
 	case e.Name == "":
 		return e.Fallbacks
-	case s.unknownNames[e.Name] || s.unknownNames[anyName] || len(s.values[e.Name]) == 0 || changesByItself(e.Name):
+	case s.unknownNames[e.Name] || s.unknownNames[anyName] || len(s.possibleValues(e.Name)) == 0 || changesByItself(e.Name):
 		return nil
-	case !e.EachField && slices.ContainsFunc(s.values[e.Name], func(v []string) bool { return len(v) > 1 }):
+	case !e.EachField && slices.ContainsFunc(s.possibleValues(e.Name), func(v []string) bool { return len(v) > 1 }):
 		return nil
 	}
 	return s.valuesOf(e)

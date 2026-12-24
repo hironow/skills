@@ -9,10 +9,10 @@ const maxLoopPasses = 3
 func (s *evalState) walkLoop(body []ScriptEvent) {
 	copies := copyingAssignments(body)
 	for range maxLoopPasses {
-		changes, cwd, unresolved := s.changes, s.cwd, s.cwdUnresolved
+		changes, cwd, unresolved := len(s.journal), s.cwd, s.cwdUnresolved
 		s.walkEvents(body)
 		s.passValuesOn(copies)
-		if s.changes == changes && s.cwd == cwd && s.cwdUnresolved == unresolved {
+		if !s.hasNewValues(changes) && s.cwd == cwd && s.cwdUnresolved == unresolved {
 			return
 		}
 	}
@@ -22,11 +22,11 @@ func (s *evalState) walkLoop(body []ScriptEvent) {
 // loop can do it: a=$b; b=$c; c=x.
 func (s *evalState) passValuesOn(copies []Assignment) {
 	for range copies {
-		changes := s.changes
+		changes := len(s.journal)
 		for _, a := range copies {
 			s.assign(a)
 		}
-		if s.changes == changes {
+		if !s.hasNewValues(changes) {
 			return
 		}
 	}
@@ -41,6 +41,7 @@ func copyingAssignments(events []ScriptEvent) []Assignment {
 			if !a.Appends && len(a.Words) == 1 && slices.ContainsFunc(a.Words[0].Expansions, func(e Expansion) bool {
 				return e.Start == 0 && e.End == len(a.Words[0].Value)
 			}) {
+				a.Replaces = false
 				copies = append(copies, a)
 			}
 		}

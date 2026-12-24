@@ -287,9 +287,10 @@ type evalState struct {
 	xargsCommands    [][]Word
 	mayRunElsewhere  bool
 	values           map[string][][]string
-	changes          int
+	current          map[string][][]string
+	journal          []variableChange
+	isAnyMoment      bool
 	functions        map[string][]ScriptEvent
-	arguments        [][]string
 	activeCalls      []string
 	inputs           []string
 	runsOnOtherHost  bool
@@ -309,6 +310,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		seenDirs:       make(map[string]bool),
 		seenRemotes:    make(map[RemoteBranchKey]bool),
 		values:         make(map[string][][]string),
+		current:        make(map[string][][]string),
 		functions:      make(map[string][]ScriptEvent),
 		aliases:        make(map[string]string),
 		unknownNames:   make(map[string]bool),
@@ -346,7 +348,7 @@ func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
 func (s *evalState) walkEvents(events []ScriptEvent) {
 	var subshells []cwdFrame
 	var branches []cwdFrame
-	var traps, inputs []int
+	var traps, inputs, changes []int
 	for _, ev := range events {
 		switch ev.Kind {
 		case EventCommand:
@@ -370,10 +372,13 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		case EventSubshellEnter:
 			subshells = append(subshells, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
 			traps = append(traps, len(s.traps))
+			changes = append(changes, len(s.journal))
 		case EventSubshellExit:
 			if len(subshells) > 0 {
 				s.judgeTraps(traps[len(traps)-1])
 				traps = traps[:len(traps)-1]
+				s.undoChanges(changes[len(changes)-1])
+				changes = changes[:len(changes)-1]
 				top := subshells[len(subshells)-1]
 				subshells = subshells[:len(subshells)-1]
 				s.cwd = top.cwd
@@ -381,10 +386,13 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			}
 		case EventBranchEnter:
 			branches = append(branches, cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount})
+			changes = append(changes, len(s.journal))
 		case EventBranchExit:
 			if len(branches) > 0 {
 				top := branches[len(branches)-1]
 				branches = branches[:len(branches)-1]
+				s.joinChanges(changes[len(changes)-1])
+				changes = changes[:len(changes)-1]
 				if s.cdCount != top.cdCount {
 					s.cwdUnresolved = true
 				}
@@ -395,9 +403,10 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 
 // walkSubstitution judges code that runs in a copy of the shell.
 func (s *evalState) walkSubstitution(body []ScriptEvent) {
-	outer, traps := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}, len(s.traps)
+	outer, traps, changes := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}, len(s.traps), len(s.journal)
 	s.walkEvents(body)
 	s.judgeTraps(traps)
+	s.undoChanges(changes)
 	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
 }
 
@@ -508,7 +517,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 			s.cdCount++
 		}
 	default:
-		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args) {
+		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args, ev.isCertain) {
 			s.judgeWriter(name, args)
 			s.judgeOperandCommand(name, args)
 		}
@@ -544,7 +553,7 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 
 // judgeCodeCommand judges a command that runs a text, or gives another command
 // the text or the arguments that it runs.
-func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
+func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) bool {
 	switch name {
 	case "eval":
 		s.runsUnseenCode = true
@@ -565,14 +574,12 @@ func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
 		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
 		s.unknownNames[anyName] = true
 	case "set":
-		s.setArguments(args)
+		s.setArguments(args, isCertain)
 	case "shift":
-		if n := len(s.arguments); n > 0 && len(s.arguments[n-1]) > 0 {
-			s.arguments = append(s.arguments, s.arguments[n-1][1:])
-		}
+		s.shiftArguments(args, isCertain)
 	case "trap":
 		code := operands(args)[:min(1, len(operands(args)))]
-		s.judgeShellCode(code)
+		s.judgeTrap(code)
 		s.traps = append(s.traps, code)
 	default:
 		return false

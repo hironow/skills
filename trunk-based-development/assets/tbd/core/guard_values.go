@@ -34,6 +34,7 @@ const (
 	maxVariableValues = 1024
 	maxRemoteLookups  = 20
 	maxCombinations   = maxVariableValues
+	maxAppendedValues = 8
 	judgeCost         = 64
 	patVariableName   = `^[A-Za-z_][A-Za-z0-9_]*$`
 	patReadArray      = `^-[a-zA-Z]*a$`
@@ -79,7 +80,7 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 		if !s.spend(judgeCost + forms.size(ev, round)) {
 			return
 		}
-		filled := ScriptEvent{Kind: ev.Kind, Words: forms.fill(ev.Words, round)}
+		filled := ScriptEvent{Kind: ev.Kind, Words: forms.fill(ev.Words, round), isCertain: ev.isCertain && forms.rounds == 1}
 		for _, r := range ev.Redirects {
 			for _, target := range forms.fill([]Word{r.Target}, round) {
 				text := r.Text
@@ -108,8 +109,13 @@ func (s *evalState) noteFilledText(words []Word) {
 	}
 }
 
+// assign gives a variable its values. A path with one pattern behind another,
+// as a walk through directories makes it, counts as a path with one pattern.
 func (s *evalState) assign(a Assignment) {
-	if a.IsMaybe && len(s.values[a.Name]) == 0 {
+	before := s.possibleValues(a.Name)
+	forms := newValueForms(a.Words, s.valuesOf)
+	replaces := a.Replaces && forms.isAll
+	if a.IsMaybe && !replaces && len(before) == 0 {
 		s.addValue(a.Name, []string{""})
 	}
 	if a.Name == "IFS" {
@@ -118,25 +124,35 @@ func (s *evalState) assign(a Assignment) {
 	if !s.areKnown(a.Words) {
 		s.unknownNames[a.Name] = true
 	}
-	forms := newValueForms(a.Words, s.valuesOf)
 	var results [][]string
 	for round := range max(1, forms.rounds) {
 		if !s.spend(forms.sizeOf(a.Words, round)) {
 			break
 		}
-		results = append(results, wordValues(forms.fill(a.Words, round)))
+		filled := forms.fill(a.Words, round)
+		for i := range filled {
+			for filled[i].HasExpansion && strings.Contains(filled[i].Value, "/*/*") {
+				filled[i].Value = strings.ReplaceAll(filled[i].Value, "/*/*", "/*")
+			}
+		}
+		results = append(results, wordValues(filled))
+	}
+	if replaces {
+		s.setCurrent(a.Name, nil, true)
 	}
 	for _, fields := range results {
-		if a.EachWord {
+		switch {
+		case a.EachWord:
 			for _, field := range fields {
 				s.addValue(a.Name, []string{field})
 			}
-			continue
+		case a.Appends && len(before) > 0:
+			for _, old := range before[max(0, len(before)-maxAppendedValues):] {
+				s.addValue(a.Name, appendFields(old, fields))
+			}
+		default:
+			s.addValue(a.Name, fields)
 		}
-		if old := s.values[a.Name]; a.Appends && len(old) > 0 {
-			fields = appendFields(old[len(old)-1], fields)
-		}
-		s.addValue(a.Name, fields)
 	}
 }
 
@@ -152,35 +168,20 @@ func (s *evalState) addValue(name string, fields []string) {
 		fields = []string{""}
 	}
 	s.noteHooksSwitch(name + "=" + strings.Join(fields, " "))
-	kept := slices.DeleteFunc(s.values[name], func(v []string) bool { return slices.Equal(v, fields) })
-	if len(kept) == len(s.values[name]) {
-		s.changes++
-	}
-	if len(kept) == maxVariableValues {
-		s.exceedsLimit = true
-		s.runsUnseenCode = true
-		kept = kept[1:]
-		s.unknownNames[name] = true
-	}
-	s.values[name] = append(kept, fields)
+	s.keepValue(name, fields)
 }
 
 func (s *evalState) valuesOf(e Expansion) [][]string {
-	if len(e.Fallbacks) == 0 && len(s.arguments) == 0 {
-		return s.values[e.Name]
+	values := s.possibleValues(e.Name)
+	if position, err := strconv.Atoi(e.Name); err == nil && position > 0 {
+		values = s.argumentsAt(position)
+	} else if e.Name == "*" {
+		values = s.possibleValues(argumentList)
 	}
-	values := slices.Clone(e.Fallbacks)
-	if e.Name == "@" || e.Name == "*" {
-		return append(values, s.arguments...)
+	if len(e.Fallbacks) == 0 {
+		return values
 	}
-	if position, err := strconv.Atoi(e.Name); err == nil {
-		for _, a := range s.arguments {
-			if 0 < position && position <= len(a) {
-				values = append(values, a[position-1:position])
-			}
-		}
-	}
-	return append(values, s.values[e.Name]...)
+	return slices.Concat(e.Fallbacks, values)
 }
 
 // assignWords gives a variable its value for each word such as f=x behind env.
@@ -237,7 +238,7 @@ func (s *evalState) noteRead(command string, args []Word, redirects []Redirect) 
 
 func (s *evalState) readLine(names []string, line string) {
 	separators := " \t"
-	if ifs := s.values["IFS"]; len(ifs) > 0 {
+	if ifs := s.possibleValues("IFS"); len(ifs) > 0 {
 		separators += strings.Join(ifs[len(ifs)-1], " ")
 	}
 	for i, name := range names {
