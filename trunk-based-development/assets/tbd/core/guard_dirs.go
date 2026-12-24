@@ -23,10 +23,18 @@ type workDirs struct {
 	cwdUnresolved bool
 	lastDirs      []string
 	left          []workDirs
+	leaves        pushdResult
+}
+
+// pushdResult tells about directories that pushd left whether it can have failed,
+// and whether it went to one that only the run knows.
+type pushdResult struct {
+	canFail   bool
+	isUnknown bool
 }
 
 func (d workDirs) equals(e workDirs) bool {
-	return d.cwd == e.cwd && d.cwdUnresolved == e.cwdUnresolved && slices.Equal(d.otherDirs, e.otherDirs) && slices.EqualFunc(d.left, e.left, workDirs.equals)
+	return d.cwd == e.cwd && d.cwdUnresolved == e.cwdUnresolved && d.leaves == e.leaves && slices.Equal(d.otherDirs, e.otherDirs) && slices.EqualFunc(d.left, e.left, workDirs.equals)
 }
 
 func (d workDirs) all() []string {
@@ -114,8 +122,9 @@ func (s *evalState) moveShell(name string, args []Word) {
 	called := s.workDirs
 	switch {
 	case name == "cd" || name == "pushd" && len(operands(args)) == 1 && len(args) == 1 && !strings.HasPrefix(args[0].Value, "+"):
-		s.changeDirectory(args)
+		canFail := s.changeDirectory(args)
 		if name == "pushd" {
+			called.leaves = pushdResult{canFail, s.cwdUnresolved && !called.cwdUnresolved}
 			s.left = append([]workDirs{called}, called.left[:min(len(called.left), maxWorkDirs)]...)
 		}
 	case len(args) > 0 || len(s.left) == 0:
@@ -129,7 +138,8 @@ func (s *evalState) moveShell(name string, args []Word) {
 }
 
 // returnFrom takes the shell back to the directory that pushd left last. popd
-// forgets it, and pushd puts the one that the shell is in there.
+// forgets it, and pushd puts the one that the shell is in there. When that pushd
+// can have failed, the shell can also stay where it is or go back further.
 func (s *evalState) returnFrom(name string, called workDirs) {
 	left := called.left[1:]
 	if name == "pushd" {
@@ -140,9 +150,17 @@ func (s *evalState) returnFrom(name string, called workDirs) {
 	if called.cwdUnresolved {
 		s.lastDirs = nil
 	}
+	if last := called.left[0].leaves; last.canFail {
+		called.cwdUnresolved = called.cwdUnresolved && !last.isUnknown
+		s.workDirs = s.or(called)
+		for _, dirs := range left[:min(1, len(left))] {
+			s.workDirs = s.or(dirs)
+		}
+	}
 }
 
-func (s *evalState) changeDirectory(args []Word) {
+// changeDirectory judges cd, and reports whether it can fail.
+func (s *evalState) changeDirectory(args []Word) bool {
 	ops := operands(args)
 	target := Word{Value: "~"}
 	if len(ops) > 0 {
@@ -161,8 +179,9 @@ func (s *evalState) changeDirectory(args []Word) {
 		s.cwd, s.otherDirs = s.lastDirs[0], s.lastDirs[1:]
 	}
 	s.lastDirs = before
-	change := directoryChange{s.workDirs, from, slices.ContainsFunc(s.all(), s.canBeMissing)}
-	if change.canFail {
+	canFail := slices.ContainsFunc(s.all(), s.canBeMissing)
+	change := directoryChange{s.workDirs, from, canFail}
+	if canFail {
 		s.workDirs = s.or(from)
 		if before != nil {
 			s.lastDirs = slices.Concat(before, from.lastDirs)
@@ -172,6 +191,7 @@ func (s *evalState) changeDirectory(args []Word) {
 		change = directoryChange{last.done.or(change.done), last.failed.or(from), last.canFail || change.canFail}
 	}
 	s.lastChange = &change
+	return canFail
 }
 
 // canBeMissing reports whether cd to a directory can fail. While the directories
