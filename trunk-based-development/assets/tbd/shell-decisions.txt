@@ -56,8 +56,8 @@ cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "work
 cmd_approve_requeue.go	runApproveRequeue	switch args[0]	switch	CLI dispatch: selects between comment and completed subcommands
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
+cmd_ask_approval.go	runAskApproval	range p.Issues	nesting	orchestration: iterates each referenced issue for a commit to check/post the awaiting-approval comment
 cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+slug+"/commit/"+p.SHA, refName, runURL)	pingpong	orchestration: core.ApprovalPlan writes the request and finds it again in the comments that the shell fetched
-cmd_ask_approval.go	runAskApproval	p.RequestedNowhere(failed)	pingpong	orchestration: core.ApprovalPlan.RequestedNowhere judges what the shell could not write
 cmd_audit.go	auditBranches	!strings.HasPrefix(b, cfg.QueuePrefix)	branch	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches
 cmd_audit.go	auditBranches	core.ClassifyAuditBranch(cfg, in)	pingpong	pingpong: FilterAuditBranchNames selects remote branches to inspect with git before ClassifyAuditBranch classifies the collected inputs
 cmd_audit.go	auditBranches	if !strings.HasPrefix(b, cfg.QueuePrefix)	nesting	I/O guard: fetches relative commit age via git log only for stray (non-queue, non-release) branches

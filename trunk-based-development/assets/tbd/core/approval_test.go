@@ -65,21 +65,3 @@ func TestTheRequestOffersALineThatApproves(t *testing.T) {
 		}
 	}
 }
-
-func TestTheRequestStandsNowhere(t *testing.T) {
-	for _, tc := range []struct {
-		issues []int
-		failed int
-		want   bool
-	}{
-		{nil, 0, false},
-		{[]int{1}, 0, false},
-		{[]int{1}, 1, true},
-		{[]int{1, 2}, 1, false},
-		{[]int{1, 2}, 2, true},
-	} {
-		if got := (ApprovalPlan{Issues: tc.issues}).RequestedNowhere(tc.failed); got != tc.want {
-			t.Errorf("%d of %v failed: %v, want %v", tc.failed, tc.issues, got, tc.want)
-		}
-	}
-}

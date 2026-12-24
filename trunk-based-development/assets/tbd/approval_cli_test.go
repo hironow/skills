@@ -49,8 +49,6 @@ func main() {
 	_, _ = fmt.Fprintln(f, endpoint)
 	_ = f.Close()
 	switch {
-	case strings.Contains(endpoint, "/issues/404/"):
-		os.Exit(1)
 	case strings.Contains(endpoint, "/comments?"):
 		data, _ := os.ReadFile(%q)
 		fmt.Print(string(data))
@@ -163,26 +161,6 @@ func TestTheApprovalIsRequestedOnce(t *testing.T) {
 	} {
 		writeFile(t, c.calls, "", 0o600)
 		writeFile(t, c.comments, tc.comments, 0o600)
-		code, _ := runWithGitHubOutput(t, "ask-approval")
-		if got := c.called(t, "/issues/2/comments\n"); got != tc.wantPost || code != tc.wantCode {
-			t.Errorf("%s: posted %v, exit %d, want %v and %d", tc.name, got, code, tc.wantPost, tc.wantCode)
-		}
-	}
-}
-
-func TestTheApprovalIsRequestedWhereItCanBe(t *testing.T) {
-	c := newWaitingCommit(t)
-	for _, tc := range []struct {
-		name, approve string
-		wantPost      bool
-		wantCode      int
-	}{
-		{"one number takes no comment", c.sha + " 404 2", true, core.ExitOK},
-		{"no number takes a comment", c.sha + " 404", false, core.ExitViolation},
-		{"no number of another commit takes a comment", strings.Repeat("0", 40) + " 404\n" + c.sha + " 2", true, core.ExitViolation},
-	} {
-		t.Setenv("APPROVE", tc.approve)
-		writeFile(t, c.calls, "", 0o600)
 		code, _ := runWithGitHubOutput(t, "ask-approval")
 		if got := c.called(t, "/issues/2/comments\n"); got != tc.wantPost || code != tc.wantCode {
 			t.Errorf("%s: posted %v, exit %d, want %v and %d", tc.name, got, code, tc.wantPost, tc.wantCode)
