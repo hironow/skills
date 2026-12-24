@@ -8,7 +8,6 @@ import (
 
 const (
 	patWorktree = `(^|/)\.claude/worktrees/[^/]+$`
-	patStream   = "^([^:$`{(\\[]+):([^:$`]*|\\$(?i:I30))(:\\$(?i:DATA|INDEX_ALLOCATION))?$"
 	patFallback = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
 )
 
@@ -132,18 +131,34 @@ func fileName(goos, part string) string {
 	if goos != "windows" || isDriveRoot(part) {
 		return part
 	}
-	name := strings.TrimRight(part, ". ")
-	if strings.Contains(name, ":") {
-		name = regexp.MustCompile(patStream).ReplaceAllString(name, "$1")
-	}
-	name = strings.TrimRight(name, ". ")
+	name := strings.TrimRight(withoutStream(strings.TrimRight(part, ". ")), ". ")
 	if name == "" {
 		return part
 	}
 	return name
 }
 
+func withoutStream(name string) string {
+	file, rest, _ := strings.Cut(name, ":")
+	stream, kind, hasKind := strings.Cut(rest, ":")
+	switch {
+	case strings.ContainsAny(file, "$`{(["):
+		return name
+	case hasKind && !strings.EqualFold(kind, "$DATA") && !strings.EqualFold(kind, "$INDEX_ALLOCATION"):
+		return name
+	case strings.ContainsAny(stream, "$`") && !strings.EqualFold(stream, "$I30"):
+		return name
+	default:
+		return file
+	}
+}
+
+// resolvePath returns where a target is, seen from cwd. On Windows, C:name is
+// in the current directory of that drive, which counts as cwd here.
 func resolvePath(goos, cwd, target string) string {
+	if goos == "windows" && len(target) > 2 && isDriveRoot(target[:2]) && target[2] != '/' {
+		target = target[2:]
+	}
 	var raw string
 	if isAbsOrTilde(goos, target) || cwd == "" {
 		raw = target

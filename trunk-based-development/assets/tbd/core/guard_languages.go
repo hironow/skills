@@ -125,12 +125,19 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 	if !runsPrograms && !s.compiled(patChangesFiles).MatchString(code) {
 		return
 	}
-	switch strings.TrimSuffix(name, ".exe") {
+	program, isWindows := strings.CutSuffix(name, ".exe")
+	names := append(quotedTexts(code), wordValues(args)...)
+	switch program {
 	case "powershell", "pwsh", "cmd":
-		s.writeNamedRails(strings.FieldsFunc(slashPath("windows", code), func(r rune) bool { return strings.ContainsRune("\"'`<>;,() \n", r) }))
-	default:
-		s.writeNamedRails(append(quotedTexts(code), wordValues(args)...))
+		isWindows = true
+		names = strings.FieldsFunc(slashPath("windows", code), func(r rune) bool { return strings.ContainsRune("\"'`<>;,() \n", r) })
 	}
+	for i, name := range names {
+		if isWindows {
+			names[i] = resolvePath("windows", "", slashPath("windows", name))
+		}
+	}
+	s.writeNamedRails(names)
 }
 
 // judgeHeldCommands judges the texts and the lists of a code that can be the
@@ -148,9 +155,14 @@ func (s *evalState) judgeHeldCommands(code string) {
 }
 
 // writeNamedRails judges the guard rails among the texts that a code names, as
-// when the code changes each of them.
+// when the code changes each of them. The code can go to a Windows drive that one
+// of them names, where the others are found in any letter case.
 func (s *evalState) writeNamedRails(texts []string) {
+	usesDrive := slices.ContainsFunc(texts, func(text string) bool { return onWSLDrive(s.goos, text) || isDriveAbs("windows", text) })
 	for _, text := range texts {
+		if usesDrive && !isAbsPath(s.goos, text) {
+			text = strings.ToLower(text)
+		}
 		if text = strings.TrimLeft(text, "<>+ "); !strings.ContainsAny(text, " \t\n") && s.mentionsGuardPath(text) {
 			s.writeTarget(Word{Value: text})
 		}

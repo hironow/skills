@@ -71,6 +71,48 @@ func TestDecideGuardNamesOfTheSameFile(t *testing.T) {
 		{linux, "Edit", "", "/repo/.Claude/settings.json", DecisionAllow},
 		{linux, "Edit", "", "/mnt/data/repo/.Claude/settings.json", DecisionAllow},
 		{linux, "Bash", "/repo", `bash -c "rm .Claude/settings.json"`, DecisionAllow},
+
+		// Windows reads C:name from the current directory of the drive.
+		{win, "Edit", "", "C:.claude/settings.json", DecisionAsk},
+		{win, "Bash", "C:/repo", "rm c:.claude/settings.json", DecisionAsk},
+		{win, "Bash", "C:/repo", `rm 'C:.claude\settings.json'`, DecisionAsk},
+		{win, "Bash", "C:/repo", "echo x > C:.tbd/config.yaml", DecisionAsk},
+		{win, "Bash", "C:/repo", "rm C:src/main.go", DecisionAllow},
+		{linux, "Bash", "/repo", "rm C:.claude/settings.json", DecisionAllow},
+
+		// A patch names files too.
+		{win, "Bash", "C:/repo", "git apply <<'EOF'\n+++ b/.claude./settings.json\nEOF", DecisionAsk},
+		{win, "Bash", "C:/repo", "patch -p1 <<'EOF'\n+++ b/src./main.go\nEOF", DecisionAllow},
+		{linux, "Bash", "/mnt/c/repo", "git apply <<'EOF'\n+++ b/.Claude/settings.json\nEOF", DecisionAsk},
+		{linux, "Bash", "/repo", "git -C /mnt/c/repo apply <<'EOF'\n+++ b/.Claude/settings.json\nEOF", DecisionAsk},
+		{linux, "Bash", "/repo", "git apply <<'EOF'\n+++ b/.Claude/settings.json\nEOF", DecisionAllow},
+		{linux, "Bash", "/repo", "git apply <<'EOF'\n+++ b/a.sql\n--- see .githooks/pre-push first\nEOF", DecisionAllow},
+		{win, "Bash", "C:/repo", "git apply <<'EOF'\n*** Update File: .claude.\\settings.json\nEOF", DecisionAsk},
+
+		// The repository and its .git go as a whole.
+		{win, "Bash", "C:/repo", "rm -rf .GIT", DecisionAsk},
+		{win, "Bash", "C:/repo", "rm -rf /c/Repo", DecisionAsk},
+		{win, "Bash", "C:/repo", "rm -rf $D/.git.", DecisionAsk},
+		{mac, "Bash", "/repo", "rm -rf /Repo", DecisionAsk},
+		{mac, "Bash", "/repo", "rm -rf $D/.GIT", DecisionAsk},
+		{mac, "Bash", "/repo", "rm -rf /Repo/src", DecisionAllow},
+		{linux, "Bash", "/mnt/c/repo", "rm -rf /mnt/c/repo/.GIT", DecisionAsk},
+		{linux, "Bash", "/mnt/c/repo", "rm -rf /mnt/c/REPO", DecisionAsk},
+		{linux, "Bash", "/mnt/c/repo", "find /mnt/c/REPO -delete", DecisionAsk},
+		{linux, "Bash", "/repo", "rm -rf /REPO", DecisionAllow},
+		{linux, "Bash", "/repo", "rm -rf .GIT", DecisionAllow},
+
+		// Code in another language can go to a drive, and Windows programs are on one.
+		{linux, "Bash", "/repo", `python3 -c "os.chdir('/mnt/c/repo'); open('.Claude/settings.json','w')"`, DecisionAsk},
+		{linux, "Bash", "/repo", `python3 -c "os.chdir('/mnt/c/repo'); open('/repo/.Claude/settings.json','w')"`, DecisionAllow},
+		{linux, "Bash", "/repo", `python3 -c "os.chdir('/srv/repo'); open('.Claude/settings.json','w')"`, DecisionAllow},
+		{linux, "Bash", "/repo", `cmd.exe /c "del C:\repo\.Claude\settings.json"`, DecisionAsk},
+		{linux, "Bash", "/repo", `cmd.exe /c "del C:\repo\.claude.\settings.json"`, DecisionAsk},
+		{linux, "Bash", "/repo", `powershell.exe -c "Remove-Item C:\repo\.GitHub\workflows\a.yaml"`, DecisionAsk},
+		{linux, "Bash", "/repo", `powershell.exe -c "Remove-Item C:\repo\src\main.go"`, DecisionAllow},
+		{linux, "Bash", "/repo", `python.exe -c "open(r'C:\repo\.claude\settings.json','w')"`, DecisionAsk},
+		{linux, "Bash", "/repo", `node.exe -e "fs.writeFileSync('C:\\repo\\.Tbd\\config.yaml','')"`, DecisionAsk},
+		{linux, "Bash", "/repo", `python.exe -c "open(r'C:\repo\src\main.go','w')"`, DecisionAllow},
 	} {
 		in := GuardInput{GOOS: tc.goos, ToolName: tc.tool, CWD: tc.cwd, DotGitDirs: dotGit}
 		if tc.tool == "Bash" {

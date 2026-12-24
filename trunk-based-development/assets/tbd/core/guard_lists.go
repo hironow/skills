@@ -259,12 +259,11 @@ func (s *evalState) changeTrees(flags []string, trees []Word, recursive string) 
 		return
 	}
 	for _, tree := range trees {
-		if tree.HasExpansion && path.Base(slashPath(s.goos, tree.Value)) == ".git" {
-			s.writesGuardrail = true
-		}
 		for _, dir := range s.all() {
 			changed := resolvePath(s.goos, dir, slashPath(s.goos, tree.Value))
-			if s.holdsRepo(changed) || s.home != "" && changed == s.home+"/.git" {
+			isGit := s.at(changed).isName(path.Base(changed), ".git")
+			isInHome := s.home != "" && s.canonicalPath(path.Dir(changed)) == s.canonicalPath(s.home)
+			if s.holdsRepo(changed) || isGit && (tree.HasExpansion || isInHome) {
 				s.writesGuardrail = true
 			}
 		}

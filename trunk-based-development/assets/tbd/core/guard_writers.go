@@ -389,7 +389,10 @@ func (s *evalState) judgePatches() {
 	rePatchedFile := regexp.MustCompile(patPatchedFile)
 	for _, text := range s.texts {
 		for _, m := range rePatchedFile.FindAllStringSubmatch(text, -1) {
-			if s.namesGuardRail(strings.TrimSpace(m[1])) {
+			name := resolvePath(s.goos, "", slashPath(s.goos, strings.TrimSpace(m[1])))
+			rails := s.at(name)
+			rails.anyCase = rails.anyCase || s.seesDrive
+			if rails.namesGuardRail(name) {
 				s.writesGuardrail = true
 			}
 		}

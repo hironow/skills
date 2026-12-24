@@ -83,7 +83,7 @@ func (s *evalState) railsBelow(start Word, extra ...string) []foundFile {
 func (s *evalState) railsFrom(from, name string, extra []string) []foundFile {
 	above, inner := "", strings.Trim(strings.TrimPrefix(from, s.repoRoot(from+"/x")), "/")
 	if s.holdsRepo(from) {
-		above, inner = strings.TrimPrefix(strings.TrimPrefix(s.home, strings.TrimSuffix(from, "/"))+"/", "/"), ""
+		above, inner = strings.TrimPrefix(s.home[min(len(s.home), len(strings.TrimSuffix(from, "/"))):]+"/", "/"), ""
 	} else if s.repoRoot(from+"/x") == "" {
 		inner = "/"
 	}
@@ -112,7 +112,7 @@ func (s *evalState) railsFrom(from, name string, extra []string) []foundFile {
 // holdsRepo reports whether a directory is the repository that the session
 // works in, or one above it.
 func (s *evalState) holdsRepo(dir string) bool {
-	return s.home != "" && strings.HasPrefix(s.home+"/", strings.TrimSuffix(dir, "/")+"/")
+	return s.home != "" && strings.HasPrefix(s.canonicalPath(s.home)+"/", strings.TrimSuffix(s.canonicalPath(dir), "/")+"/")
 }
 
 // list prints a path that a command finds, on a line of its own.
