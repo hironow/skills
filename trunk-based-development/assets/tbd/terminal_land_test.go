@@ -25,12 +25,12 @@ func (tt trainTerminal) clone(t *testing.T, name, message string) terminal {
 }
 
 // check plays CI until stop is closed: it checks all submissions at the same time, and rejects what has a "bad" commit. It
-// returns how many it checked at once.
+// returns how many it checked at once. The first check begins when a second submission is there: the terminals can be slow.
 func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 	t.Helper()
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
-	seen := map[string]bool{}
+	seen, patience := map[string]bool{}, time.Now().Add(time.Minute)
 	for {
 		select {
 		case <-stop:
@@ -39,6 +39,9 @@ func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 		}
 		unchecked := slices.DeleteFunc(tt.state(t).line.Changes, func(c core.LineChange) bool { return c.SHA == "" || c.Result != "" })
 		most = max(most, len(unchecked))
+		if most < 2 && time.Now().Before(patience) {
+			continue
+		}
 		for _, c := range unchecked {
 			if seen[c.SHA] {
 				continue
