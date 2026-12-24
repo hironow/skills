@@ -1,0 +1,177 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+func runUpgrade(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	lockPath := fs.String("lock", "", "the tbd.lock of the release that this tbd belongs to")
+	if err := fs.Parse(args); err != nil || *lockPath == "" || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: tbd upgrade --lock <tbd.lock>")
+		return core.ExitConfigError
+	}
+	root, rootErr := currentRepoRoot()
+	program, programErr := os.Executable()
+	if err := errors.Join(rootErr, programErr); err != nil {
+		fmt.Fprintf(stderr, "tbd upgrade: %v\n", err)
+		return core.ExitConfigError
+	}
+	u := upgrader{
+		goos: runtime.GOOS, goarch: runtime.GOARCH, program: program, stdout: stdout, stderr: stderr,
+		download: downloadRelease, templatesOf: templatesOfRelease,
+	}
+	return u.toThisRelease(root, *lockPath)
+}
+
+// upgrader moves a repository from one release of tbd to another. It never commits, pushes, or changes a GitHub setting.
+type upgrader struct {
+	goos, goarch string
+	// program is the file of this tbd.
+	program        string
+	stdout, stderr io.Writer
+	// download puts the named assets of the release that a lock names into dir.
+	download func(lock core.Lock, dir string, assets []string) error
+	// templatesOf has the release binary bin write its parts into the empty folder dir.
+	templatesOf func(bin, dir string, s core.InitSettings) (map[string]core.TreeFile, error)
+}
+
+// toThisRelease moves the repository at root to the release of this tbd, whose lock is the file at lockPath.
+func (u upgrader) toThisRelease(root, lockPath string) int {
+	outcome, err := u.replaceParts(root, lockPath)
+	if err != nil {
+		fmt.Fprintf(u.stderr, "tbd upgrade: %v\n", err)
+		return core.ExitConfigError
+	}
+	fmt.Fprintln(u.stdout, "\n残りの作業:")
+	for i, step := range core.UpgradeStepsLeft(outcome) {
+		fmt.Fprintf(u.stdout, "  %d. %s\n", i+1, step)
+	}
+	if outcome.Open() {
+		return core.ExitViolation
+	}
+	return core.ExitOK
+}
+
+func (u upgrader) replaceParts(root, lockPath string) (core.UpgradeOutcome, error) {
+	var none core.UpgradeOutcome
+	lockText, err := os.ReadFile(lockPath) //nolint:gosec // G304: explicit CLI flag path
+	if err != nil {
+		return none, err
+	}
+	next, err := core.ParseLock(string(lockText))
+	if err != nil {
+		return none, err
+	}
+	if err := u.checkBinary(next, u.program); err != nil {
+		return none, fmt.Errorf("動いている tbd が、渡された lock のものではない: %w", err)
+	}
+	target, err := readUpgradeTarget(root)
+	if err != nil {
+		return none, err
+	}
+	ours := target.files
+	current, err := core.LockInUse(ours)
+	if err != nil {
+		return none, err
+	}
+	if err := core.CheckNextLock(current, next, version); err != nil {
+		return none, err
+	}
+	settings, err := core.ReadInitSettings(ours)
+	if err != nil {
+		return none, err
+	}
+	work, err := os.MkdirTemp("", "tbd-upgrade")
+	if err != nil {
+		return none, err
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+
+	theirs, err := ownTemplates(filepath.Join(work, "new"), settings)
+	if err != nil {
+		return none, err
+	}
+	base := theirs
+	if next != current {
+		if base, err = u.templatesInUse(filepath.Join(work, "old"), current, settings); err != nil {
+			return none, err
+		}
+	}
+	changes := core.PlanUpgrade(base, ours, theirs, lockText)
+	if err := settleUpgrade(root, ours, base, changes); err != nil {
+		return none, err
+	}
+	if now, err := managedTree(root); err != nil || !slices.Equal(now, target.tree) {
+		return none, errors.Join(errors.New("調べている間に、リポジトリが変わった。もう一度動かす"), err)
+	}
+	fmt.Fprintf(u.stdout, "%s: tbd %s → %s\n", root, current.Version, next.Version)
+	if err := writeUpgrade(root, changes); err != nil {
+		return none, fmt.Errorf("書き込みの途中で止まった。git restore と git clean で戻せる: %w", err)
+	}
+	if err := u.report(root, filepath.Join(work, "diff"), changes); err != nil {
+		return none, err
+	}
+	outcome := core.UpgradeOutcome{
+		Mode: settings.Mode, Changed: core.UpgradeChanges(changes),
+		Conflicts: core.UpgradeConflicts(changes), NeedChmod: core.UpgradeNeedsChmod(changes, ours, u.goos),
+	}
+	if !outcome.Open() {
+		fmt.Fprintln(u.stdout)
+		outcome.Drift = reportDrift(root, settings.RunsOn, settings.LightRunsOn, u.stdout, u.stderr) != core.ExitOK
+	}
+	return outcome, nil
+}
+
+// templatesInUse gets the release that the repository runs, and has it write the parts that the repository started from.
+func (u upgrader) templatesInUse(dir string, current core.Lock, s core.InitSettings) (map[string]core.TreeFile, error) {
+	assets, empty := filepath.Join(dir, "assets"), filepath.Join(dir, "parts")
+	if err := errors.Join(os.MkdirAll(assets, 0o750), os.MkdirAll(empty, 0o750)); err != nil {
+		return nil, err
+	}
+	name := core.ReleaseBinaryName(u.goos, u.goarch)
+	if err := u.download(current, assets, []string{name}); err != nil {
+		return nil, err
+	}
+	bin := filepath.Join(assets, name)
+	if err := u.checkBinary(current, bin); err != nil {
+		return nil, err
+	}
+	return u.templatesOf(bin, empty, s)
+}
+
+func (u upgrader) checkBinary(lock core.Lock, path string) error {
+	data, err := os.ReadFile(path) //nolint:gosec // G304: this program, or a release that tbd has downloaded
+	if err != nil {
+		return err
+	}
+	return core.CheckReleaseBinary(lock, u.goos, u.goarch, core.SHA256Hex(data))
+}
+
+// report names every change, and shows how a workflow or a conflicting file differs from the new template: `tbd drift`
+// passes a workflow that differs, so a stale one would go unnoticed.
+func (u upgrader) report(root, scratch string, changes []core.UpgradeChange) error {
+	for _, line := range core.FormatUpgradeChanges(changes) {
+		fmt.Fprintln(u.stdout, line)
+	}
+	for _, c := range core.UpgradeChangesToShow(changes) {
+		diff, err := diffFromTemplate(root, scratch, c.Path, c.New.Data)
+		if err != nil {
+			return err
+		}
+		if len(diff) > 0 {
+			fmt.Fprintf(u.stdout, "\n雛形との差（このリポジトリの独自の部分だけなら正しい）:\n%s", diff)
+		}
+	}
+	return nil
+}

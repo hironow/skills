@@ -24,6 +24,20 @@ func ownTemplates(dir string, s core.InitSettings) (map[string]core.TreeFile, er
 	return readFolder(dir)
 }
 
+func downloadRelease(lock core.Lock, dir string, assets []string) error {
+	tag := lock.TagPrefix + lock.Version
+	args := []string{"release", "download", tag, "--repo", lock.ReleaseRepo, "--dir", dir}
+	for _, name := range assets {
+		args = append(args, "--pattern", name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
+	defer cancel()
+	if res, err := runExec(ctx, "", withoutGitEnv(os.Environ()), nil, "gh", args...); err != nil {
+		return fmt.Errorf("リリース %s を取得できない: gh release download: %w: %s", tag, err, res.stderr)
+	}
+	return nil
+}
+
 // templatesOfRelease runs a release binary that the caller has compared with its lock.
 func templatesOfRelease(bin, dir string, s core.InitSettings) (map[string]core.TreeFile, error) {
 	if err := os.Chmod(bin, 0o755); err != nil { //nolint:gosec // G302: the release binary has to run

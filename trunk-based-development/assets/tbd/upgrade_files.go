@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -136,4 +137,27 @@ func mergeTexts(ours, base, theirs []byte) (merged []byte, clean bool, err error
 		return nil, false, gitFailure("merge-file", res, err)
 	}
 	return res.stdout, true, nil
+}
+
+// diffFromTemplate shows how a file of the target differs from its template. It needs scratch, a folder of its own.
+func diffFromTemplate(target, scratch, path string, template []byte) ([]byte, error) {
+	here, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(path))) //nolint:gosec // G304: a template's path
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	here = bytes.ReplaceAll(here, []byte("\r\n"), []byte("\n"))
+	for side, data := range map[string][]byte{"template": template, "here": here} {
+		file := filepath.Join(scratch, side, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(file, data, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	res, err := gitRun(defaultCmdTimeout, scratch, "diff", "--no-index", "--no-ext-diff", "--no-color", "--no-prefix", "template/"+path, "here/"+path)
+	if err != nil && res.exitCode != 1 {
+		return nil, gitFailure("diff "+path, res, err)
+	}
+	return res.stdout, nil
 }

@@ -1,0 +1,142 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
+)
+
+const (
+	queueWorkflow = core.WorkflowsDir + "tbd-queue.yaml"
+	guardWorkflow = core.WorkflowsDir + "tbd-guard.yaml"
+	shimPath      = ".tbd/bin/tbd"
+)
+
+func upgradeLock(version string) core.Lock {
+	digest := func(platform string) string { return core.SHA256Hex([]byte(platform + " " + version)) }
+	return core.Lock{
+		Version: version, ReleaseRepo: "o/r", TagPrefix: "tbd/v",
+		SHA256LinuxAMD64: digest("linux/amd64"), SHA256LinuxARM64: digest("linux/arm64"),
+		SHA256DarwinARM64: digest("darwin/arm64"), SHA256WindowsAMD64: digest("windows/amd64"),
+	}
+}
+
+// upgradeWorld is a repository that runs release 1.0.0. The next release is the tbd under test, whose version is "dev".
+type upgradeWorld struct {
+	t        *testing.T
+	repo     string
+	old      map[string]core.TreeFile
+	lockPath string
+	binary   string
+	during   func()
+	u        upgrader
+	out      bytes.Buffer
+}
+
+func newUpgradeWorld(t *testing.T) *upgradeWorld {
+	t.Helper()
+	next, err := ownTemplates(t.TempDir(), upgradeSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &upgradeWorld{t: t, old: maps.Clone(next), binary: "linux/amd64 1.0.0"}
+	edit := func(name, from, to string) {
+		text := string(w.old[name].Data)
+		if !strings.Contains(text, from) {
+			t.Fatalf("%s has no %q", name, from)
+		}
+		w.old[name] = core.TreeFile{Data: []byte(strings.Replace(text, from, to, 1)), Mode: w.old[name].Mode}
+	}
+	edit(guardWorkflow, "\njobs:\n", "\n# an old line\njobs:\n")
+	edit(queueWorkflow, "\njobs:\n", "\n# an old line\njobs:\n")
+	edit(shimPath, "\n", "\n# the old shim\n")
+	w.old[".tbd/dropped"] = core.TreeFile{Data: []byte("x\n"), Mode: "100644"}
+	delete(w.old, ".githooks/commit-msg")
+
+	files := map[string]string{core.LockPath: core.FormatLock(upgradeLock("1.0.0")), "app.txt": "app\n"}
+	for name, f := range w.old {
+		files[name] = string(f.Data)
+	}
+	files[queueWorkflow] += "# my own line\n"
+	w.repo = newUpgradeTarget(t, files)
+
+	w.lockPath = filepath.Join(t.TempDir(), "tbd.lock")
+	writeFile(t, w.lockPath, core.FormatLock(upgradeLock(version)), 0o644)
+	program := filepath.Join(t.TempDir(), "tbd")
+	writeFile(t, program, "linux/amd64 "+version, 0o644)
+	w.u = upgrader{
+		goos: "linux", goarch: "amd64", program: program, stdout: &w.out, stderr: &w.out,
+		download: func(lock core.Lock, dir string, assets []string) error {
+			if lock != upgradeLock("1.0.0") || !slices.Equal(assets, []string{"tbd-linux-amd64"}) {
+				return errors.New("no release " + lock.Version + " with " + strings.Join(assets, " "))
+			}
+			if w.during != nil {
+				w.during()
+			}
+			writeFile(t, filepath.Join(dir, "tbd-linux-amd64"), w.binary, 0o644)
+			return nil
+		},
+		templatesOf: func(bin, _ string, s core.InitSettings) (map[string]core.TreeFile, error) {
+			if data, err := os.ReadFile(bin); err != nil || string(data) != "linux/amd64 1.0.0" || s != upgradeSettings {
+				return nil, errors.New("the old release got other settings, or another program ran")
+			}
+			return w.old, nil
+		},
+	}
+	return w
+}
+
+func (w *upgradeWorld) read(name string) string {
+	w.t.Helper()
+	data, err := os.ReadFile(filepath.Join(w.repo, filepath.FromSlash(name)))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return string(data)
+}
+
+func (w *upgradeWorld) upgrade() int {
+	w.t.Helper()
+	w.out.Reset()
+	return w.u.toThisRelease(w.repo, w.lockPath)
+}
+
+func (w *upgradeWorld) wants(code, got int, texts ...string) {
+	w.t.Helper()
+	if got != code {
+		w.t.Errorf("exit %d, want %d", got, code)
+	}
+	for _, text := range texts {
+		if !strings.Contains(w.out.String(), text) {
+			w.t.Errorf("the output does not name %q", text)
+		}
+	}
+	if w.t.Failed() {
+		w.t.Logf("output:\n%s", w.out.String())
+	}
+}
+
+func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
+	w := newUpgradeWorld(t)
+	head := runGitOut(t, w.repo, "rev-parse", "HEAD")
+	w.wants(core.ExitOK, w.upgrade(), "1.0.0 → dev", "+# my own line", "1 つの commit", "tbd land")
+	if w.read(core.LockPath) != core.FormatLock(upgradeLock(version)) || strings.Contains(w.read(guardWorkflow)+w.read(shimPath), "old") {
+		t.Error("the lock and the parts are not those of the new release")
+	}
+	if got := w.read(queueWorkflow); strings.Contains(got, "# an old line") || !strings.HasSuffix(got, "# my own line\n") {
+		t.Errorf("the repository's own line and the new release's change:\n%s", got)
+	}
+	if status := runGitOut(t, w.repo, "status", "--porcelain", "--", ".tbd/dropped", ".githooks", "app.txt"); status != "D .tbd/dropped\n?? .githooks/commit-msg" {
+		t.Errorf("status:\n%s", status)
+	}
+	if runGitOut(t, w.repo, "rev-parse", "HEAD") != head || runGitOut(t, w.repo, "diff", "--cached", "--name-only") != "" {
+		t.Error("tbd committed or staged something")
+	}
+}
