@@ -14,7 +14,9 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-const lineWriteTries = 5
+// lineWriteTries is how often a job tries to write the line. Each lost try means that somebody else wrote, so it is more than the
+// writers that can come at the same moment.
+const lineWriteTries = 30
 
 var (
 	errLineMoved   = errors.New("another change wrote " + core.LineRef + " first")

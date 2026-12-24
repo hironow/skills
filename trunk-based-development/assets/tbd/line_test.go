@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
 	}
 }
 
-func TestUpdateLineKeepsWhatAnotherWriterWroteMeanwhile(t *testing.T) {
+func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 	t.Parallel()
 	repo, bare := newLineRepo(t)
 	other := filepath.Join(t.TempDir(), "other")
@@ -62,26 +63,29 @@ func TestUpdateLineKeepsWhatAnotherWriterWroteMeanwhile(t *testing.T) {
 	if err := updateLine(repo, "queue/", joinAt("first")); err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
+	const others = 6
+	calls, want := 0, []string{"first"}
 	err := updateLine(repo, "queue/", func(l core.Line, queued []string) core.Line {
-		if calls++; calls == 1 {
-			if err := updateLine(other, "queue/", joinAt("other")); err != nil {
+		if calls++; calls <= others {
+			patch := "other " + strconv.Itoa(calls)
+			want = append(want, patch)
+			if err := updateLine(other, "queue/", joinAt(patch)); err != nil {
 				t.Fatal(err)
 			}
 		}
 		return joinAt("second")(l, queued)
 	})
-	if err != nil || calls != 2 {
+	if err != nil || calls != others+1 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
 	got, err := readLine(other, "queue/")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"first", "other", "second"}; !slices.Equal(patchesOf(got.line), want) {
+	if want = append(want, "second"); !slices.Equal(patchesOf(got.line), want) {
 		t.Errorf("got %q, want %q", patchesOf(got.line), want)
 	}
-	if n := runGitOut(t, bare, "rev-list", "--count", core.LineRef); n != "3" {
+	if n := runGitOut(t, bare, "rev-list", "--count", core.LineRef); n != strconv.Itoa(others+2) {
 		t.Errorf("want one commit for each write, got %s", n)
 	}
 }
