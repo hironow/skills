@@ -55,6 +55,63 @@ func TestStack(t *testing.T) {
 	}
 }
 
+func TestRebaseOnTellsAStoppedRebaseFromAFailure(t *testing.T) {
+	t.Parallel()
+	const solution = "both\n"
+	try := func(r revertRepo) { _, _ = gitRebaseOn(r.dir, "main") }
+	stage := func(t *testing.T, r revertRepo) {
+		writeFile(t, filepath.Join(r.dir, "app.go"), solution, 0o644)
+		runGitOut(t, r.dir, "add", ".")
+	}
+	for _, tc := range []struct {
+		name    string
+		arrange func(t *testing.T, r revertRepo)
+		stopped bool
+	}{
+		{"the trunk changed the same line", func(*testing.T, revertRepo) {}, true},
+		{"nobody solved the conflict yet", func(_ *testing.T, r revertRepo) { try(r) }, true},
+		{"the solution is staged", func(t *testing.T, r revertRepo) {
+			try(r)
+			stage(t, r)
+		}, true},
+		{"git staged a solution that it remembers", func(t *testing.T, r revertRepo) {
+			mine := runGitOut(t, r.dir, "rev-parse", "HEAD")
+			runGitOut(t, r.dir, "config", "rerere.enabled", "true")
+			runGitOut(t, r.dir, "config", "rerere.autoupdate", "true")
+			try(r)
+			stage(t, r)
+			runGitOut(t, r.dir, "-c", "core.editor=true", "rebase", "--continue")
+			r.put(t, mine)
+		}, true},
+		{"the apply backend stopped", func(t *testing.T, r revertRepo) { runGitOut(t, r.dir, "config", "rebase.backend", "apply") }, true},
+		{"a change that is not committed", func(t *testing.T, r revertRepo) {
+			runGitOut(t, r.dir, "config", "rebase.autoStash", "false")
+			writeFile(t, filepath.Join(r.dir, "app.go"), "not committed\n", 0o644)
+		}, false},
+		{"a cherry-pick that is not finished", func(t *testing.T, r revertRepo) {
+			runGitOut(t, r.dir, "config", "rebase.autoStash", "false")
+			if _, err := gitRun(defaultCmdTimeout, r.dir, "cherry-pick", "origin/main"); err == nil {
+				t.Fatal("there is no conflict")
+			}
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := revertRepo{process: process{dir: initTestRepo(t)}}
+			base := r.commit(t, "app.go", "a\n", "chore: init #1")
+			r.commit(t, "app.go", "theirs\n", "feat: theirs #2")
+			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+			r.put(t, base)
+			r.commit(t, "app.go", "mine\n", "feat: mine #3")
+			tc.arrange(t, r)
+			head, err := gitRebaseOn(r.dir, "main")
+			if err == nil || errors.Is(err, errRebaseConflict) != tc.stopped {
+				t.Errorf("%q, %v; stopped: %v", head, err, tc.stopped)
+			}
+		})
+	}
+}
+
 func TestPatchIDTellsChangesApart(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)

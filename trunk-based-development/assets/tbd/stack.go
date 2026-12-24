@@ -6,11 +6,13 @@ import (
 	"errors"
 	"os"
 	"strings"
+
+	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
 var (
 	errNothingToLand  = errors.New("trunk に入れるコミットはない")
-	errRebaseConflict = errors.New("rebase が衝突した。解いて git rebase --continue してから再実行する")
+	errRebaseConflict = errors.New("rebase が途中で止まっている。衝突を解いて git rebase --continue するか、git rebase --abort で戻してから再実行する")
 	// errNotStackable means that the commits conflict with what they go on top of, or that nothing of one of them is left.
 	errNotStackable = errors.New("先に待っている変更と衝突する")
 )
@@ -78,8 +80,11 @@ func gitRebaseOn(root, trunk string) (string, error) {
 		return "", gitFailure("fetch "+trunk, res, err)
 	}
 	trunk = "origin/" + trunk
-	if _, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", trunk); err != nil {
-		return "", errRebaseConflict
+	if res, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", trunk); err != nil {
+		if !errors.Is(err, context.DeadlineExceeded) && gitIsRebasing(root) {
+			return "", errRebaseConflict
+		}
+		return "", gitFailure("rebase", res, err)
 	}
 	shas, err := gitRevListReverse(root, []string{trunk + "..HEAD"})
 	if err != nil {
@@ -89,6 +94,17 @@ func gitRebaseOn(root, trunk string) (string, error) {
 		return "", errNothingToLand
 	}
 	return shas[len(shas)-1], nil
+}
+
+// gitIsRebasing reports whether a rebase waits for its owner. The index does not tell: git can stage a solution itself.
+func gitIsRebasing(root string) bool {
+	res, _ := gitRun(defaultCmdTimeout, root, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge", "--git-path", "rebase-apply/rebasing")
+	for _, path := range core.ParseNonEmptyLines(string(res.stdout)) {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // gitPatchID identifies the change that head makes to base. A rebase keeps it. The author's time tells apart two changes
