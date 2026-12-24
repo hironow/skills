@@ -84,7 +84,7 @@ func main() {
 	case strings.HasSuffix(endpoint, "/issues/404/comments"):
 		os.Exit(1)
 	case strings.Contains(endpoint, "/permission"):
-		fmt.Print("{\"permission\":\"admin\"}")
+		fmt.Print("{\"role_name\":\"admin\"}")
 	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
 		data, _ := os.ReadFile(%q)
 		fmt.Print(string(data))
