@@ -438,6 +438,7 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 	switch name {
 	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
 		s.writeAllOperands(args)
+		s.changeTrees(args)
 	case "cp", "install", "ln":
 		flags, _ := splitFlags(args, noFlagTakesValue)
 		if name == "ln" || name == "cp" && (anyLineMatches(flags, `^-[a-zA-Z]*[ls]`) || hasFlag(flags, "--link", "--l") || hasFlag(flags, "--symbolic-link", "--sy")) {

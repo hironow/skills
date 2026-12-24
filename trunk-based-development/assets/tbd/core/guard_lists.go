@@ -15,6 +15,7 @@ const (
 	patSearchValue    = `^-([a-zA-Z]*[ABCm]|-(max-count|context|after-context|before-context|include|exclude|exclude-dir|glob|type))$`
 	patSearchesFor    = `^-([a-zA-Z]*[ef]|-(regexp|file)(=.*)?)$`
 	patSearchCounts   = `^-([a-zA-Z]*[cqlL]|-(count|quiet|silent|files-with.*))$`
+	patChangesTree    = `^-([a-zA-Z]*[rR]|-recursive$)`
 )
 
 // judgeFd judges the command that fd runs on the files it finds, or lists them.
@@ -174,4 +175,19 @@ func extendedPattern(basic string) string {
 		out.WriteByte(basic[i])
 	}
 	return out.String()
+}
+
+// changeTrees judges a command that changes all that is in a directory.
+func (s *evalState) changeTrees(args []Word) {
+	flags, trees := splitFlags(args, noFlagTakesValue)
+	if !anyLineMatches(flags, patChangesTree) {
+		return
+	}
+	for _, tree := range trees {
+		for _, dir := range s.all() {
+			if s.holdsRepo(resolvePath(s.goos, dir, slashPath(s.goos, tree.Value))) {
+				s.writesGuardrail = true
+			}
+		}
+	}
 }

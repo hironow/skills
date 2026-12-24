@@ -84,3 +84,18 @@ func TestDecideGuardKnowsWhatFdReaches(t *testing.T) {
 		{`fd -H pre-push`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsThatADirectoryHoldsTheRails(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`rm -rf /repo`, DecisionAsk},
+		{`rm -rf ../repo`, DecisionAsk},
+		{`cd .. && rm -rf repo`, DecisionAsk},
+		{`chmod -R a+w .`, DecisionAsk},
+
+		{`rm -rf ../other`, DecisionAllow},
+		{`rm -rf /tmp/x`, DecisionAllow},
+		{`rm -rf docs`, DecisionAllow},
+		{`rm -f *.log`, DecisionAllow},
+		{`chmod 755 .`, DecisionAllow},
+	})
+}
