@@ -38,3 +38,23 @@ func TestDecideGuardKnowsWhereAnArchiveGoes(t *testing.T) {
 		{`7z x a.7z bin/tbd -o.tbd`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardTellsAProgramFromAFile(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`yq -i '.a = {"b": 1}' docs/x.yaml; ls .githooks`, DecisionAllow},
+		{`yq eval -i '.a = "$x"' docs/x.yaml; ls .githooks`, DecisionAllow},
+		{`awk -i inplace '{print}' docs/a.md; ls .githooks`, DecisionAllow},
+		{`awk -i inplace -F: -v x=1 '{print $x}' docs/a.md; ls .githooks`, DecisionAllow},
+		{`split -l 100 .githooks/pre-push /tmp/part-`, DecisionAllow},
+
+		{`yq -i '.a = 1' .github/workflows/ci.yaml`, DecisionAsk},
+		{`yq eval -i '.a = 1' .github/workflows/ci.yaml`, DecisionAsk},
+		{`yq -i --from-file e.yq .github/workflows/ci.yaml`, DecisionAsk},
+		{`yq -i .github/workflows/ci.yaml`, DecisionAsk},
+		{`awk -i inplace '{print}' .githooks/pre-push`, DecisionAsk},
+		{`awk -i inplace -f p.awk .githooks/pre-push`, DecisionAsk},
+		{`split -l 100 x .githooks/pre-`, DecisionAsk},
+		{`cd .githooks; split -b 1k ../x`, DecisionAsk},
+		{`split --filter='git push origin "x" --force' x`, DecisionBlock},
+	})
+}

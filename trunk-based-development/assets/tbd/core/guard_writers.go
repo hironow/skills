@@ -17,6 +17,10 @@ const (
 	patTarValue       = `^-([a-zA-Z]*[fCTXbIgKNVLFH]|-(file|directory|files-from|exclude|exclude-from|use-compress-program|transform|xform|strip-components))$`
 	patTarPrints      = `^-[^-fCTXbIgKNVLFH]*O`
 	patUnzipValue     = `^-[a-zA-Z]*[dP]$`
+	patSplitValue     = `^-([a-zA-Z]*[abClnt]|-(suffix-length|bytes|line-bytes|lines|number|separator|additional-suffix|filter))$`
+	patYqValue        = `^-([Iops]|-(indent|input-format|output-format|from-file|split-exp|front-matter))$`
+	patYqCommand      = `^(e|ea|eval|eval-all)$`
+	patAwkFlagValue   = `^-([Fvfi]|-(field-separator|assign|file|include))$`
 	patUniqValue      = `^-([a-zA-Z]*[fsw]|-(skip-fields|skip-chars|check-chars))$`
 	patXxdValue       = `^-(c|cols|g|groupsize|l|len|n|name|o|s|seek)$`
 	patSedWrites      = `(?:^|[;{}\n0-9$/|,!][gpiI]*)[ \t]*[wW][ \t]+([^\n;}]+)`
@@ -67,14 +71,45 @@ func (s *evalState) judgeWriter(name string, args []Word) {
 		s.readsPatch = true
 	case "apply_patch":
 		s.readsPatch = true
-	case "ed", "ex", "vi", "vim", "nvim", "nano", "emacs", "sponge", "split", "dos2unix", "unix2dos", "rename":
+	case "ed", "ex", "vi", "vim", "nvim", "nano", "emacs", "sponge", "dos2unix", "unix2dos", "rename":
 		s.writeAllOperands(args)
+	case "split":
+		_, files = splitFlags(args, patSplitValue)
+		prefix := append(files[min(1, len(files)):], Word{Value: "x"})[0]
+		s.writeTarget(Word{Value: prefix.Value + "*", HasExpansion: prefix.HasExpansion})
+		for _, command := range flagValues(args, "", "--filter") {
+			s.judgeShellCode([]Word{command})
+		}
 	case "sd":
 		s.writeAllOperands(files[min(2, len(files)):])
 	default:
 		if changesInPlace(name, flags, files) {
-			s.writeAllOperands(args)
+			s.writeAllOperands(editedFiles(name, args))
 		}
+	}
+}
+
+// editedFiles returns the arguments of a program that name files. yq and awk
+// take their own program in front of them.
+func editedFiles(name string, args []Word) []Word {
+	switch name {
+	case "yq":
+		flags, files := splitFlags(args, patYqValue)
+		if len(files) > 0 && regexp.MustCompile(patYqCommand).MatchString(files[0].Value) {
+			files = files[1:]
+		}
+		if len(files) < 2 || hasFlag(flags, "--from-file", "--from") {
+			return files
+		}
+		return files[1:]
+	case "awk", "gawk":
+		flags, files := splitFlags(args, patAwkFlagValue)
+		if anyLineMatches(flags, `^-f|^--file`) {
+			return files
+		}
+		return files[min(1, len(files)):]
+	default:
+		return args
 	}
 }
 
