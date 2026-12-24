@@ -211,43 +211,79 @@ type astBuilder struct {
 	fallbackAssigns []Assignment
 }
 
-// walkPipeline walks the commands of a pipeline. They share a number, also
-// with the commands of a pipeline inside it. In zsh the last one runs in the
-// shell itself.
-func (b *astBuilder) walkPipeline(cmd *syntax.BinaryCmd) []ScriptEvent {
-	outer := b.pipeline
-	if outer == 0 {
-		b.pipelines++
-		b.pipeline = b.pipelines
-	}
-	defer func() { b.pipeline = outer }()
-	events := append([]ScriptEvent{{Kind: EventPipeline}}, b.walkApart(cmd.X)...)
-	events = append(events, ScriptEvent{Kind: EventPipe}, ScriptEvent{Kind: EventBranchEnter})
-	events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
-	return append(events, ScriptEvent{Kind: EventBranchExit}, ScriptEvent{Kind: EventInputEnd})
-}
-
-// walkAndList walks a && b && c. Each command sees what the ones before it did.
-// Behind the list, any of them may have been the last.
-func (b *astBuilder) walkAndList(cmd *syntax.BinaryCmd) []ScriptEvent {
-	rest := []*syntax.Stmt{cmd.Y}
-	for {
-		inner, ok := cmd.X.Cmd.(*syntax.BinaryCmd)
-		if !ok || inner.Op != syntax.AndStmt || len(cmd.X.Redirs) > 0 {
-			break
+// walkList walks commands that |, && and || join. The parser nests a list to the
+// left. The commands of a pipeline share a number, also with the commands of a
+// pipeline inside it. In zsh the last one runs in the shell itself.
+func (b *astBuilder) walkList(cmd *syntax.BinaryCmd) []ScriptEvent {
+	links := listLinks(cmd)
+	events := make([]ScriptEvent, 0, 8*len(links))
+	for _, link := range links {
+		switch link.Op {
+		case syntax.AndStmt:
+		case syntax.OrStmt:
+			events = append(events, ScriptEvent{Kind: EventBranchEnter})
+		default:
+			events = append(events, ScriptEvent{Kind: EventPipeline}, ScriptEvent{Kind: EventSubshellEnter})
 		}
-		cmd = inner
-		rest = append(rest, cmd.Y)
 	}
-	events := b.walkStmt(cmd.X)
-	for _, st := range slices.Backward(rest) {
-		events = append(events, ScriptEvent{Kind: EventBranchEnter, isAfterSuccess: true})
-		events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(st) })...)
+	outer, first := b.pipeline, links[len(links)-1]
+	defer func() { b.pipeline = outer }()
+	if joinsPipeline(first) {
+		if outer == 0 {
+			b.pipelines++
+			b.pipeline = b.pipelines
+		}
+		events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(first.X) })...)
+	} else {
+		events = append(events, b.walkStmt(first.X)...)
 	}
-	for i := range rest {
-		events = append(events, ScriptEvent{Kind: EventBranchExit, isFinal: i == 0 && b.isFinal(rest[0])})
+	successes := 0
+	for i, link := range slices.Backward(links) {
+		if !joinsPipeline(link) {
+			b.pipeline = outer
+		}
+		switch link.Op {
+		case syntax.AndStmt:
+			// each command sees what the ones before it did, and behind the
+			// list any of them may have been the last
+			events = append(events, ScriptEvent{Kind: EventBranchEnter, isAfterSuccess: true})
+			events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(link.Y) })...)
+			if successes++; i > 0 && links[i-1].Op == syntax.AndStmt {
+				continue
+			}
+			for ended := range successes {
+				events = append(events, ScriptEvent{Kind: EventBranchExit, isFinal: ended == 0 && b.isFinal(link.Y)})
+			}
+			successes = 0
+		case syntax.OrStmt:
+			events = append(events, ScriptEvent{Kind: EventElse})
+			events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(link.Y) })...)
+			events = append(events, ScriptEvent{Kind: EventBranchExit, isFinal: b.isFinal(link.Y)})
+		default:
+			events = append(events, ScriptEvent{Kind: EventSubshellExit}, ScriptEvent{Kind: EventPipe}, ScriptEvent{Kind: EventBranchEnter})
+			events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(link.Y) })...)
+			events = append(events, ScriptEvent{Kind: EventBranchExit}, ScriptEvent{Kind: EventInputEnd})
+		}
 	}
 	return events
+}
+
+func joinsPipeline(link *syntax.BinaryCmd) bool {
+	return link.Op != syntax.AndStmt && link.Op != syntax.OrStmt
+}
+
+// listLinks returns the operators of a list from the last one to the first one.
+func listLinks(cmd *syntax.BinaryCmd) []*syntax.BinaryCmd {
+	links := []*syntax.BinaryCmd{cmd}
+	for {
+		st := cmd.X
+		inner, ok := st.Cmd.(*syntax.BinaryCmd)
+		if !ok || len(st.Redirs) > 0 || st.Negated || st.Background || st.Coprocess {
+			return links
+		}
+		cmd = inner
+		links = append(links, cmd)
+	}
 }
 
 // isFinal reports whether no command behind a statement runs after it. Outside
@@ -358,18 +394,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 	case *syntax.Block:
 		out = append(out, b.walkStmts(cmd.Stmts)...)
 	case *syntax.BinaryCmd:
-		switch cmd.Op {
-		case syntax.AndStmt:
-			out = append(out, b.walkAndList(cmd)...)
-		case syntax.OrStmt:
-			out = append(out, ScriptEvent{Kind: EventBranchEnter})
-			out = append(out, b.walkStmt(cmd.X)...)
-			out = append(out, ScriptEvent{Kind: EventElse})
-			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
-			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: b.isFinal(cmd.Y)})
-		default:
-			out = append(out, b.walkPipeline(cmd)...)
-		}
+		return b.walkList(cmd)
 	case *syntax.IfClause:
 		out = append(out, b.walkIf(cmd)...)
 	case *syntax.WhileClause:
@@ -574,14 +599,20 @@ func (b *astBuilder) convertDeclaration(command string, args []*syntax.Assign) [
 }
 
 func (b *astBuilder) walkIf(ic *syntax.IfClause) []ScriptEvent {
-	var out []ScriptEvent
-	out = append(out, b.walkStmts(ic.Cond)...)
-	out = append(out, ScriptEvent{Kind: EventBranchEnter, isAfterSuccess: true})
-	out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(ic.Then) })...)
-	out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: b.areFinal(ic.Then)})
-	if ic.Else != nil {
+	out := b.walkStmts(ic.Cond)
+	branches := 0
+	for {
+		out = append(out, ScriptEvent{Kind: EventBranchEnter, isAfterSuccess: true})
+		out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(ic.Then) })...)
+		out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: b.areFinal(ic.Then)})
+		if ic = ic.Else; ic == nil {
+			break
+		}
+		branches++
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
-		out = append(out, b.maybe(func() []ScriptEvent { return b.walkIf(ic.Else) })...)
+		out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(ic.Cond) })...)
+	}
+	for range branches {
 		out = append(out, ScriptEvent{Kind: EventBranchExit})
 	}
 	return out

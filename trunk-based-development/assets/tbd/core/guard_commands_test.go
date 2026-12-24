@@ -305,6 +305,10 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"many stars":              "a=" + strings.Repeat("abcdefghij", 100) + "\n" + strings.Repeat("git add ${a#"+strings.Repeat("*a", 400)+"z}\n", 40),
 		"growing replacement":     "a=" + strings.Repeat("x", 8000) + "\ngit add ${a//x/$a}",
 		"replaced groups":         "shopt -s extglob\na=" + strings.Repeat("a", 12000) + "\n" + strings.Repeat("git add ${a//@(a|a*b)/c}\n", 10),
+		"long pipelines":          strings.Repeat(strings.Repeat("a|", 8000)+"a\n", 4),
+		"long lists":              strings.Repeat(strings.Repeat("a||", 5000)+"a\n", 4),
+		"many branches":           "if a; then b\n" + strings.Repeat("elif c; then d\n", 4000) + "fi",
+		"ordinary commands":       ordinaryScript(60),
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
 		checkWork(t, name, func() {
