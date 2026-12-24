@@ -1,0 +1,213 @@
+package core
+
+import (
+	"math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- a walk needs a seed so that it can be repeated
+	"slices"
+	"strconv"
+	"testing"
+)
+
+// TestRandomTrainWalks plays glossary/Spec/tbd_merge_train.qnt with the functions tbd runs, and with submissions that are alone.
+func TestRandomTrainWalks(t *testing.T) {
+	var landed, urgent int
+	for seed := range uint64(2000) {
+		w := trainWalk{t: t, rng: rand.New(rand.NewPCG(seed, 2)), line: NewLine(), trunk: "0", below: map[string]string{}, by: map[string]int{}}
+		w.play()
+		landed, urgent = landed+w.landed, urgent+w.urgent
+	}
+	if landed < 4000 || urgent < 500 {
+		t.Fatalf("only %d changes landed, %d of them during a freeze: the walks prove too little", landed, urgent)
+	}
+}
+
+type walkedSubmission struct {
+	number                         int
+	sha                            string
+	bad, needsApproval, approved   bool
+	urgent, withdrawn, gone, asked bool
+}
+
+type trainWalk struct {
+	t       *testing.T
+	rng     *rand.Rand
+	line    Line
+	trunk   string
+	queued  []string
+	changes [6]walkedSubmission
+	// below has the commit under each commit, and by the change that made it.
+	below                        map[string]string
+	by                           map[string]int
+	jobs, commands, made, landed int
+	urgent                       int
+}
+
+func (w *trainWalk) play() {
+	for i := range w.changes {
+		w.changes[i] = walkedSubmission{bad: w.rng.IntN(5) == 0, needsApproval: w.rng.IntN(4) == 0, urgent: w.rng.IntN(3) == 0}
+	}
+	for range 150 {
+		w.step(w.rng.IntN(len(w.changes)), w.rng.IntN(40))
+	}
+	w.command(VerbUnfreeze, "")
+	for w.jobs > 0 || slices.ContainsFunc(w.line.Changes, func(c LineChange) bool { return c.SHA != "" && c.Result == "" }) {
+		for i := range w.changes {
+			w.runEnds(i, false)
+		}
+		w.settle()
+	}
+	for _, c := range w.line.Changes {
+		waitsForAPerson := c.Alone && (c.Result == ResultNone || c.Result == ResultAsked)
+		if c.SHA != "" && !waitsForAPerson {
+			w.t.Fatalf("nobody clears %+v on trunk %s", c, w.trunk)
+		}
+	}
+}
+
+func (w *trainWalk) step(i, dice int) {
+	c := &w.changes[i]
+	switch {
+	case dice < 8:
+		w.submit(i)
+	case dice < 18:
+		w.runEnds(i, w.rng.IntN(12) == 0)
+	case dice < 20:
+		if c.asked {
+			c.approved, c.asked = true, false
+			w.line = w.line.Report(c.number, c.sha, "")
+		}
+	case dice == 20:
+		if j := slices.Index(w.queued, SubmissionName(c.number, c.sha)); j >= 0 && c.sha != "" {
+			w.queued, c.withdrawn = slices.Delete(w.queued, j, j+1), true
+			w.jobs++
+		}
+	case dice == 21 && w.rng.IntN(4) == 0:
+		w.trunk = w.commit(w.trunk, -1)
+		w.jobs++
+	case dice == 22:
+		w.command(VerbFreeze, "")
+	case dice == 23:
+		w.command(VerbUnfreeze, "")
+	case dice < 27 && c.sha != "":
+		w.command(VerbDesignate, c.sha)
+	case dice > 30:
+		w.settle()
+	}
+}
+
+func (w *trainWalk) command(verb, sha string) {
+	w.commands++
+	w.line = w.line.Obey([]FreezeCommand{{ID: int64(w.commands), Issue: 1, Verb: verb, SHA: sha}}, start, w.queued)
+	w.jobs++
+}
+
+// commit makes a commit of change i on top of base. An SHA is long enough to be designated by its whole length only.
+func (w *trainWalk) commit(base string, i int) string {
+	w.made++
+	sha := strconv.Itoa(1000 + w.made)
+	w.below[sha], w.by[sha] = base, i
+	return sha
+}
+
+func (w *trainWalk) submit(i int) {
+	c := &w.changes[i]
+	if c.gone || w.line.Freeze != nil && !c.urgent {
+		return
+	}
+	line, entry, outcome := w.line.JoinTrain("p"+strconv.Itoa(i), "", start)
+	if outcome != JoinWaiting {
+		return
+	}
+	s := Submission{Base: line.Tail(w.trunk), Alone: w.line.Freeze != nil || c.needsApproval && !c.approved}
+	if s.Alone {
+		s.Base = w.trunk
+	}
+	s.SHA = w.commit(s.Base, i)
+	c.number, c.sha, c.asked = entry.Number, s.SHA, false
+	w.line, w.queued = line.Stack(entry.Number, s), append(w.queued, SubmissionName(entry.Number, s.SHA))
+}
+
+func (w *trainWalk) runEnds(i int, dies bool) {
+	c := &w.changes[i]
+	at := slices.IndexFunc(w.line.Changes, func(l LineChange) bool { return l.SHA == c.sha && c.sha != "" })
+	if at < 0 || w.line.Changes[at].Result != "" {
+		return
+	}
+	result := ResultPassed
+	switch {
+	case dies:
+		result = ResultNone
+	case w.contains(c.sha, func(j int) bool { return j >= 0 && w.changes[j].bad }):
+		result = ResultFailed
+	case c.needsApproval && !c.approved:
+		result, c.asked = ResultAsked, true
+	}
+	w.line = w.line.Report(c.number, c.sha, result)
+	w.jobs++
+}
+
+func (w *trainWalk) contains(sha string, is func(int) bool) bool {
+	for ; sha != "0"; sha = w.below[sha] {
+		if is(w.by[sha]) {
+			return true
+		}
+	}
+	return false
+}
+
+// settle lets one job clear the line until nothing is left to do.
+func (w *trainWalk) settle() {
+	if w.jobs == 0 {
+		return
+	}
+	w.jobs--
+	for {
+		m := w.line.Settle(w.trunk, w.queued, start)
+		if m.Kind == "" {
+			return
+		}
+		c := &w.changes[slices.IndexFunc(w.changes[:], func(c walkedSubmission) bool { return c.number == m.Change.Number })]
+		switch m.Kind {
+		case MoveLand:
+			w.land(m.Change, c)
+		case MoveReject:
+			if !c.bad {
+				w.t.Fatalf("change %d is rejected for the fault of another one", c.number)
+			}
+			c.gone = true
+		case MoveWithdraw:
+			c.gone = true
+		case MoveDrop, MoveSetAside:
+		}
+		w.line = m.Line
+		w.queued = slices.DeleteFunc(w.queued, func(name string) bool { return slices.Contains(m.Branches, name) })
+		for j := range w.changes {
+			o := &w.changes[j]
+			if o.sha != "" && w.line.Fate(o.number, o.sha) == FateGone {
+				if !o.gone && !o.withdrawn {
+					w.t.Fatalf("change %d is lost in %+v", o.number, m)
+				}
+				o.gone = true
+			}
+		}
+	}
+}
+
+func (w *trainWalk) land(entry LineChange, c *walkedSubmission) {
+	switch {
+	case w.below[entry.SHA] != w.trunk:
+		w.t.Fatalf("%s lands on %s, not on the trunk %s", entry.SHA, w.below[entry.SHA], w.trunk)
+	case w.contains(entry.SHA, func(j int) bool {
+		return j >= 0 && (w.changes[j].bad || w.changes[j].withdrawn && w.changes[j].sha != "landed")
+	}):
+		w.t.Fatalf("change %d lands with a bad or withdrawn one", c.number)
+	case c.needsApproval && !c.approved:
+		w.t.Fatalf("change %d lands without an approval", c.number)
+	case w.line.WhyFrozen(entry.SHA) != "":
+		w.t.Fatalf("change %d lands during a freeze", c.number)
+	}
+	if w.line.Freeze != nil {
+		w.urgent++
+	}
+	w.trunk, c.sha, c.gone = entry.SHA, "landed", true
+	w.landed++
+}
