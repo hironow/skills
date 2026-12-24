@@ -29,3 +29,5 @@ Spec/tbd_withdraw.qnt asked_on_restart
 Spec/tbd_withdraw.qnt look_then_push
 Spec/tbd_withdraw.qnt with_entry
 Spec/tbd_red.qnt unread_is_no_result
+Spec/tbd_merge_train.qnt merge_train
+Spec/tbd_merge_train.qnt runner_dies
