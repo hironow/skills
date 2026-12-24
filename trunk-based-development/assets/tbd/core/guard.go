@@ -399,15 +399,8 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		s.runsUnseenCode = true
 	}
 	args := ev.Words[idx+1:]
-	switch s.nameCommand(ev.Words[idx:]) {
-	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
-		s.writeAllOperands(args)
-	case "cp", "install", "ln":
-		s.writeDestination(args)
-	case "sed":
-		s.writeInPlaceFiles(args, "ef")
-	case "perl":
-		s.writeInPlaceFiles(args, "eE")
+	name := s.nameCommand(ev.Words[idx:])
+	switch name {
 	case "git":
 		s.judgeGit(args, false)
 	case "gh":
@@ -416,16 +409,6 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		s.judgeShell(args)
 	case "find":
 		s.judgeFind(args)
-	case "eval":
-		s.runsUnseenCode = true
-		s.noteUnread(args)
-		s.judgeCode(joinWords(args, wordValue))
-	case "echo", "printf":
-		s.texts = append(s.texts, strings.ReplaceAll(joinWords(args, wordValue), `\n`, "\n"))
-	case "source", ".":
-		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
-	case "trap":
-		s.judgeShellCode(operands(args)[:min(1, len(operands(args)))])
 	case "xargs":
 		s.runsUnseenCode = true
 		s.judgeXargs(args)
@@ -439,8 +422,47 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 			s.cdCount++
 		}
 	default:
-		s.judgeOperandCommand(commandName(s.goos, cmd.Value), args)
+		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args) {
+			s.judgeOperandCommand(name, args)
+		}
 	}
+}
+
+// judgeFileCommand judges a command that writes the files it names.
+func (s *evalState) judgeFileCommand(name string, args []Word) bool {
+	switch name {
+	case "rm", "rmdir", "mv", "chmod", "chown", "chgrp", "truncate", "touch", "tee", "unlink", "shred":
+		s.writeAllOperands(args)
+	case "cp", "install", "ln":
+		s.writeDestination(args)
+	case "sed":
+		s.writeInPlaceFiles(args, "ef")
+	case "perl":
+		s.writeInPlaceFiles(args, "eE")
+	default:
+		return false
+	}
+	return true
+}
+
+// judgeCodeCommand judges a command that runs a text, or gives another command
+// the text or the arguments that it runs.
+func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
+	switch name {
+	case "eval":
+		s.runsUnseenCode = true
+		s.noteUnread(args)
+		s.judgeCode(joinWords(args, wordValue))
+	case "echo", "printf":
+		s.texts = append(s.texts, strings.ReplaceAll(joinWords(args, wordValue), `\n`, "\n"))
+	case "source", ".":
+		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
+	case "trap":
+		s.judgeShellCode(operands(args)[:min(1, len(operands(args)))])
+	default:
+		return false
+	}
+	return true
 }
 
 // movesShell reports whether the shell itself runs cd, pushd or popd, given the
