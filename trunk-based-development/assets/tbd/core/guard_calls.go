@@ -6,34 +6,73 @@ import (
 	"strings"
 )
 
-// callFunction judges the body of a function with the arguments of a call.
-func (s *evalState) callFunction(name string, body []ScriptEvent, args []Word) {
-	call := name + " " + joinWords(args, wordSource)
-	if slices.Contains(s.activeCalls, call) {
-		return
+const (
+	maxRecursion = 2
+	maxRotations = 64
+)
+
+type shellFunction struct {
+	body    []ScriptEvent
+	isAlias bool
+}
+
+type functionCall struct {
+	name    string
+	cdCount int
+	isLast  bool
+}
+
+// callFunction judges the body of a function with the arguments of a call. A
+// function that calls itself again and again is judged a last time with each
+// argument in each position. An alias does not expand its own name again.
+func (s *evalState) callFunction(name string, fn shellFunction, args []Word, redirects []Redirect) {
+	outerCalls := 0
+	for _, c := range s.activeCalls {
+		if c.name != name {
+			continue
+		}
+		if outerCalls++; fn.isAlias || c.isLast || s.codeDepth == maxCodeDepth {
+			s.cwdUnresolved = s.cwdUnresolved || s.cdCount != c.cdCount
+			return
+		}
 	}
 	if s.codeDepth == maxCodeDepth {
 		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		return
 	}
+	call := functionCall{name, s.cdCount, outerCalls == maxRecursion}
+	arguments := [][]string{wordValues(args)}
+	if call.isLast {
+		arguments = rotations(arguments[0])
+	}
+	outer, changes, inputs, returns := s.current[argumentList], len(s.journal), len(s.inputs), len(s.returnDirs)
+	s.replaceArguments(arguments, true)
+	s.inputs = appendTexts(s.inputs, redirects)
 	s.activeCalls = append(s.activeCalls, call)
-	defer func() { s.activeCalls = s.activeCalls[:len(s.activeCalls)-1] }()
-	outer, changes := s.current[argumentList], len(s.journal)
-	frame := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
-	s.replaceArguments([][]string{wordValues(args)}, true)
 	s.codeDepth++
-	s.walkEvents(body)
+	s.walkEvents(fn.body)
 	s.codeDepth--
+	s.activeCalls = s.activeCalls[:len(s.activeCalls)-1]
+	s.inputs = s.inputs[:inputs]
 	s.joinChanges(changes)
 	s.setCurrent(argumentList, outer, false)
-	s.cwd, s.cwdUnresolved, s.cdCount = frame.cwd, frame.unresolved, frame.cdCount
+	s.cwdUnresolved = s.cwdUnresolved || slices.ContainsFunc(s.returnDirs[returns:], func(dir string) bool { return dir != s.cwd })
+	s.returnDirs = s.returnDirs[:returns]
+}
+
+func rotations(args []string) [][]string {
+	lists := [][]string{args}
+	for i := 1; i < min(len(args), maxRotations); i++ {
+		lists = append(lists, slices.Concat(args[i:], args[:i]))
+	}
+	return lists
 }
 
 func (s *evalState) defineShellAliases(args []Word) {
 	for _, a := range args {
 		if name, code, ok := strings.Cut(a.Value, "="); ok && s.spend(judgeCost+len(code)) {
-			s.functions[name] = parseBash(code+` "$@"`, true).Events
+			s.functions[name] = shellFunction{body: parseBash(code+` "$@"`, true).Events, isAlias: true}
 		}
 	}
 }

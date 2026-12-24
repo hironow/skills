@@ -75,7 +75,7 @@ func (s *evalState) judgeRunCommand(words []Word) {
 	}
 	outer := cwdFrame{s.cwd, s.cwdUnresolved, s.cdCount}
 	s.codeDepth++
-	s.judgeOnce(ScriptEvent{Kind: EventCommand, Words: words})
+	s.judgeOnce(ScriptEvent{Kind: EventCommand, Words: words, isProgram: true})
 	s.codeDepth--
 	s.cwd, s.cwdUnresolved, s.cdCount = outer.cwd, outer.unresolved, outer.cdCount
 }

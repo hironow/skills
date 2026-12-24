@@ -303,6 +303,31 @@ func TestDecideGuardKnowsTheValueAtEachPoint(t *testing.T) {
 	})
 }
 
+func TestDecideGuardFollowsAFunctionThatCallsItself(t *testing.T) {
+	const retry = `retry() { local n=$1; shift; "$@" || { [ "$n" -gt 0 ] && retry $((n-1)) "$@"; }; }; retry 3 git `
+	checkGuardCases(t, []guardCase{
+		{retry + `push origin "x" --force`, DecisionBlock},
+		{`f() { git push origin "x" $1; f "$2" "$3" "$4" "$5" "$6"; }; f a b c d --force`, DecisionBlock},
+		{`f() { rm "$1"; f "$2" "$3" "$4" "$5" "$6"; }; f a b c d .githooks/x`, DecisionAsk},
+		{`f() { git push origin "x" $f; f=--force; f; }; f=x; f`, DecisionBlock},
+		{`r() { cd ..; r; }; r; rm .githooks/pre-push`, DecisionAsk},
+		{`g() { cd .githooks; }; cd /repo; g; rm pre-push`, DecisionAsk},
+		{`g() { cd .githooks; [ -n "$1" ] && return; cd /tmp; }; cd /repo; g 1; rm pre-push; ls .githooks`, DecisionAsk},
+		{`alias git='git --no-pager'; git push origin "x" --force`, DecisionBlock},
+		{`git() { command git --no-pager "$@"; }; git push origin "x" --force`, DecisionBlock},
+		{`g() { read -r f; git push origin "x" $f; }; g <<< --force`, DecisionBlock},
+
+		{retry + `fetch origin`, DecisionAllow},
+		{retry + `push origin main`, DecisionAllow},
+		{`walk() { for f in "$1"/*; do [ -d "$f" ] && walk "$f"; done; }; walk .; git status`, DecisionAllow},
+		{`alias ls='ls --color=auto'; ls -la; git status`, DecisionAllow},
+		{`alias git='git --no-pager'; git log -3`, DecisionAllow},
+		{`alias grep='grep --color=never'; git log --oneline | grep x`, DecisionAllow},
+		{`git() { command git --no-pager "$@"; }; git status`, DecisionAllow},
+		{`fib() { [ "$1" -lt 2 ] && echo "$1" && return; echo $(($(fib $(($1-1))) + $(fib $(($1-2))))); }; fib 9; git status`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardReadsARepetitiveScriptToTheEnd(t *testing.T) {
 	const times = 150
 	repeat := func(line string) string {

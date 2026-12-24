@@ -68,6 +68,7 @@ type ScriptEvent struct {
 	Body        []ScriptEvent
 	pipeline    int
 	isCertain   bool
+	isProgram   bool
 }
 
 type ScriptFacts struct {
@@ -290,8 +291,9 @@ type evalState struct {
 	current          map[string][][]string
 	journal          []variableChange
 	isAnyMoment      bool
-	functions        map[string][]ScriptEvent
-	activeCalls      []string
+	functions        map[string]shellFunction
+	activeCalls      []functionCall
+	returnDirs       []string
 	inputs           []string
 	runsOnOtherHost  bool
 	aliases          map[string]string
@@ -311,7 +313,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		seenRemotes:    make(map[RemoteBranchKey]bool),
 		values:         make(map[string][][]string),
 		current:        make(map[string][][]string),
-		functions:      make(map[string][]ScriptEvent),
+		functions:      make(map[string]shellFunction),
 		aliases:        make(map[string]string),
 		unknownNames:   make(map[string]bool),
 		assumedNames:   make(map[string]bool),
@@ -358,7 +360,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 				s.assign(a)
 			}
 		case EventDefine:
-			s.functions[ev.Words[0].Value] = ev.Body
+			s.functions[ev.Words[0].Value] = shellFunction{body: ev.Body}
 		case EventLoop:
 			s.walkLoop(ev.Body)
 		case EventSubstitution:
@@ -489,8 +491,8 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		s.runsUnseenCode = true
 	}
 	args := ev.Words[idx+1:]
-	if body, ok := s.functions[cmd.Value]; ok {
-		s.callFunction(cmd.Value, body, args)
+	if fn, ok := s.functions[cmd.Value]; ok && !ev.isProgram && !slices.ContainsFunc(wrappers, func(w Word) bool { return w.Value != "time" }) {
+		s.callFunction(cmd.Value, fn, args, ev.Redirects)
 	}
 	name := s.nameCommand(ev.Words[idx:])
 	s.noteSetNames(name, args)
@@ -577,6 +579,8 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 		s.setArguments(args, isCertain)
 	case "shift":
 		s.shiftArguments(args, isCertain)
+	case "return":
+		s.returnDirs = append(s.returnDirs, s.cwd)
 	case "trap":
 		code := operands(args)[:min(1, len(operands(args)))]
 		s.judgeTrap(code)
