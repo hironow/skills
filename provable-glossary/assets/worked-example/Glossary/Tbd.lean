@@ -54,14 +54,14 @@ def terms : List (Entry Term Ctx) := [
     gloss := "検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。",
     defDeps := [checkResult, approval, trunk], anchors := [tbd "cmd_queue_land.go" "func runQueueLand("] },
   { id := freeze, label := "凍結", context := .incident, role := some .stop,
-    gloss := "障害の間、指定した SHA のほかは反映しないこと。",
-    defDeps := [landing], assoc := [designation] },
+    gloss := "障害の間、指定した SHA のほかは反映しないこと。列に書いた時に始まり、終わる。",
+    defDeps := [landing, line], assoc := [designation], anchors := [tbd "core/line_freeze.go" "type Freeze struct {"] },
   { id := urgent, label := "特急", context := .incident, role := some .fallbackChannel,
     gloss := "障害を直すため、凍結中に列の順番によらず反映する変更。検査と承認は省かない。",
-    defDeps := [freeze, line] },
+    defDeps := [freeze, line], anchors := [tbd "cmd_land.go" "urgent := fs.Bool("] },
   { id := designation, label := "指定", context := .incident,
     gloss := "権限を持つ人が、凍結中に反映してよい SHA を 1 つ名指しすること。その凍結が終われば効かなくなる。",
-    defDeps := [freeze, urgent] }
+    defDeps := [freeze, urgent], anchors := [tbd "core/line_freeze.go" "VerbDesignate"] }
 ]
 
 theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)
@@ -117,15 +117,8 @@ def claims : List (Claim Term) := [
     statement := "前の凍結での指定が次の凍結に残っても、凍結中に入るのは、その凍結で指定した SHA だけである",
     verdict := .counterexample, evidence := .violated (frozen "designation_outlives_freeze" "onlyDesignatedLands") },
   { about := [freeze, designation, urgent, landing],
-    statement := "凍結の宣言が land の job の途中に入らず、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである",
-    verdict := .proved, evidence := .holds (frozen "serialized" "onlyDesignatedLands") },
-  { about := [freeze, landing],
-    statement := "凍結の宣言と反映を、どの仕組みで 1 つずつにするか",
-    verdict := .undecided, evidence := .question [frozen "read_then_push" "onlyDesignatedLands"] },
-  { about := [freeze, urgent, designation],
-    statement := "凍結の宣言、特急の指定、再開は誰ができるか。特急が 2 件ある時、どちらを先にするかを誰が決めるか",
-    verdict := .undecided,
-    evidence := .questionOutsideModel "権限と優先順位は運用で決めることで、モデルはどちらの順でも動く。" }
+    statement := "land の job が読んだ後に列が書かれたら反映が断られて読み直し、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである",
+    verdict := .proved, evidence := .holds (frozen "serialized" "onlyDesignatedLands") }
 ]
 
 def book : Book Term Ctx := { title := "TBD のコミット列", terms, claims, stopScene := .modelled }

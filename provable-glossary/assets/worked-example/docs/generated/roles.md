@@ -85,7 +85,5 @@
 | 反例あり | land の job が凍結を読んでから trunk を進めるなら、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `read_then_push.onlyDesignatedLands` |
 | 反例あり | 指定を SHA でなく変更に付けても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 追い越し | Quint 反例: `Spec/tbd_freeze.qnt` `bound_to_change.onlyDesignatedLands` |
 | 反例あり | 前の凍結での指定が次の凍結に残っても、凍結中に入るのは、その凍結で指定した SHA だけである | 凍結, 指定, 特急 | Quint 反例: `Spec/tbd_freeze.qnt` `designation_outlives_freeze.onlyDesignatedLands` |
-| 証明済み | 凍結の宣言が land の job の途中に入らず、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 反映 | Quint + TLC 全状態: `Spec/tbd_freeze.qnt` `serialized.onlyDesignatedLands` |
-| 未決定 | 凍結の宣言と反映を、どの仕組みで 1 つずつにするか | 凍結, 反映 | 業務側への質問。空白を示す反例: `Spec/tbd_freeze.qnt` `read_then_push.onlyDesignatedLands` |
-| 未決定 | 凍結の宣言、特急の指定、再開は誰ができるか。特急が 2 件ある時、どちらを先にするかを誰が決めるか | 凍結, 特急, 指定 | 業務側への質問。モデルで示せない理由: 権限と優先順位は運用で決めることで、モデルはどちらの順でも動く。 |
+| 証明済み | land の job が読んだ後に列が書かれたら反映が断られて読み直し、指定が SHA とその時の凍結に付くなら、特急が 2 件あっても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 反映 | Quint + TLC 全状態: `Spec/tbd_freeze.qnt` `serialized.onlyDesignatedLands` |
 

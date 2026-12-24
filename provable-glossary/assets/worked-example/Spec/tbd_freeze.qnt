@@ -2,10 +2,11 @@
 //
 // 変更 1 は通常で、2 と 3 は特急。検査と承認は済んでいるとする。SHA は、変更と、出した時の main の版で決まる。
 // land の job は、凍結の状態を読む (clear) ことと、main を進める (push) ことを、続けて別々に行う。
+// 凍結、指定、再開は、列に書いた時に効く。main は、列と一緒に 1 回の push で進める。
 // 凍結は 2 回まで起きる。復旧したかどうかの確かめ方は入れていない。
 //
 // スイッチ:
-//   SERIALIZED       凍結の宣言は、land の job の途中には入らない
+//   SERIALIZED       land の job が列を読んだ後に誰かが列を書くと、main への push は断られ、job は読み直す
 //   BOUND_TO_SHA     指定は SHA に付く。偽なら変更に付き、出し直した SHA にも効く
 //   BOUND_TO_FREEZE  指定は、その時の凍結にだけ効く。偽なら次の凍結にも残る
 module tbd_freeze {
@@ -43,6 +44,9 @@ module tbd_freeze {
   action keepMain = all { main' = main, landed' = landed, intruded' = intruded }
   action keepFreeze = all { freezes' = freezes, frozen' = frozen }
 
+  // 列に書くと、land の job が読んだものは古くなる。
+  val stillCleared: Set[Commit] = if (SERIALIZED) Set() else cleared
+
   action submit(i: int): bool = all {
     not(landed.contains(i)), Urgent.contains(i) == frozen,
     submitted' = submitted.filter(c => c.change != i).union(Set({ change: i, base: main })),
@@ -50,19 +54,19 @@ module tbd_freeze {
   }
 
   action freeze = all {
-    not(frozen), freezes < 2, not(SERIALIZED) or cleared == Set(),
+    not(frozen), freezes < 2,
     frozen' = true, freezes' = freezes + 1,
-    submitted' = submitted, designated' = designated, cleared' = cleared, keepMain,
+    submitted' = submitted, designated' = designated, cleared' = stillCleared, keepMain,
   }
 
   action resume = all {
     frozen, frozen' = false, freezes' = freezes,
-    submitted' = submitted, designated' = designated, cleared' = cleared, keepMain,
+    submitted' = submitted, designated' = designated, cleared' = stillCleared, keepMain,
   }
 
   action designate(c: Commit): bool = all {
     frozen, Urgent.contains(c.change), designated' = designated.union(Set({ commit: c, freeze: freezes })),
-    submitted' = submitted, cleared' = cleared, keepMain, keepFreeze,
+    submitted' = submitted, cleared' = stillCleared, keepMain, keepFreeze,
   }
 
   action clear(c: Commit): bool = all {
@@ -91,6 +95,11 @@ module tbd_freeze {
 
 module serialized {
   import tbd_freeze(SERIALIZED = true, BOUND_TO_SHA = true, BOUND_TO_FREEZE = true).*
+  // 読んだ後に凍結が書かれると、main は進まず、読み直した job は止まる。
+  run freezeWinsAgainstTheLandJobTest = init.then(submit(1)).then(clear({ change: 1, base: 0 })).then(freeze)
+    .then(push({ change: 1, base: 0 })).fail()
+  run nothingLandsAfterTheFreezeTest = init.then(submit(1)).then(clear({ change: 1, base: 0 })).then(freeze)
+    .then(clear({ change: 1, base: 0 })).fail()
   // 2 件目の特急は、1 件目が入った後に出し直し、指定を受け直して入る。
   run secondUrgentIsDesignatedAgainTest = init.then(freeze).then(submit(2)).then(submit(3))
     .then(designate({ change: 2, base: 0 })).then(designate({ change: 3, base: 0 }))

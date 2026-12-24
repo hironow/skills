@@ -26,4 +26,7 @@
 | 列の押さえ | `hold` | `trunk-based-development/assets/tbd/core/line_hold.go` | `func (l Line) Ask(` |
 | 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func ReasonToWait(` |
 | 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
+| 凍結 | `freeze` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `type Freeze struct {` |
+| 特急 | `urgent` | `trunk-based-development/assets/tbd/cmd_land.go` | `urgent := fs.Bool(` |
+| 指定 | `designation` | `trunk-based-development/assets/tbd/core/line_freeze.go` | `VerbDesignate` |
 
