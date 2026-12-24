@@ -42,6 +42,8 @@ type UpgradeChange struct {
 	Merged []byte
 	// Reason says why a Conflict needs a person.
 	Reason string
+	// CheckoutMoves says which actions/checkout the repository's file used and uses now.
+	CheckoutMoves []string
 }
 
 // PlanUpgrade compares every template of the old and the new release with the repository's own file. What only v1 installed
@@ -64,7 +66,11 @@ func PlanUpgrade(base, ours, theirs map[string]TreeFile, lock []byte, pins Exter
 		if action == UpgradeKeep && !bytes.Equal(ours[path].Data, found[path].Data) {
 			action = UpgradeAlign
 		}
-		changes = append(changes, UpgradeChange{Path: path, Action: action, Base: base[path], Ours: ours[path], New: theirs[path], Reason: reason})
+		change := UpgradeChange{Path: path, Action: action, Base: base[path], Ours: ours[path], New: theirs[path], Reason: reason}
+		if action == UpgradeWrite || action == UpgradeMerge || action == UpgradeAlign {
+			change.CheckoutMoves = CheckoutMoves(found[path].Data, pins)
+		}
+		changes = append(changes, change)
 	}
 	return changes
 }
@@ -125,19 +131,24 @@ func Executable(path string) bool {
 	return strings.HasPrefix(path, ".tbd/bin/") || strings.HasPrefix(path, ".githooks/")
 }
 
-// FormatUpgradeChanges names every file that the plan touches, and why a person has to look at it.
+// FormatUpgradeChanges names every file that the plan touches, why a person has to look at it, and every actions/checkout
+// that it replaces: the repository may have used a newer one.
 func FormatUpgradeChanges(changes []UpgradeChange) []string {
 	names := map[UpgradeAction]string{
 		UpgradeWrite: "新しい版にした", UpgradeDelete: "消した", UpgradeMerge: "両方の変更を合わせた",
 		UpgradeAlign: "actions/checkout を lock の版にした", UpgradeConflict: "競合",
 	}
-	var lines []string
+	var lines, moves []string
 	for _, c := range changes {
 		if name, touched := names[c.Action]; touched {
 			lines = append(lines, strings.TrimRight("  "+name+": "+c.Path+" "+c.Reason, " "))
 		}
+		for _, move := range c.CheckoutMoves {
+			moves = append(moves, "  actions/checkout: "+move)
+		}
 	}
-	return lines
+	slices.Sort(moves)
+	return append(lines, slices.Compact(moves)...)
 }
 
 // UpgradeChangesToShow picks the workflows and the conflicts whose difference from the new template a person has to see.

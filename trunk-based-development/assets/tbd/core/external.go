@@ -30,8 +30,8 @@ const (
 	patGHVersion       = `^[0-9]+\.[0-9]+\.[0-9]+$`
 	patCheckoutVersion = `^v[0-9]+\.[0-9]+\.[0-9]+$`
 	patCommitSHA       = `^[0-9a-f]{40}$`
-	// patCheckout splits a step that is not commented out: up to the @, the quote after the ref, the version in a comment.
-	patCheckout = `(?m)^([^#\n]*\buses:[ \t]*["']?actions/checkout@)[^\s"'#,}]+(["']?)([ \t]+# v[0-9][0-9.]*)?`
+	// patCheckout splits a step that is not commented out: up to the @, the ref, the quote after it, the version in a comment.
+	patCheckout = `(?m)^([^#\n]*\buses:[ \t]*["']?actions/checkout@)([^\s"'#,}]+)(["']?)([ \t]+# v[0-9][0-9.]*)?`
 )
 
 func (e *External) fields() []lockField {
@@ -76,8 +76,8 @@ func AlignCheckout(workflow []byte, pins External) []byte {
 	pattern := regexp.MustCompile(patCheckout)
 	return pattern.ReplaceAllFunc(workflow, func(step []byte) []byte {
 		parts := pattern.FindSubmatch(step)
-		aligned := string(parts[1]) + pins.CheckoutSHA + string(parts[2])
-		if parts[3] != nil {
+		aligned := string(parts[1]) + pins.CheckoutSHA + string(parts[3])
+		if parts[4] != nil {
 			aligned += " # " + pins.CheckoutVersion
 		}
 		return []byte(aligned)
@@ -87,6 +87,17 @@ func AlignCheckout(workflow []byte, pins External) []byte {
 // UsesOtherCheckout says whether a step uses another actions/checkout than the pinned one.
 func UsesOtherCheckout(workflow []byte, pins External) bool {
 	return !bytes.Equal(AlignCheckout(workflow, pins), workflow)
+}
+
+// CheckoutMoves says, for every step that uses another actions/checkout, which one it uses and which one is pinned.
+func CheckoutMoves(workflow []byte, pins External) []string {
+	var moves []string
+	for _, step := range regexp.MustCompile(patCheckout).FindAllSubmatch(workflow, -1) {
+		if UsesOtherCheckout(step[0], pins) {
+			moves = append(moves, string(step[2])+string(step[4])+" → "+pins.CheckoutSHA+" # "+pins.CheckoutVersion)
+		}
+	}
+	return moves
 }
 
 // RenderWorkflow makes the workflow of a repository out of its template.

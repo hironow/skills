@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -25,6 +26,17 @@ func TestGHArchive(t *testing.T) {
 		if _, err := pins.GHArchive(goos, "arm64"); err == nil || !strings.Contains(err.Error(), goos) {
 			t.Errorf("the lock has no gh for %s: %v", goos, err)
 		}
+	}
+}
+
+func TestCheckoutMoves(t *testing.T) {
+	pins := External{CheckoutSHA: strings.Repeat("b", 40), CheckoutVersion: "v2.0.0"}
+	ahead, pinned := strings.Repeat("e", 40), pins.CheckoutSHA+" # v2.0.0"
+	const use = "- uses: actions/checkout@"
+	workflow := use + pinned + "\n" + use + ahead + " # v3.0.0\n#" + use + "v1\n" + use + "v4\n" + use + pins.CheckoutSHA + "\n"
+	want := []string{ahead + " # v3.0.0 → " + pinned, "v4 → " + pinned}
+	if got := CheckoutMoves([]byte(workflow), pins); !slices.Equal(got, want) {
+		t.Errorf("CheckoutMoves = %q", got)
 	}
 }
 

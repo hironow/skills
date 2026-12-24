@@ -172,7 +172,9 @@ func TestUpgradeMovesEveryCheckout(t *testing.T) {
 	w.write(core.WorkflowsDir+"own.yaml", "steps:\n"+ownCheckout+ahead+"\n")
 	w.commit()
 	pins := core.ReleaseExternal()
-	w.wants(core.ExitOK, w.upgrade(), "actions/checkout を lock の版にした: "+audit)
+	now := " → " + pins.CheckoutSHA + " # " + pins.CheckoutVersion + "\n"
+	w.wants(core.ExitOK, w.upgrade(), "actions/checkout を lock の版にした: "+audit,
+		"  actions/checkout: "+oldPins.CheckoutSHA+" # v6.0.0"+now, "  actions/checkout: "+ahead+" # v8.0.0"+now)
 	entries, err := os.ReadDir(filepath.Join(w.repo, ".github", "workflows"))
 	if err != nil {
 		t.Fatal(err)

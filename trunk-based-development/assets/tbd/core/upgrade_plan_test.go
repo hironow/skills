@@ -102,6 +102,9 @@ func TestPlanAlignsTheCheckout(t *testing.T) {
 		if c.Action != want {
 			t.Errorf("%s: %v, want %v", c.Path, c.Action, want)
 		}
+		if moves := c.Action == UpgradeAlign || c.Action == UpgradeWrite || c.Action == UpgradeMerge; moves != (len(c.CheckoutMoves) == 1) {
+			t.Errorf("%s: %v, moves %q", c.Path, c.Action, c.CheckoutMoves)
+		}
 		if strings.HasPrefix(c.Path, dir) && (UsesOtherCheckout(c.Ours.Data, pins) || UsesOtherCheckout(c.Base.Data, pins)) {
 			t.Errorf("%s: %s and %s", c.Path, c.Ours.Data, c.Base.Data)
 		}
@@ -181,13 +184,19 @@ func TestWhatAPersonSeesOfAnUpgrade(t *testing.T) {
 		{Path: ".github/workflows/tbd-gone.yaml", Action: UpgradeDelete},
 		{Path: ".tbd/bin/tbd", Action: UpgradeWrite, New: text},
 		{Path: ".tbd/flags", Action: UpgradeConflict, New: text, Reason: "why"},
+		{Path: ".github/workflows/tbd-guard.yaml", Action: UpgradeAlign, New: text, CheckoutMoves: []string{"v3 → v2", "v1 → v2"}},
+		{Path: ".github/workflows/tbd-queue.yaml", Action: UpgradeMerge, New: text, CheckoutMoves: []string{"v1 → v2"}},
 	}
-	lines := []string{"  消した: .github/workflows/tbd-gone.yaml", "  新しい版にした: .tbd/bin/tbd", "  競合: .tbd/flags why"}
+	lines := []string{
+		"  消した: .github/workflows/tbd-gone.yaml", "  新しい版にした: .tbd/bin/tbd", "  競合: .tbd/flags why",
+		"  actions/checkout を lock の版にした: .github/workflows/tbd-guard.yaml", "  両方の変更を合わせた: .github/workflows/tbd-queue.yaml",
+		"  actions/checkout: v1 → v2", "  actions/checkout: v3 → v2",
+	}
 	if got := FormatUpgradeChanges(changes); !slices.Equal(got, lines) {
 		t.Errorf("FormatUpgradeChanges = %q", got)
 	}
 	shown := UpgradeChangesToShow(changes)
-	if len(shown) != 2 || shown[0].Path != ".github/workflows/tbd-audit.yaml" || shown[1].Path != ".tbd/flags" {
+	if len(shown) != 4 || shown[0].Path != ".github/workflows/tbd-audit.yaml" || shown[1].Path != ".tbd/flags" {
 		t.Errorf("UpgradeChangesToShow = %v", shown)
 	}
 }
