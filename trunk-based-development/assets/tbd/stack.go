@@ -35,13 +35,14 @@ func gitStack(root, base, head, onto string) (string, error) {
 // gitCopyCommit makes a commit on top of onto with the change, the author and the message of sha.
 func gitCopyCommit(root, sha, onto string) (string, error) {
 	merged, err := gitRun(defaultCmdTimeout, root, "merge-tree", "--write-tree", "--no-messages", "--merge-base="+sha+"^", onto, sha)
-	if merged.exitCode == 1 {
+	tree := strings.TrimSpace(string(merged.stdout))
+	// git 2.43 also exits with 1 when a commit is missing, but only a conflict prints the merged tree.
+	if merged.exitCode == 1 && tree != "" {
 		return "", errNotStackable
 	}
 	if err != nil {
 		return "", gitFailure("merge-tree", merged, err)
 	}
-	tree := strings.TrimSpace(string(merged.stdout))
 	before, err := gitRevParse(root, onto+"^{tree}")
 	if err != nil {
 		return "", err
