@@ -85,12 +85,23 @@ func newUpgradeWorld(t *testing.T) *upgradeWorld {
 		},
 		templatesOf: func(bin, _ string, s core.InitSettings) (map[string]core.TreeFile, error) {
 			if data, err := os.ReadFile(bin); err != nil || string(data) != "linux/amd64 1.0.0" || s != upgradeSettings {
-				return nil, errors.New("the old release got other settings, or another program ran")
+				w.t.Errorf("ran %q with %+v, %v", data, s, err)
 			}
 			return w.old, nil
 		},
 	}
 	return w
+}
+
+func (w *upgradeWorld) commit() {
+	w.t.Helper()
+	runGitOut(w.t, w.repo, "add", "-A")
+	runGitOut(w.t, w.repo, "commit", "-q", "--allow-empty", "-m", "fixture")
+}
+
+func (w *upgradeWorld) write(name, text string) {
+	w.t.Helper()
+	writeFile(w.t, filepath.Join(w.repo, filepath.FromSlash(name)), text, 0o644)
 }
 
 func (w *upgradeWorld) read(name string) string {
@@ -126,7 +137,7 @@ func (w *upgradeWorld) wants(code, got int, texts ...string) {
 func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
 	w := newUpgradeWorld(t)
 	head := runGitOut(t, w.repo, "rev-parse", "HEAD")
-	w.wants(core.ExitOK, w.upgrade(), "1.0.0 → dev", "+# my own line", "1 つの commit", "tbd land")
+	w.wants(core.ExitOK, w.upgrade(), "1.0.0 → dev", "+# my own line", "合わせ込み 1 件", "1 つの commit", "tbd land")
 	if w.read(core.LockPath) != core.FormatLock(upgradeLock(version)) || strings.Contains(w.read(guardWorkflow)+w.read(shimPath), "old") {
 		t.Error("the lock and the parts are not those of the new release")
 	}
@@ -138,5 +149,81 @@ func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
 	}
 	if runGitOut(t, w.repo, "rev-parse", "HEAD") != head || runGitOut(t, w.repo, "diff", "--cached", "--name-only") != "" {
 		t.Error("tbd committed or staged something")
+	}
+}
+
+func TestUpgradeLeavesConflictsToAPerson(t *testing.T) {
+	w := newUpgradeWorld(t)
+	w.write(guardWorkflow, strings.Replace(w.read(guardWorkflow), "# an old line", "# mine", 1))
+	w.commit()
+	w.wants(core.ExitViolation, w.upgrade(), "競合を解く: "+guardWorkflow, "bash .tbd/bin/tbd drift")
+	if !strings.Contains(w.read(guardWorkflow), "<<<<<<<") || w.read(core.LockPath) != core.FormatLock(upgradeLock(version)) {
+		t.Error("the conflict is not marked, or the rest was not upgraded")
+	}
+	if strings.Contains(w.out.String(), "TBD-DRIFT") {
+		t.Error("drift judged files with conflict markers")
+	}
+}
+
+func TestUpgradeReportsDrift(t *testing.T) {
+	w := newUpgradeWorld(t)
+	w.write(".tbd/bin/unknown", "x\n")
+	w.commit()
+	w.wants(core.ExitViolation, w.upgrade(), "TBD-DRIFT", ".tbd/bin/unknown", "tbd drift が挙げた問題を直し")
+}
+
+func TestUpgradeOnWindowsNamesTheExecutableBit(t *testing.T) {
+	w := newUpgradeWorld(t)
+	w.u.goos = "windows"
+	writeFile(t, w.u.program, "windows/amd64 "+version, 0o644)
+	w.binary = "windows/amd64 1.0.0"
+	download := w.u.download
+	w.u.download = func(lock core.Lock, dir string, _ []string) error {
+		if err := download(lock, dir, []string{"tbd-linux-amd64"}); err != nil {
+			return err
+		}
+		return os.Rename(filepath.Join(dir, "tbd-linux-amd64"), filepath.Join(dir, "tbd-windows-amd64.exe"))
+	}
+	w.u.templatesOf = func(string, string, core.InitSettings) (map[string]core.TreeFile, error) { return w.old, nil }
+	w.wants(core.ExitOK, w.upgrade(), "git add --chmod=+x .githooks/commit-msg")
+}
+
+func TestUpgradeToTheReleaseInUse(t *testing.T) {
+	w := newUpgradeWorld(t)
+	w.wants(core.ExitOK, w.upgrade())
+	w.write(".tbd/config", "v1\n")
+	w.commit()
+	w.u.download = func(core.Lock, string, []string) error { return errors.New("nothing has to be downloaded") }
+	w.wants(core.ExitOK, w.upgrade(), "1 つの commit")
+	if status := runGitOut(t, w.repo, "status", "--porcelain"); status != "D .tbd/config" {
+		t.Errorf("only what v1 left may change:\n%s", status)
+	}
+}
+
+func TestUpgradeStopsBeforeItWrites(t *testing.T) {
+	for name, prepare := range map[string]func(w *upgradeWorld){
+		"a lock that is not there":    func(w *upgradeWorld) { w.lockPath += ".none" },
+		"the lock of another version": func(w *upgradeWorld) { writeFile(t, w.lockPath, core.FormatLock(upgradeLock("2.0.0")), 0o644) },
+		"the lock of another publisher": func(w *upgradeWorld) {
+			fork := upgradeLock(version)
+			fork.ReleaseRepo = "o/fork"
+			writeFile(t, w.lockPath, core.FormatLock(fork), 0o644)
+		},
+		"another program than the lock pins":  func(w *upgradeWorld) { writeFile(t, w.u.program, "other", 0o644) },
+		"another old binary than the lock's":  func(w *upgradeWorld) { w.binary = "other" },
+		"a repository without a lock":         func(w *upgradeWorld) { runGitOut(t, w.repo, "rm", "-q", core.LockPath); w.commit() },
+		"an edit while the release is loaded": func(w *upgradeWorld) { w.during = func() { w.write("app.txt", "edited\n") } },
+		"a commit while the release is loaded": func(w *upgradeWorld) {
+			w.during = func() { w.write(guardWorkflow, "edited\n"); w.commit() }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t)
+			prepare(w)
+			w.wants(core.ExitConfigError, w.upgrade())
+			if status := runGitOut(t, w.repo, "status", "--porcelain"); status != "" && status != "M app.txt" {
+				t.Errorf("changed:\n%s", status)
+			}
+		})
 	}
 }
