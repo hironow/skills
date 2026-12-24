@@ -53,7 +53,7 @@ func runQueueVerify(args []string, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stdout, "trunk に対して新しいコミットがない")
 		return core.ExitViolation
 	}
-	res, err := evalCheckCommitsWithConfig(root, cfg, []string{trunk + ".." + sha}, false, stdout)
+	res, err := evalCheckCommits(root, os.Getenv("GITHUB_REPOSITORY"), cfg, newGHClient(), []string{trunk + ".." + sha}, false, stdout)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd queue-verify: %v\n", err)
 		return core.ExitConfigError

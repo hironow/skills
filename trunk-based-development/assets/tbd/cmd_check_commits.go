@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -30,7 +29,7 @@ func runCheckCommits(args []string, stdout, stderr io.Writer) int {
 }
 
 func runCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string, deferApproval bool, stdout, stderr io.Writer) int {
-	res, err := evalCheckCommitsWithConfig(root, cfg, revArgs, deferApproval, stdout)
+	res, err := evalCheckCommits(root, os.Getenv("GITHUB_REPOSITORY"), cfg, newGHClient(), revArgs, deferApproval, stdout)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd check-commits: %v\n", err)
 		return core.ExitConfigError
@@ -39,7 +38,8 @@ func runCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string, 
 	return res.ExitCode
 }
 
-func evalCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string, deferApproval bool, stdout io.Writer) (core.CheckCommitsResult, error) {
+// evalCheckCommits looks for approvals on GitHub only when it knows the repository there.
+func evalCheckCommits(root, slug string, cfg *core.Config, gh *ghClient, revArgs []string, deferApproval bool, stdout io.Writer) (core.CheckCommitsResult, error) {
 	shas, err := gitRevListReverse(root, revArgs)
 	if err != nil {
 		return core.CheckCommitsResult{}, err
@@ -62,17 +62,14 @@ func evalCheckCommitsWithConfig(root string, cfg *core.Config, revArgs []string,
 		in.Commits = append(in.Commits, rec)
 	}
 	res := core.CheckCommits(in)
-	if !deferApproval && res.SoftFails > 0 {
-		if slug := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); slug != "" {
-			resolveApprovals(root, slug, &in, stdout)
-			res = core.CheckCommits(in)
-		}
+	if !deferApproval && res.SoftFails > 0 && slug != "" {
+		resolveApprovals(root, slug, gh, &in, stdout)
+		res = core.CheckCommits(in)
 	}
 	return res, nil
 }
 
-func resolveApprovals(root, slug string, in *core.CheckCommitsInput, stdout io.Writer) {
-	gh := newGHClient()
+func resolveApprovals(root, slug string, gh *ghClient, in *core.CheckCommitsInput, stdout io.Writer) {
 	for i := range in.Commits {
 		c := &in.Commits[i]
 		if !core.NeedsApprovalCheck(*c) {

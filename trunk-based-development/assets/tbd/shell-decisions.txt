@@ -127,15 +127,6 @@ cmd_check_commits.go	collectCommitRecord	len(targets) > 0	branch	I/O guard: invo
 cmd_check_commits.go	collectCommitRecord	len(testFiles) > 0	branch	I/O guard: calls gitCommitAddedLines only when core.FilterTestFiles matched at least one changed test file
 cmd_check_commits.go	collectCommitRecord	rec.IsGenuineRevert	branch	I/O guard: skips numstat/diff/config loads when gitGenuineRevert verified the commit is a genuine revert
 cmd_check_commits.go	collectCommitRecord	slices.Contains(allFiles, configRelPath)	branch	I/O guard: reads .tbd/config.yaml at the commit revision only when the commit touched that path
-cmd_check_commits.go	evalCheckCommitsWithConfig	!deferApproval && res.SoftFails > 0	branch	orchestration: queries GitHub approvals only when approvals are not deferred and soft failures remain
-cmd_check_commits.go	evalCheckCommitsWithConfig	core.CheckCommits(in)	pingpong	pingpong: first CheckCommits identifies SoftFails; only then resolveApprovals queries GitHub and CheckCommits re-evaluates with ApprovedBy
-cmd_check_commits.go	evalCheckCommitsWithConfig	err == nil && parent != ""	branch	git adapter: skips base config load for root commits where shas[0]^ does not resolve
-cmd_check_commits.go	evalCheckCommitsWithConfig	if err == nil && parent != ""	nesting	git adapter: skips base config load for root commits where shas[0]^ does not resolve
-cmd_check_commits.go	evalCheckCommitsWithConfig	if slug != ""	nesting	env/event: queries GitHub approvals only when GITHUB_REPOSITORY is set (local runs stay offline)
-cmd_check_commits.go	evalCheckCommitsWithConfig	len(shas) > 0	branch	git adapter: loads base config from the first commit parent only when the revision range is non-empty
-cmd_check_commits.go	evalCheckCommitsWithConfig	parent != ""	branch	git adapter: loads config at parent revision only when git rev-parse returned a non-empty SHA
-cmd_check_commits.go	evalCheckCommitsWithConfig	res.SoftFails > 0	branch	I/O guard: avoids calling GitHub API to resolve approvals when initial core.CheckCommits has zero soft fails
-cmd_check_commits.go	evalCheckCommitsWithConfig	slug != ""	branch	env/event: queries GitHub approvals only when GITHUB_REPOSITORY is set (local runs stay offline)
 cmd_check_commits.go	resolveApprovals	core.NeedsApprovalCheck(*c)	pingpong	pingpong: skips commits that do not need approval before calling IssuesOf and GitHub API inside the commit loop
 cmd_check_commits.go	resolveApprovals	if len(issues) == 0	nesting	I/O guard: skips GitHub approval lookup when a commit references no issue numbers
 cmd_check_commits.go	resolveApprovals	len(issues) == 0	branch	I/O guard: skips GitHub approval lookup when a commit references no issue numbers
@@ -143,6 +134,15 @@ cmd_check_commits.go	runCheckCommits	os.Getenv("TBD_APPROVAL") == "defer"	branch
 cmd_check_commits.go	writeCheckCommitsResult	range res.NeedsApproval	nesting	report: prints each TBD-NEEDS-APPROVAL marker line to stdout
 cmd_check_commits.go	writeCheckCommitsResult	range res.Reasons	nesting	report: prints each TBD-APPROVAL-REASON marker line to stdout
 cmd_check_commits.go	writeCheckCommitsResult	res.ExitCode == core.ExitAwaiting	branch	report: emits TBD-AWAITING-APPROVAL header, NeedsApproval, and Reasons lines only when core returns ExitAwaiting
+cmd_check_commits.go	evalCheckCommits	!deferApproval && res.SoftFails > 0	branch	orchestration: queries GitHub approvals only when approvals are not deferred and soft failures remain
+cmd_check_commits.go	evalCheckCommits	!deferApproval && res.SoftFails > 0 && slug != ""	branch	orchestration: asks GitHub for approvals only when they count, something needs one, and the repository is known (local runs stay offline)
+cmd_check_commits.go	evalCheckCommits	core.CheckCommits(in)	pingpong	pingpong: first CheckCommits identifies SoftFails; only then resolveApprovals queries GitHub and CheckCommits re-evaluates with ApprovedBy
+cmd_check_commits.go	evalCheckCommits	err == nil && parent != ""	branch	git adapter: skips base config load for root commits where shas[0]^ does not resolve
+cmd_check_commits.go	evalCheckCommits	if err == nil && parent != ""	nesting	git adapter: skips base config load for root commits where shas[0]^ does not resolve
+cmd_check_commits.go	evalCheckCommits	len(shas) > 0	branch	git adapter: loads base config from the first commit parent only when the revision range is non-empty
+cmd_check_commits.go	evalCheckCommits	parent != ""	branch	git adapter: loads config at parent revision only when git rev-parse returned a non-empty SHA
+cmd_check_commits.go	evalCheckCommits	res.SoftFails > 0	branch	I/O guard: avoids calling GitHub API to resolve approvals when initial core.CheckCommits has zero soft fails
+cmd_check_commits.go	evalCheckCommits	slug != ""	branch	env/event: queries GitHub approvals only when GITHUB_REPOSITORY is set (local runs stay offline)
 cmd_commit_msg.go	runCommitMsg	args[0] == ""	branch	CLI usage: rejects an empty message-file path argument
 cmd_commit_msg.go	runCommitMsg	len(args) != 1	branch	CLI usage: commit-msg requires exactly one message-file path argument
 cmd_commit_msg.go	runCommitMsg	len(args) != 1 || args[0] == ""	branch	CLI usage: validates commit-msg receives one non-empty message-file path
@@ -387,9 +387,9 @@ cmd_queue_verify.go	runQueueVerify	res.ExitCode == core.ExitOK	branch	orchestrat
 cmd_queue_verify.go	verifyExternalCheck	check.AppID == 0	branch	config: without external_check there is nothing to read, and a change that needs no build does not need the check either
 cmd_queue_verify.go	verifyExternalCheck	check.AppID == 0 || !evalBuildNeeded(root, cfg, core.StageVerify, "").Needed	branch	config: without external_check there is nothing to read, and a change that needs no build does not need the check either
 cmd_red_gate.go	runRedGate	len(revArgs) == 0	branch	CLI input: defaults revision range to origin/<trunk>..HEAD when no range is provided
-cmd_red_gate.go	runRedGateWithConfig	core.EvalRedGate(openIssues, commits)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits
-cmd_red_gate.go	runRedGateWithConfig	core.RevertTargets(subject, body)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits
-cmd_red_gate.go	runRedGateWithConfig	len(openIssues) == 0	branch	I/O guard: skips git rev-list and metadata reads when there are zero open trunk-red issues
+cmd_red_gate.go	redGate	core.EvalRedGate(openIssues, commits)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits
+cmd_red_gate.go	redGate	core.RevertTargets(subject, body)	pingpong	pingpong: RevertTargets reads the commit message, gitGenuineRevert replays those reverts, and EvalRedGate decides over all commits
+cmd_red_gate.go	redGate	len(openIssues) == 0	branch	I/O guard: skips git rev-list and metadata reads when there are zero open trunk-red issues
 cmd_release.go	gitPushReleaseManager	had	branch	env adapter: restores prior TBD_RELEASE_MANAGER value instead of unsetting it after git push
 cmd_release.go	releaseCut	!gitIsAncestor(root, sha, trunk)	branch	git adapter: refuses to cut a release branch from a commit not on origin/<trunk>
 cmd_release.go	releaseCut	gh.greenRunsCount(slug, sha) == 0	branch	GitHub API guard: refuses to cut a release branch from a commit with zero green runs

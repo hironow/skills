@@ -25,15 +25,18 @@ func runRedGate(args []string, stderr io.Writer) int {
 	return runRedGateWithConfig(root, revArgs, core.ExitOK, stderr)
 }
 
-// runRedGateWithConfig returns unreadable when it cannot find out whether the trunk is red. A terminal may go on without
-// the answer, because the queue asks again.
 func runRedGateWithConfig(root string, revArgs []string, unreadable int, stderr io.Writer) int {
 	slug, err := resolveRepoSlug(root)
 	if err != nil {
 		fmt.Fprintf(stderr, "警告: red-gate を確認できない（%v）\n", err)
 		return unreadable
 	}
-	gh := newGHClient()
+	return redGate(root, slug, newGHClient(), revArgs, unreadable, stderr)
+}
+
+// redGate returns unreadable when it cannot find out whether the trunk is red. A terminal may go on without the answer,
+// because the queue asks again.
+func redGate(root, slug string, gh *ghClient, revArgs []string, unreadable int, stderr io.Writer) int {
 	openIssues, err := gh.openIssuesByLabel(slug, "trunk-red")
 	if err != nil {
 		fmt.Fprintf(stderr, "警告: trunk-red の確認に失敗（%v）\n", err)
