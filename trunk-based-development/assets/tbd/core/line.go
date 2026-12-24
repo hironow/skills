@@ -133,6 +133,25 @@ func (l Line) Submitted(number int, sha string) bool {
 	return slices.ContainsFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
 }
 
+// WhyNotLand says why a checked submission may not land now. It is empty when it may.
+func (l Line) WhyNotLand(number int, sha string, now int64, queued []string) string {
+	if !l.Submitted(number, sha) {
+		return fmt.Sprintf("変更 %d には、別のコミットが出し直されている", number)
+	}
+	if ahead := l.Ahead(number, now, queued); ahead != nil {
+		return "先に入った変更 " + JoinNumbers(ahead) + " が列にいる"
+	}
+	return ""
+}
+
+func JoinNumbers(numbers []int) string {
+	names := make([]string, len(numbers))
+	for i, n := range numbers {
+		names[i] = strconv.Itoa(n)
+	}
+	return strings.Join(names, ", ")
+}
+
 // Submit records the commit that goes to the queue. The caller checks Ahead on the same state.
 func (l Line) Submit(number int, sha string, now int64) Line {
 	return l.write(number, "", now, func(c *LineChange) { c.SHA, c.Until = sha, now+runLease })

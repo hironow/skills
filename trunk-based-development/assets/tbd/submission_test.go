@@ -168,3 +168,99 @@ func TestARunRecordsItsEndInTheLine(t *testing.T) {
 		})
 	}
 }
+
+// writeLineDuringThePush lets another writer win: the change lands on the remote while queue-land pushes.
+func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Line) core.Line) {
+	t.Helper()
+	before := r.remoteRef(t, core.LineRef)
+	r.updateLine(t, change)
+	after := r.remoteRef(t, core.LineRef)
+	runGitOut(t, r.bare, "update-ref", core.LineRef, before)
+	writeFile(t, filepath.Join(r.dir, ".git/hooks/pre-push"), "#!/bin/sh\n[ -e .git/won ] || git --git-dir=\"$2\" update-ref "+core.LineRef+" "+after+"\n: > .git/won\n", 0o755)
+}
+
+func (r submittedRepo) updateLine(t *testing.T, change func(core.Line) core.Line) {
+	t.Helper()
+	if err := updateLine(r.dir, "queue/", func(l core.Line, _ []string) core.Line { return change(l) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQueueLandKeepsTheOrderOfTheLine(t *testing.T) {
+	gh, now := newSubmissionGH(t), time.Now().Unix()
+	for _, tc := range []struct {
+		name        string
+		branch      string
+		arrange     func(*testing.T, submittedRepo)
+		wantLanded  bool
+		wantPatches string
+		wantOut     string
+		wantErr     string
+	}{
+		{name: "its turn", wantLanded: true, wantPatches: "two", wantOut: "trunk に反映した"},
+		{
+			name: "an earlier change is in the line", branch: "2-%s", arrange: func(t *testing.T, r submittedRepo) {
+				r.updateLine(t, func(l core.Line) core.Line {
+					return l.Overtaken(1, r.verified, false, now).Submit(2, r.verified, now)
+				})
+			},
+			wantPatches: "one,two", wantOut: "先に入った変更 1 が列にいる",
+		},
+		{
+			name: "an earlier change comes back during the push", branch: "2-%s", arrange: func(t *testing.T, r submittedRepo) {
+				r.updateLine(t, func(l core.Line) core.Line {
+					return l.Release(1, r.verified, now).Submit(2, r.verified, now)
+				})
+				r.writeLineDuringThePush(t, func(l core.Line) core.Line { return l.Answered(1, r.verified, now) })
+			},
+			wantPatches: "one,two", wantOut: "先に入った変更 1 が列にいる",
+		},
+		{
+			name: "a later change comes during the push", arrange: func(t *testing.T, r submittedRepo) {
+				r.writeLineDuringThePush(t, func(l core.Line) core.Line { l, _, _ = l.Join("three", "", now, nil); return l })
+			},
+			wantLanded: true, wantPatches: "two,three", wantOut: "trunk に反映した",
+		},
+		{
+			name: "a newer commit of the change was submitted", arrange: func(t *testing.T, r submittedRepo) {
+				r.updateLine(t, func(l core.Line) core.Line {
+					return l.Overtaken(1, r.verified, false, now).Submit(1, r.other, now)
+				})
+			},
+			wantPatches: "one,two", wantOut: "別のコミットが出し直されている",
+		},
+		{
+			name: "the line has a format it does not know", arrange: func(t *testing.T, r submittedRepo) {
+				r.updateLine(t, func(l core.Line) core.Line { l.Version++; return l.Leave(2, "") })
+			},
+			wantErr: "tbd を更新",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.branch, "1-%s"))
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			var out, errBuf bytes.Buffer
+			if code := run([]string{"queue-land"}, nil, &out, &errBuf); (code == core.ExitOK) != tc.wantLanded {
+				t.Fatalf("exit = %d\nout=%s\nerr=%s", code, out.String(), errBuf.String())
+			}
+			if got := r.remoteRef(t, "refs/heads/main") == r.verified; got != tc.wantLanded {
+				t.Errorf("landed = %v, want %v", got, tc.wantLanded)
+			}
+			if !strings.Contains(out.String(), tc.wantOut) || !strings.Contains(errBuf.String(), tc.wantErr) {
+				t.Errorf("out=%q err=%q, want %q and %q", out.String(), errBuf.String(), tc.wantOut, tc.wantErr)
+			}
+			if tc.wantErr != "" {
+				return
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(patchesOf(state.line), ","); got != tc.wantPatches {
+				t.Errorf("in the line: got %s, want %s", got, tc.wantPatches)
+			}
+		})
+	}
+}

@@ -32,6 +32,84 @@ func (s submission) record(stderr io.Writer, change func(line core.Line, now int
 	}
 }
 
+// landing is how an attempt to move the trunk ended.
+type landing struct {
+	landed bool
+	// stale says why the commit can never land, and refusal is what git printed when a rule of the trunk refused it.
+	stale, refusal string
+}
+
+func (s submission) land() (landing, error) {
+	for range lineWriteTries {
+		if why, err := s.whyStale(); err != nil || why != "" {
+			return landing{stale: why}, err
+		}
+		if gitIsAncestor(s.root, s.sha, "origin/"+s.cfg.Trunk) {
+			return landing{landed: true}, nil
+		}
+		state, err := s.readLine()
+		if err != nil {
+			return landing{}, err
+		}
+		if why := s.whyNotYet(state); why != "" {
+			return landing{stale: why}, nil
+		}
+		out, err := s.pushToTrunk(state)
+		if err == nil {
+			return landing{landed: true}, nil
+		}
+		now, err := s.readLine()
+		if err != nil {
+			return landing{}, err
+		}
+		if now.commit == state.commit {
+			why, err := s.whyStale()
+			return landing{stale: why, refusal: out}, err
+		}
+	}
+	return landing{}, errLineMoved
+}
+
+func (s submission) whyStale() (string, error) {
+	if res, err := gitRun(gitFetchTimeout, s.root, "fetch", "--quiet", "origin", s.cfg.Trunk); err != nil {
+		return "", gitFailure("fetch "+s.cfg.Trunk, res, err)
+	}
+	trunk := "origin/" + s.cfg.Trunk
+	if !gitIsAncestor(s.root, trunk, s.sha) && !gitIsAncestor(s.root, s.sha, trunk) {
+		return "検証中に trunk が先に進んだ", nil
+	}
+	return "", nil
+}
+
+func (s submission) readLine() (lineState, error) {
+	if s.number == 0 {
+		return lineState{}, nil
+	}
+	return readLine(s.root, s.cfg.QueuePrefix)
+}
+
+func (s submission) whyNotYet(state lineState) string {
+	if s.number == 0 {
+		return ""
+	}
+	return state.line.WhyNotLand(s.number, s.sha, time.Now().Unix(), state.queued)
+}
+
+// pushToTrunk moves the trunk, and in the same transaction takes the change out of the line that was read. If somebody
+// wrote the line meanwhile, neither moves: an earlier change may have come back.
+func (s submission) pushToTrunk(state lineState) (output string, err error) {
+	args := []string{"push", "--quiet", "--atomic", "origin", s.sha + ":refs/heads/" + s.cfg.Trunk}
+	if s.number != 0 {
+		commit, err := commitLine(s.root, state.commit, state.line.Leave(s.number, s.sha))
+		if err != nil {
+			return err.Error() + "\n", err
+		}
+		args = append(args, commit+":"+core.LineRef)
+	}
+	res, err := gitRun(gitFetchTimeout, s.root, args...)
+	return string(res.stdout) + string(res.stderr), err
+}
+
 func (s submission) drop() {
 	_, _ = gitRun(gitFetchTimeout, s.root, "push", "--quiet", "origin", "--delete", "refs/heads/"+s.branch)
 }

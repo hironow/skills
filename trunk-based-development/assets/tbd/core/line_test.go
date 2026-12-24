@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -194,5 +195,24 @@ func TestReadableLine(t *testing.T) {
 	}
 	if err := (Line{Version: LineVersion + 1}).CheckVersion(); err == nil {
 		t.Error("a line of a newer tbd must not be read as if it were known")
+	}
+}
+
+func TestWhyNotLand(t *testing.T) {
+	const sha = "0123456789abcdef"
+	line := joined("a", "b", "c").Submit(3, sha, start)
+	for name, tt := range map[string]struct {
+		line Line
+		sha  string
+		want string
+	}{
+		"earlier changes are in the line": {line, sha, "先に入った変更 1, 2 が列にいる"},
+		"its turn":                        {line.Release(1, "", start).Release(2, "", start), sha, ""},
+		"a newer commit was submitted":    {line, "older", "別のコミット"},
+	} {
+		got := tt.line.WhyNotLand(3, tt.sha, start, queuedSubmissions(tt.line))
+		if !strings.Contains(got, tt.want) || (got == "") != (tt.want == "") {
+			t.Errorf("%s: got %q, want %q", name, got, tt.want)
+		}
 	}
 }
