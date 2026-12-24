@@ -60,7 +60,10 @@ func (s *evalState) changeValues(e Expansion, values [][]string) [][]string {
 // cost is the work of an operator on a value. The parts of a pattern are
 // compared with each part of the text.
 func (o valueOperator) cost(value, operands []string) int {
-	size, patternSize := len(strings.Join(value, " ")), 0
+	size, patternSize := len(value), 0
+	for _, text := range value {
+		size += len(text)
+	}
 	if strings.Trim(o.name, "#%/") == "" {
 		patternSize = len(operands[0])
 	}
