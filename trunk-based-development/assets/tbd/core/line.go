@@ -1,0 +1,183 @@
+package core
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
+
+const (
+	LineRef     = "refs/tbd/line"
+	LineVersion = 1
+
+	secondsPerMinute = 60
+	terminalLease    = 10 * secondsPerMinute
+	renewBelow       = 5 * secondsPerMinute
+	runLease         = 60 * secondsPerMinute
+	forgetAfter      = 30 * 24 * 60 * secondsPerMinute
+
+	untilAnswer = -1
+)
+
+// Line holds every change that has a number, in the order of the numbers. Its JSON is the message of a commit on LineRef.
+type Line struct {
+	Version int          `json:"version"`
+	Next    int          `json:"next"`
+	Changes []LineChange `json:"changes"`
+}
+
+// LineChange is one change. Times are Unix seconds.
+type LineChange struct {
+	Number int `json:"number"`
+	// Patch identifies the change; it stays the same when a rebase gives the commits new SHAs.
+	Patch string `json:"patch"`
+	// SHA is the commit submitted last. It is empty while the change waits for its turn.
+	SHA   string `json:"sha,omitempty"`
+	Until int64  `json:"until"`
+	// AskedAt is when SHA first asked for an approval.
+	AskedAt       int64 `json:"askedAt,omitempty"`
+	HoldUntil     int64 `json:"holdUntil,omitempty"`
+	LostApprovals int   `json:"lostApprovals,omitempty"`
+	ExpiredHolds  int   `json:"expiredHolds,omitempty"`
+}
+
+type JoinOutcome int
+
+const (
+	JoinWaiting JoinOutcome = iota
+	// JoinFoundRun means that this commit is in the queue already.
+	JoinFoundRun
+	// JoinTaken means that another commit of the same change is being checked.
+	JoinTaken
+)
+
+func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
+
+// SubmissionName is the name of a numbered queue branch without the queue prefix.
+func SubmissionName(number int, sha string) string {
+	return strconv.Itoa(number) + "-" + sha[:min(12, len(sha))]
+}
+
+// ChangeNumber returns the number in a queue branch's name without the prefix, or 0 when it has none.
+func ChangeNumber(name string) int {
+	number, sha, _ := strings.Cut(name, "-")
+	n, err := strconv.Atoi(number)
+	if err != nil || n < 1 || len(sha) != 12 || strings.Trim(sha, "0123456789abcdef") != "" {
+		return 0
+	}
+	return n
+}
+
+// Join puts the change back in the line, or at its end when it has no number yet. queued has the names of the
+// submissions whose queue branch exists.
+func (l Line) Join(patch, head string, now int64, queued []string) (Line, int, JoinOutcome) {
+	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch })
+	if i < 0 {
+		number := l.Next
+		l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.forgotten(now, queued) })
+		l.Changes = append(l.Changes, LineChange{Number: number, Patch: patch, Until: now + terminalLease})
+		l.Next++
+		return l, number, JoinWaiting
+	}
+	c := l.Changes[i]
+	if c.queued(queued) {
+		switch {
+		case c.SHA == head:
+			return l, c.Number, JoinFoundRun
+		case c.AskedAt == 0 && now < c.Until:
+			return l, c.Number, JoinTaken
+		}
+	}
+	return l.write(c.Number, c.SHA, now, func(c *LineChange) {
+		if c.SHA != "" || c.Until-now < renewBelow {
+			c.Until = now + terminalLease
+		}
+		c.SHA, c.AskedAt, c.HoldUntil = "", 0, 0
+	}), c.Number, JoinWaiting
+}
+
+// Ahead returns the numbers of the earlier changes that hold the line.
+func (l Line) Ahead(number int, now int64, queued []string) []int {
+	var ahead []int
+	for _, c := range l.Changes {
+		if c.Number < number && c.holdsLine(now, queued) {
+			ahead = append(ahead, c.Number)
+		}
+	}
+	return ahead
+}
+
+// Submitted reports whether sha is the submission of the change that counts.
+func (l Line) Submitted(number int, sha string) bool {
+	return slices.ContainsFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
+}
+
+// Submit records the commit that goes to the queue. The caller checks Ahead on the same state.
+func (l Line) Submit(number int, sha string, now int64) Line {
+	return l.write(number, "", now, func(c *LineChange) { c.SHA, c.Until = sha, now+runLease })
+}
+
+// Renew keeps a change in the line while its run goes on. It revives nothing that already let go of the line.
+func (l Line) Renew(number int, sha string, now int64) Line {
+	return l.write(number, sha, now, func(c *LineChange) {
+		if c.AskedAt == 0 && now < c.Until && c.Until-now < renewBelow {
+			c.Until = now + terminalLease
+		}
+	})
+}
+
+// Release lets go of the line and keeps the number.
+func (l Line) Release(number int, sha string, now int64) Line {
+	return l.write(number, sha, now, func(c *LineChange) { c.Until, c.HoldUntil = now, 0 })
+}
+
+// Overtaken records that sha cannot land any more. Nobody waits in a terminal for a change that asked for an approval.
+func (l Line) Overtaken(number int, sha string, approved bool, now int64) Line {
+	return l.write(number, sha, now, func(c *LineChange) {
+		c.Until = now + terminalLease
+		if approved {
+			c.LostApprovals++
+		}
+		if approved || c.AskedAt != 0 {
+			c.Until = now
+		}
+		c.SHA, c.AskedAt, c.HoldUntil = "", 0, 0
+	})
+}
+
+// Leave removes a change that landed or was rejected.
+func (l Line) Leave(number int, sha string) Line {
+	l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.Number == number && c.SHA == sha })
+	return l
+}
+
+// write changes a copy of the entry, and only while sha is still its submission: a late run must not touch a newer one.
+func (l Line) write(number int, sha string, now int64, change func(*LineChange)) Line {
+	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
+	if i < 0 {
+		return l
+	}
+	l.Changes = slices.Clone(l.Changes)
+	c := &l.Changes[i]
+	if c.HoldUntil > 0 && now >= c.HoldUntil {
+		c.HoldUntil = 0
+		c.ExpiredHolds++
+	}
+	change(c)
+	return l
+}
+
+func (c LineChange) queued(queued []string) bool {
+	return c.SHA != "" && slices.Contains(queued, SubmissionName(c.Number, c.SHA))
+}
+
+func (c LineChange) holdsLine(now int64, queued []string) bool {
+	if c.AskedAt != 0 && !c.queued(queued) {
+		return false
+	}
+	return now < c.Until || now < c.HoldUntil || c.HoldUntil == untilAnswer
+}
+
+func (c LineChange) forgotten(now int64, queued []string) bool {
+	return !c.holdsLine(now, queued) && !c.queued(queued) && now >= c.Until+forgetAfter
+}
