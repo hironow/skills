@@ -255,38 +255,13 @@ cmd_init.go	runInit	mode != "direct"	branch	CLI input: checks -mode against allo
 cmd_init.go	runInit	mode != "queue"	branch	CLI input: checks -mode against allowed value "queue"
 cmd_init.go	runInit	runsOn == ""	branch	CLI input: defaults -runs-on to core.DefaultRunsOn when omitted or blank
 cmd_init.go	writeInitConfigAndLock	hasLock	branch	filesystem adapter: writes .tbd/tbd.lock only when a lockfile was loaded via -lock
-cmd_land.go	runLand	*noWait	branch	orchestration: returns immediately after pushing the queue ref when --no-wait is set
-cmd_land.go	runLand	attempt <= 3	branch	retry policy: bounds stale-trunk rebase-and-repush attempts to 3
 cmd_land.go	runLand	cfg.Mode != "queue"	branch	orchestration: rejects tbd land in direct mode and instructs the user to push directly
-cmd_land.go	runLand	core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk)	pingpong	pingpong: ParsePollSeconds runs before git/gh push-and-poll loop; ClassifyLandFailure classifies failure using the fetched run, jobs, logs, and refs
-cmd_land.go	runLand	core.IsAwaitingOnly(failed.Jobs)	pingpong	report: adds the rerun hint when tbd-approve would not restart the check by itself, the same test approve-requeue makes
 cmd_land.go	runLand	err != nil && !*noWait	branch	I/O guard: requires a GitHub slug only when waiting for CI (--no-wait skips GitHub API calls)
 cmd_land.go	runLand	err != nil || !clean	branch	git adapter: refuses to fetch/rebase when the working tree is dirty or status check fails
 cmd_land.go	runLand	err != nil || fs.NArg() != 0	branch	CLI usage: rejects invalid flags or stray positional arguments for land
 cmd_land.go	runLand	fs.NArg() != 0	branch	CLI usage: land accepts only --no-wait and no positional arguments
-cmd_land.go	runLand	gitIsAncestor(root, sha, "origin/"+cfg.Trunk)	branch	git adapter: confirms pushed SHA landed on origin/<trunk> before rebasing local branch and returning ExitOK
-cmd_land.go	runLand	if *noWait	nesting	orchestration: returns immediately after pushing the queue ref when --no-wait is set
-cmd_land.go	runLand	if gitIsAncestor(root, sha, "origin/"+cfg.Trunk)	nesting	git adapter: confirms pushed SHA landed on origin/<trunk> before rebasing local branch and returning ExitOK
-cmd_land.go	runLand	if len(shas) == 0	nesting	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
-cmd_land.go	runLand	if runID == 0	nesting	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
-cmd_land.go	runLand	if runInfo.Conclusion == "success"	nesting	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
-cmd_land.go	runLand	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
-cmd_land.go	runLand	lsRemote.exitCode != lsRemoteNoMatch	branch	git adapter: only ls-remote's "no such ref" status counts as gone; a failed request leaves the ref in doubt
-cmd_land.go	runLand	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
-cmd_land.go	runLand	runInfo.Conclusion == "success"	branch	orchestration: fetches trunk to verify fast-forward landing when the queue run reports success
-cmd_land.go	runLand	range failed.Unread	nesting	report: names each job log gh could not fetch and gh's reason before the result is classified
 cmd_land.go	printFailedSteps	core.FailedStepLines(l.Text, 40)	pingpong	report: prints a header per failed job, then the lines FailedStepLines picks from its log
 cmd_land.go	printFailedSteps	range core.FailedStepLines(l.Text, 40)	nesting	report: prints the picked lines of each failed job
-cmd_land.go	waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
-cmd_land.go	waitForQueueRun	if err == nil && len(runs) > 0	nesting	polling: stops waiting when listWorkflowRuns succeeds with at least one run
-cmd_land.go	waitForQueueRun	if pollSec > 0	nesting	polling: sleeps pollSec seconds between run-discovery polls (0 disables sleep in tests)
-cmd_land.go	waitForQueueRun	len(runs) > 0	branch	polling: returns the first matching workflow run ID once GitHub lists one
-cmd_land.go	waitForQueueRun	pollSec > 0	branch	polling: sleeps pollSec seconds between run-discovery polls (0 disables sleep in tests)
-cmd_land.go	waitForRunCompletion	err == nil && r.Status == "completed"	branch	polling: stops waiting when getWorkflowRun succeeds and status is completed
-cmd_land.go	waitForRunCompletion	if err == nil && r.Status == "completed"	nesting	polling: stops waiting when getWorkflowRun succeeds and status is completed
-cmd_land.go	waitForRunCompletion	if pollSec > 0	nesting	polling: sleeps pollSec seconds between status polls; returns immediately when pollSec is 0 (tests)
-cmd_land.go	waitForRunCompletion	pollSec > 0	branch	polling: sleeps pollSec seconds between status polls; returns immediately when pollSec is 0 (tests)
-cmd_land.go	waitForRunCompletion	r.Status == "completed"	branch	polling: returns the workflow run once GitHub reports status completed
 cmd_on_green.go	runOnGreen	core.ExtractLastRedSHA(texts)	pingpong	pingpong: fetches comments per open trunk-red issue and extracts the last red SHA to gate git ancestry verification
 cmd_on_green.go	runOnGreen	cur != ""	branch	git adapter: checks ancestry against existing refs/tbd/last-green only when it resolves to a non-empty SHA
 cmd_on_green.go	runOnGreen	err == nil && cur != ""	branch	git adapter: guards ancestry check on successful rev-parse of refs/tbd/last-green
@@ -482,6 +457,27 @@ git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exi
 git.go	gitShowFile	res.exitCode == 128	branch	git adapter: interprets git show exit code 128 (missing object/path) as exists=false
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
+lander.go	lander.land	!l.push(sub)	branch	orchestration: stops when the commit did not reach the queue
+lander.go	lander.land	!stale	branch	orchestration: submits again only when core.ClassifyLandFailure says the commit was overtaken
+lander.go	lander.land	attempt <= 3	branch	retry policy: bounds stale-trunk rebase-and-repush attempts to 3
+lander.go	lander.land	if !l.push(sub)	nesting	orchestration: stops when the commit did not reach the queue
+lander.go	lander.land	if !stale	nesting	orchestration: submits again only when core.ClassifyLandFailure says the commit was overtaken
+lander.go	lander.land	if l.noWait	nesting	orchestration: --no-wait returns instead of waiting for the turn or for the run
+lander.go	lander.land	l.noWait	branch	orchestration: --no-wait returns instead of waiting for the turn or for the run
+lander.go	lander.rebase	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
+lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
+lander.go	lander.waitForQueueRun	if err == nil && len(runs) > 0	nesting	polling: stops waiting when listWorkflowRuns succeeds with at least one run
+lander.go	lander.waitForQueueRun	len(runs) > 0	branch	polling: returns the first matching workflow run ID once GitHub lists one
+lander.go	lander.waitForRunCompletion	err == nil && r.Status == "completed"	branch	polling: stops waiting when getWorkflowRun succeeds and status is completed
+lander.go	lander.waitForRunCompletion	if err == nil && r.Status == "completed"	nesting	polling: stops waiting when getWorkflowRun succeeds and status is completed
+lander.go	lander.waitForRunCompletion	if l.poll == 0	nesting	polling: returns after one status read when polling is off (tests)
+lander.go	lander.waitForRunCompletion	l.poll == 0	branch	polling: returns after one status read when polling is off (tests)
+lander.go	lander.waitForRunCompletion	r.Status == "completed"	branch	polling: returns the workflow run once GitHub reports status completed
+lander.go	lander.watch	core.IsAwaitingOnly(failed.Jobs)	pingpong	report: adds the rerun hint when tbd-approve would not restart the check by itself, the same test approve-requeue makes
+lander.go	lander.watch	lsRemote.exitCode != lsRemoteNoMatch	branch	git adapter: only ls-remote's "no such ref" status counts as gone; a failed request leaves the ref in doubt
+lander.go	lander.watch	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
+lander.go	lander.watch	runInfo.Conclusion == "success"	branch	orchestration: reports the landing only when the run passed and the trunk has the commit
+lander.go	lander.watch	runInfo.Conclusion == "success" && onTrunk	branch	orchestration: reports the landing only when the run passed and the trunk has the commit
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
