@@ -452,6 +452,80 @@ func TestMutantsNegateAWholeCondition(t *testing.T) {
 	}
 }
 
+func TestMutantsTellTypeArgumentsFromComparisons(t *testing.T) {
+	for _, c := range []struct {
+		src string
+		ops []string
+	}{
+		{"new Map<number, { a: number; b: number }>();", nil},
+		{"new Map<number, { a?: number }>();", nil},
+		{"new Map<number, { a: number, b: number }>();", nil},
+		{"new Map<number, Pair>();", nil},
+		{"const m: Map<number, { a: number; b: number }> = new Map();", nil},
+		{"useState<{ a: number; b: number }>(x);", nil},
+		{"function f<T extends { a: number; b: number }>(x: T) {}", nil},
+		{"function f<T extends (a: number) => void>(x: T) {}", nil},
+		{"class A extends B<{ a: number; b: number }> {}", nil},
+		{"f<{ m(a: number): void; readonly [k: string]: number; n: string; }>(x);", nil},
+		{"f<{ [K in T]?: X }>(x);", nil},
+		{"new Map<string, { a: Array<number>; b: Array<Array<number>> }>();", nil},
+		{"f<(a?: number, b?: Map<K, V>) => void>(x);", nil},
+		{"f<[A?, B?]>(x);", nil},
+		{"f<(a?) => void>(x);", nil},
+		{"f<A<B<C>>>(x);", nil},
+		{"f<A extends B ? C : D>(x);", nil},
+		{"f<A extends Map<B, C> ? D extends E ? 1 : 2 : 3>(x);", nil},
+		{"f<A extends B ? 1 : C extends D ? 2 : 3>(x);", nil},
+		{"f<new (a: number) => X, typeof import(\"y\"), keyof (A & B), readonly (A | B)[]>(x);", nil},
+		{"f<A, <T>(a: T) => void, new <T>(a: T) => X>(x);", nil},
+		{"f<{ m<T>(a: T): void; as: string; readonly [K in T as X]: Y }>(x);", nil},
+		{"function f<T = { a: number; b: string }>(x: T) {}", nil},
+		{"const f = async <T = string>(x: T) => x;", nil},
+		{"const f = function <T, U = T>(x: T) {};", nil},
+		{"const C = class<T = number> {};", nil},
+		{"class A { load = async <T = unknown>(u: string) => u; }", nil},
+
+		{"for (let i = 0; i < n; i++) { if (a > (b)) run(); }", []string{"< -> <= | i < n", "> -> >= | a > (b)"}},
+		{"const t = a < g(() => { u; v; }) && c > (d);", []string{"&& -> || | a < g(()=>{u;v;}) && c > (d)", "< -> <= | a < g(()=>{u;v;})", "> -> >= | c > (d)"}},
+		{"const t = a < b ? c : d > (e);", []string{"< -> <= | a < b", "> -> >= | d > (e)"}},
+		{"const t = a < b >> (c);", []string{"< -> <= | a < b>>(c)"}},
+		{"const t = a < b >>> (c);", []string{"< -> <= | a < b>>>(c)"}},
+		{"f(a < g(() => { u; v; }), c > (d));", []string{"< -> <= | a < g(()=>{u;v;})", "> -> >= | c > (d)"}},
+		{"f(a < b, () => { u(); }, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, function (x?: number) { u; }, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, class { x: number; }, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, (x?: number) => g(x), c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, (x?: number): number => x, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, { k: x ? y : z }, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, { extends: x ? y : z }, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, o.extends ? x : c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, class extends B {}, x ? y : c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f({ lo: a < b, g: (x?: number) => x, hi: c > (d) });", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f({ lo: a < b, hi: c > (d) });", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < g(b), c > (d));", []string{"< -> <= | a < g(b)", "> -> >= | c > (d)"}},
+		{"f(a < b, g<{ x: number; y: string }>(z), c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, class extends A<B> { x: number; }, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, x as Array<{ y: number; }>, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b[x as { y: number; }], c > (d));", []string{"< -> <= | a < b[x]", "> -> >= | c > (d)"}},
+		{"const t = a < b, u = (x?: number) => x, v = c > (d);", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"a < b, u = 1;", []string{"< -> <= | a < b"}},
+		{"a < (b)", []string{"< -> <= | a < (b)"}},
+		{"f(a < b, (x = 1) => x, c > (d));", []string{"< -> <= | a < b", "> -> >= | c > (d)"}},
+		{"f(a < b, g(c > d), e > (h));", []string{"< -> <= | a < b", "> -> >= | c > d", "> -> >= | e > (h)"}},
+		{"f(a < b, g(c < d, e > k), h > (i));", []string{"< -> <= | a < b", "< -> <= | c < d", "> -> >= | e > k", "> -> >= | h > (i)"}},
+	} {
+		t.Run(c.src, func(t *testing.T) {
+			ms, err := Mutants([]sweepcore.SourceFile{{Name: "g.ts", Src: []byte(c.src + "\n")}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := opExprs(ms); !slices.Equal(got, c.ops) {
+				t.Errorf("mutants =\n%q\nwant\n%q", got, c.ops)
+			}
+		})
+	}
+}
+
 func TestMutantsSpendTheBudgetOnceForANegatedConditionAndNeverForASkip(t *testing.T) {
 	// given a skipped condition a === b (7 bytes, its own mutant) and a negated condition x (1 byte)
 	files := []sweepcore.SourceFile{{Name: "g.ts", Src: []byte("function g(a, b, x) {\n  if (a === b) run();\n  if (x) run();\n}\n")}}

@@ -90,7 +90,7 @@ func findMatchingParen(toks []tsTok, openIdx int) int {
 }
 
 var tsNonGenericTokens = map[string]bool{
-	";": true, "?": true, "&&": true, "||": true,
+	"&&": true, "||": true,
 	"===": true, "!==": true, "==": true, "!=": true, "<=": true, ">=": true,
 	"+": true, "*": true, "/": true, "%": true, "++": true, "--": true,
 	"if": true, "else": true, "return": true, "for": true, "while": true,
@@ -98,9 +98,30 @@ var tsNonGenericTokens = map[string]bool{
 	"const": true, "let": true, "var": true,
 }
 
+// tsTypeWords are the names that stand before a ( or a { of a type. After any other name, ( is a call and { a body.
+var tsTypeWords = map[string]bool{
+	"as": true, "extends": true, "import": true, "in": true, "is": true, "keyof": true, "new": true, "readonly": true,
+}
+
+// tsUnnamedGenerics can stand between an = and the type parameters of the value.
+var tsUnnamedGenerics = map[string]bool{"async": true, "class": true, "function": true}
+
+var tsOpening = map[string]string{")": "(", "]": "[", "}": "{"}
+
+// tsTypeLevel is a bracket that is open in a type argument list, with what a : ; or ? in it needs to belong to a type.
+type tsTypeLevel struct {
+	open      string
+	before    tsTok // the token before the bracket
+	annotated bool  // the member of an object type has its :
+	mapped    bool  // the key of a mapped type has its in
+	extends   bool  // a conditional type waits for its ?
+	branches  int   // conditional types that wait for their :
+}
+
 // matchTSAngleGroup reports whether toks[i] ("<") opens a TypeScript generic
 // parameter list or generic call/type argument list `<...>`, returning the
-// index just past the closing ">".
+// index just past the closing ">". Between two comparisons, `a < b, c > (d)`,
+// anything can stand that an argument list can hold, so what is no type ends the search.
 func matchTSAngleGroup(toks []tsTok, i int) (int, bool) {
 	canBeGeneric := i == 0
 	if i > 0 {
@@ -110,56 +131,94 @@ func matchTSAngleGroup(toks []tsTok, i int) (int, bool) {
 	if !canBeGeneric {
 		return 0, false
 	}
-	depth, paren, brack, brace := 0, 0, 0, 0
-	for j := i; j < len(toks); j++ {
-		txt := toks[j].text
+	levels := []tsTypeLevel{{open: "<"}}
+	prev := toks[i]
+	for j := i + 1; j < len(toks); j++ {
+		txt, top := toks[j].text, &levels[len(levels)-1]
+		before := prev
+		prev = toks[j]
 		if tsNonGenericTokens[txt] {
 			return 0, false
 		}
 		switch txt {
-		case "(":
-			paren++
-		case ")":
-			if paren == 0 {
+		case "<", "[":
+			levels = append(levels, tsTypeLevel{open: txt, before: before})
+		case "(", "{":
+			if opensNoTSType(before, txt, top.open) {
 				return 0, false
 			}
-			paren--
-		case "[":
-			brack++
-		case "]":
-			if brack == 0 {
+			levels = append(levels, tsTypeLevel{open: txt, before: before})
+		case ")", "]", "}":
+			if top.open != tsOpening[txt] {
 				return 0, false
 			}
-			brack--
-		case "{":
-			brace++
-		case "}":
-			if brace == 0 {
-				return 0, false
-			}
-			brace--
-		case "<":
-			depth++
-		case ">":
-			if paren == 0 && brack == 0 && brace == 0 {
-				depth--
-				if depth == 0 {
-					return checkAfterTSAngle(toks, i, j+1)
-				}
-			}
-		case ">>":
-			if paren == 0 && brack == 0 && brace == 0 {
-				if depth == 1 {
+			levels = levels[:len(levels)-1]
+		case ">", ">>", ">>>":
+			for range txt {
+				if len(levels) == 0 || levels[len(levels)-1].open != "<" {
 					return 0, false
 				}
-				depth -= 2
-				if depth == 0 {
-					return checkAfterTSAngle(toks, i, j+1)
-				}
+				prev = levels[len(levels)-1].before // g<T>( is a call as g( is
+				levels = levels[:len(levels)-1]
+			}
+			if len(levels) == 0 {
+				return checkAfterTSAngle(toks, i, j+1)
+			}
+		case "=":
+			// The default of a type parameter. In const t = a < b, u = 1 it is the next variable.
+			if top.open != "<" || (i > 1 && toks[i-2].text == "=" && !tsUnnamedGenerics[toks[i-1].text]) {
+				return 0, false
+			}
+		default:
+			if j+1 == len(toks) || !top.take(before.text, txt, toks[j+1].text) {
+				return 0, false
 			}
 		}
 	}
 	return 0, false
+}
+
+// opensNoTSType reports whether the bracket after prev is a call or a body. In an object type, name( is a method.
+func opensNoTSType(prev tsTok, bracket, inside string) bool {
+	if bracket == "(" && inside == "{" {
+		return false
+	}
+	return (prev.kind == tsIdent && !tsTypeWords[prev.text]) || prev.text == ")" || prev.text == "]"
+}
+
+// take reads a token between prev and next, and reports whether it can belong to a type.
+func (l *tsTypeLevel) take(prev, txt, next string) bool {
+	switch txt {
+	case "extends":
+		l.extends = prev != "." && next != ":"
+	case "in":
+		l.mapped = l.open == "["
+	case "as":
+		return l.mapped || next == ":" // [K in T as X], or a member of this name
+	case "?":
+		if next == ":" || next == "," || next == ")" || next == "]" {
+			return true // optional: the ? of an expression has its value next
+		}
+		if !l.extends {
+			return false
+		}
+		l.extends = false
+		l.branches++
+	case ":":
+		if l.branches > 0 {
+			l.branches--
+			return true
+		}
+		l.annotated = true
+		return l.open != "<"
+	case ";":
+		ok := l.open == "{" && l.annotated
+		l.annotated, l.extends = false, false
+		return ok
+	case ",":
+		l.extends = false
+	}
+	return true
 }
 
 func checkAfterTSAngle(toks []tsTok, start, after int) (int, bool) {

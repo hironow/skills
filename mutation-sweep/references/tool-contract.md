@@ -155,6 +155,10 @@ otherwise regroup the expression.
   (interpolated `${...}` expressions *are* mutated), `interface` / `type` /
   `import type` / `export type` declarations, `: Type` annotations, `as Type` /
   `satisfies Type`, and generic `<...>` parameters and call arguments.
+  An optional method (`m?(): T`) or a member without a type inside `<...>`, a
+  `const` type parameter, and `f<<T>(...) => U>` are not recognized: their `>`
+  becomes a mutant that does not parse, a TOOL ERROR. `f(a < b, c > (d))` counts
+  as type arguments, as Bun reads it.
 - Declarations: `function name`, `Class.method`, top-level `const`/`let`/`var`
   binding name, or `<module>`.
 
