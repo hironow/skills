@@ -442,6 +442,10 @@ func TestTrunkAuditBranchHelpers(t *testing.T) {
 	if _, ok := ClassifyAuditBranch(cfg, AuditBranchInput{Name: "tbd/q/1", NowUnix: 7200, CommitTS: 0}); !ok {
 		t.Error("expected stale queue finding")
 	}
+	external := &Config{QueuePrefix: "tbd/q/", ExternalCheck: ExternalCheckConfig{AppID: 99, Name: "ci"}}
+	if msg, _ := ClassifyAuditBranch(external, AuditBranchInput{Name: "tbd/q/1", NowUnix: 7200}); !strings.Contains(msg, "ci の結果") {
+		t.Errorf("want the external check named: %q", msg)
+	}
 	if _, ok := ClassifyAuditBranch(cfg, AuditBranchInput{Name: "release/v1", NowUnix: 100 * 86400, HasMergeBase: true, MergeBaseTS: 0, ReleaseMaxAge: 90}); !ok {
 		t.Error("expected stale release finding")
 	}

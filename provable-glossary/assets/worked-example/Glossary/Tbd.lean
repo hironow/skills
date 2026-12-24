@@ -49,7 +49,7 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [line, approval, stale], anchors := [tbd "core/line_hold.go" "func (l Line) Ask("] },
   { id := waitReason, label := "待つ理由", context := .queue,
     gloss := "tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。",
-    defDeps := [checkResult, approval], anchors := [tbd "core/queue.go" "func IsAwaitingOnly("] },
+    defDeps := [checkResult, approval], anchors := [tbd "core/queue.go" "func ReasonToWait("] },
   { id := landing, label := "反映", context := .queue, role := some .entitlement,
     gloss := "検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。",
     defDeps := [checkResult, approval, trunk], anchors := [tbd "cmd_queue_land.go" "func runQueueLand("] },

@@ -163,7 +163,11 @@ func ClassifyAuditBranch(cfg *Config, in AuditBranchInput) (string, bool) {
 	switch {
 	case strings.HasPrefix(in.Name, cfg.QueuePrefix):
 		if ageMin > 60 {
-			return FormatAuditHuman("audit-queue-stale", fmt.Sprintf("- [ ] queue `%s` が %d 分残っている（承認待ちなら /tbd approve <sha>、不要なら削除）", in.Name, ageMin)), true
+			hint := "承認待ちなら /tbd approve <sha>"
+			if cfg.ExternalCheck.AppID != 0 {
+				hint += "、" + cfg.ExternalCheck.Name + " の結果が出ていないなら検査の側を確かめて run をやり直す"
+			}
+			return FormatAuditHuman("audit-queue-stale", fmt.Sprintf("- [ ] queue `%s` が %d 分残っている（%s、不要なら削除）", in.Name, ageMin, hint)), true
 		}
 		return "", false
 	case strings.HasPrefix(in.Name, cfg.ReleasePrefix):

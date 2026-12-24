@@ -155,7 +155,7 @@ func requeueIfApproved(sub submission, gh *ghClient, slug string, runID int64, a
 		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
-	if !core.IsAwaitingOnly(jobs) {
+	if core.ReasonToWait(jobs) != core.WaitsForApproval {
 		fmt.Fprintf(stdout, "::notice::run %d は人の承認待ちではない理由で落ちた。自動ではやり直さない\n", runID)
 		return core.ExitOK
 	}

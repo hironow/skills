@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type CalledChecksResult struct {
@@ -108,24 +109,32 @@ type WorkflowJob struct {
 	Steps []JobStep
 }
 
-func IsAwaitingOnly(jobs []WorkflowJob) bool {
-	for _, j := range jobs {
-		if j.Name != RejectJobName {
-			continue
-		}
-		askOK := false
-		noResultSkipped := false
-		for _, s := range j.Steps {
-			if s.Name == AskStepName && s.Conclusion == "success" {
-				askOK = true
-			}
-			if s.Name == NoResultStepName && s.Conclusion == "skipped" {
-				noResultSkipped = true
-			}
-		}
-		return askOK && noResultSkipped
+// WaitReason is what a failed queue run waits for. It is one thing at a time, so that whatever comes starts the run again.
+type WaitReason int
+
+const (
+	WaitsForNothing WaitReason = iota
+	WaitsForApproval
+	WaitsForResult
+)
+
+func ReasonToWait(jobs []WorkflowJob) WaitReason {
+	run := FailedRun{Jobs: jobs}
+	switch {
+	case run.rejectStep(NoResultStepName) != "skipped":
+		return WaitsForNothing
+	case run.rejectStep(AskStepName) == "success":
+		return WaitsForApproval
+	case run.rejectStep(WaitStepName) == "success":
+		return WaitsForResult
 	}
-	return false
+	return WaitsForNothing
+}
+
+// ResultIsOverdue says whether a run that was created at createdAt has waited long enough for the external check.
+func ResultIsOverdue(createdAt string, waitMinutes int, now time.Time) bool {
+	created, err := time.Parse(time.RFC3339, createdAt)
+	return err != nil || !now.Before(created.Add(time.Duration(waitMinutes)*time.Minute))
 }
 
 func StripJobLogPrefix(raw string) string {
@@ -147,6 +156,7 @@ const (
 	LandSuccess LandOutcome = iota
 	LandAwaiting
 	LandStale
+	LandWaitsForResult
 	LandNoResult
 	LandPostWarn
 	LandUnread
@@ -182,6 +192,8 @@ func ClassifyLandFailure(failed FailedRun, runConclusion string, queueExists, on
 		return LandPostWarn
 	case failed.rejectStep(AskStepName) == "success":
 		return LandAwaiting
+	case failed.rejectStep(WaitStepName) == "success":
+		return LandWaitsForResult
 	case failed.overtaken():
 		return LandStale
 	case dropped && !unread:

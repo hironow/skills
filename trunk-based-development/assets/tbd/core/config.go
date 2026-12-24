@@ -10,16 +10,17 @@ import (
 const CurrentSchemaVersion = 1
 
 type RawConfig struct {
-	SchemaVersion     *int             `yaml:"schema_version"`
-	Trunk             *string          `yaml:"trunk"`
-	Mode              *string          `yaml:"mode"`
-	QueuePrefix       *string          `yaml:"queue_prefix"`
-	ReleasePrefix     *string          `yaml:"release_prefix"`
-	Build             *RawBuildConfig  `yaml:"build"`
-	PostlandWorkflows []string         `yaml:"postland_workflows"`
-	RepoFiles         []string         `yaml:"repo_files"`
-	Limits            *RawLimitsConfig `yaml:"limits"`
-	Policy            *RawPolicyConfig `yaml:"policy"`
+	SchemaVersion     *int                    `yaml:"schema_version"`
+	Trunk             *string                 `yaml:"trunk"`
+	Mode              *string                 `yaml:"mode"`
+	QueuePrefix       *string                 `yaml:"queue_prefix"`
+	ReleasePrefix     *string                 `yaml:"release_prefix"`
+	Build             *RawBuildConfig         `yaml:"build"`
+	ExternalCheck     *RawExternalCheckConfig `yaml:"external_check"`
+	PostlandWorkflows []string                `yaml:"postland_workflows"`
+	RepoFiles         []string                `yaml:"repo_files"`
+	Limits            *RawLimitsConfig        `yaml:"limits"`
+	Policy            *RawPolicyConfig        `yaml:"policy"`
 }
 
 type RawBuildConfig struct {
@@ -31,6 +32,12 @@ type RawBuildConfig struct {
 	FlagModes    []string `yaml:"flag_modes"`
 	SkipPaths    []string `yaml:"skip_paths"`
 	IncludePaths []string `yaml:"include_paths"`
+}
+
+type RawExternalCheckConfig struct {
+	AppID       *int64  `yaml:"app_id"`
+	Name        *string `yaml:"name"`
+	WaitMinutes *int    `yaml:"wait_minutes"`
 }
 
 type RawLimitsConfig struct {
@@ -56,6 +63,7 @@ type Config struct {
 	QueuePrefix       string
 	ReleasePrefix     string
 	Build             BuildConfig
+	ExternalCheck     ExternalCheckConfig
 	PostlandWorkflows []string
 	RepoFiles         []string
 	Limits            LimitsConfig
@@ -81,6 +89,13 @@ type BuildConfig struct {
 	IncludePaths []string
 }
 
+// ExternalCheckConfig names the check run of another GitHub App that has to pass. Without an AppID there is none.
+type ExternalCheckConfig struct {
+	AppID       int64
+	Name        string
+	WaitMinutes int
+}
+
 type LimitsConfig struct {
 	MaxLines             int
 	MaxFiles             int
@@ -104,6 +119,7 @@ const (
 	DefaultReleasePrefix        = "release/"
 	DefaultBuildCmd             = "make check"
 	DefaultMaxLines             = 400
+	DefaultExternalWaitMinutes  = 60
 	DefaultMaxFiles             = 20
 	DefaultMaxUnintegratedHours = 24
 	DefaultReleaseFlagMaxDays   = 14
@@ -164,6 +180,9 @@ func CompileConfig(raw RawConfig) (*Config, error) {
 		return nil, err
 	}
 	if err := applyBuildConfig(cfg, raw.Build); err != nil {
+		return nil, err
+	}
+	if err := applyExternalCheckConfig(cfg, raw.ExternalCheck); err != nil {
 		return nil, err
 	}
 	if err := applyLimitsConfig(cfg, raw.Limits); err != nil {
@@ -260,6 +279,23 @@ func applyBuildConfig(cfg *Config, b *RawBuildConfig) error {
 		return errors.New("build.flag_modes must not be empty")
 	}
 	return rejectEmptyStrings("build.flag_modes", cfg.Build.FlagModes)
+}
+
+func applyExternalCheckConfig(cfg *Config, e *RawExternalCheckConfig) error {
+	if e == nil {
+		return nil
+	}
+	cfg.ExternalCheck = ExternalCheckConfig{Name: strOr(e.Name, ""), WaitMinutes: DefaultExternalWaitMinutes}
+	if e.AppID != nil {
+		cfg.ExternalCheck.AppID = *e.AppID
+	}
+	if e.WaitMinutes != nil {
+		cfg.ExternalCheck.WaitMinutes = *e.WaitMinutes
+	}
+	if err := ValidateExternalCheckArgs(cfg.ExternalCheck.AppID, cfg.ExternalCheck.Name, 0, 0); err != nil {
+		return fmt.Errorf("external_check: %w", err)
+	}
+	return requirePositive("external_check.wait_minutes", cfg.ExternalCheck.WaitMinutes)
 }
 
 func applyLimitsConfig(cfg *Config, l *RawLimitsConfig) error {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCalledChecksAndExternalCheck(t *testing.T) {
@@ -30,20 +31,38 @@ func TestCalledChecksAndExternalCheck(t *testing.T) {
 	}
 }
 
-func TestIsAwaitingOnlyAndLandClassify(t *testing.T) {
-	jobs := []WorkflowJob{{
-		Name: RejectJobName,
-		Steps: []JobStep{
-			{Name: AskStepName, Conclusion: "success"},
-			{Name: NoResultStepName, Conclusion: "skipped"},
-		},
-	}}
-	if !IsAwaitingOnly(jobs) {
-		t.Fatal("expected awaiting only")
+func TestReasonToWait(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		noResult, ask, waitForPart string
+		want                       WaitReason
+	}{
+		{"asked for an approval", "skipped", "success", "skipped", WaitsForApproval},
+		{"asked for an approval, from a workflow without the external check", "skipped", "success", "", WaitsForApproval},
+		{"the external check has not ended", "skipped", "skipped", "success", WaitsForResult},
+		{"no result", "success", "skipped", "skipped", WaitsForNothing},
+		{"no result from one part, and asked", "success", "success", "skipped", WaitsForNothing},
+		{"rejected", "skipped", "skipped", "skipped", WaitsForNothing},
+		{"the reject job did not run", "", "", "", WaitsForNothing},
+	} {
+		job := WorkflowJob{Name: RejectJobName, Steps: []JobStep{{NoResultStepName, tc.noResult}, {AskStepName, tc.ask}, {WaitStepName, tc.waitForPart}}}
+		if got := ReasonToWait([]WorkflowJob{{Name: "build"}, job}); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
-	jobs[0].Steps[1].Conclusion = "success"
-	if IsAwaitingOnly(jobs) {
-		t.Fatal("expected not awaiting only when no-result ran")
+	if got := ReasonToWait(nil); got != WaitsForNothing {
+		t.Errorf("no jobs: got %v", got)
+	}
+}
+
+func TestResultIsOverdue(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	for createdAt, want := range map[string]bool{
+		"2026-12-23T09:01:00Z": false, "2026-12-23T09:00:00Z": true, "2026-12-23T08:00:00Z": true, "": true,
+	} {
+		if got := ResultIsOverdue(createdAt, 60, now); got != want {
+			t.Errorf("created at %q: got %v, want %v", createdAt, got, want)
+		}
 	}
 }
 
@@ -54,7 +73,7 @@ func TestClassifyLandFailure(t *testing.T) {
 	// ran adds a reject job that ran the given steps and skipped the others.
 	ran := func(f FailedRun, steps ...string) FailedRun {
 		job := WorkflowJob{Name: RejectJobName}
-		for _, name := range []string{NoResultStepName, AskStepName} {
+		for _, name := range []string{NoResultStepName, AskStepName, WaitStepName} {
 			conclusion := "skipped"
 			if slices.Contains(steps, name) {
 				conclusion = "success"
@@ -89,6 +108,8 @@ func TestClassifyLandFailure(t *testing.T) {
 		{"no result, the queue looks empty", ran(boom, NoResultStepName), "failure", false, false, LandNoResult},
 		{"no result, the reject job did not run", boom, "failure", true, false, LandNoResult},
 		{"cancelled, log unread", unread, "cancelled", true, false, LandNoResult},
+		{"waits for the external check", ran(boom, WaitStepName), "failure", true, false, LandWaitsForResult},
+		{"waits for the external check, log unread", ran(unread, WaitStepName), "failure", true, false, LandWaitsForResult},
 		{"dropped", ran(boom), "failure", false, false, LandFailed},
 		{"dropped, the ref stayed", ran(boom), "failure", true, false, LandFailed},
 		{"dropped, a test prints the stale marker", ran(logged("TBD-STALE: x\n--- FAIL: TestStale")), "failure", false, false, LandFailed},

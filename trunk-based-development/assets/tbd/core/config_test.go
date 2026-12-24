@@ -50,7 +50,19 @@ func TestCompileConfigExplicitEmptyOverrides(t *testing.T) {
 	}
 }
 
+func TestCompileConfigExternalCheck(t *testing.T) {
+	appID := int64(99)
+	if got := mustCompile(t, RawConfig{SchemaVersion: intPtr(1)}).ExternalCheck; got.AppID != 0 {
+		t.Errorf("without the setting: got %+v", got)
+	}
+	got := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{AppID: &appID, Name: strPtr("ci")}}).ExternalCheck
+	if want := (ExternalCheckConfig{AppID: 99, Name: "ci", WaitMinutes: 60}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestCompileConfigErrors(t *testing.T) {
+	appID, actions := int64(99), int64(GitHubActionsAppID)
 	cases := []struct {
 		name string
 		raw  RawConfig
@@ -66,6 +78,10 @@ func TestCompileConfigErrors(t *testing.T) {
 		{"empty regex elem", RawConfig{SchemaVersion: intPtr(1), Build: &RawBuildConfig{SkipPaths: []string{""}}}, "must not be empty"},
 		{"invalid regex", RawConfig{SchemaVersion: intPtr(1), Policy: &RawPolicyConfig{SensitivePaths: []string{"(unclosed"}}}, "invalid regex"},
 		{"empty issue pattern", RawConfig{SchemaVersion: intPtr(1), Policy: &RawPolicyConfig{IssuePattern: strPtr("")}}, "issue_pattern must not be empty"},
+		{"external check without an app", RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{Name: strPtr("ci")}}, "external_check: app id must be"},
+		{"external check of GitHub Actions", RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{AppID: &actions, Name: strPtr("ci")}}, "is GitHub Actions"},
+		{"external check without a name", RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{AppID: &appID}}, "check name is required"},
+		{"external check without time", RawConfig{SchemaVersion: intPtr(1), ExternalCheck: &RawExternalCheckConfig{AppID: &appID, Name: strPtr("ci"), WaitMinutes: intPtr(0)}}, "external_check.wait_minutes must be > 0"},
 		{"non-positive max_lines", RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{MaxLines: intPtr(0)}}, "max_lines must be > 0"},
 	}
 	for _, tc := range cases {
