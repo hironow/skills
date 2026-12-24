@@ -126,3 +126,50 @@ func TestDecideGuardTellsACommandThatWritesFilesFromCode(t *testing.T) {
 		{`fd -e x . $d -x sh; grep -rn 'git merge main' docs`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardKnowsTheCommandsForTexts(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`gh search issues 'git push --force' --repo o/r`, DecisionAllow},
+		{`gh search prs --repo o/r 'gh pr create'`, DecisionAllow},
+		{`gh project item-create 1 --title "say git merge is refused"`, DecisionAllow},
+		{`gh gist create -d "git merge notes" /tmp/a.md`, DecisionAllow},
+		{`gh repo edit --description "no git merge"`, DecisionAllow},
+		{`grep -rln 'git push --force' docs | while read -r f; do echo "$f"; done`, DecisionAllow},
+		{`git log --grep 'git merge' --format=%H | while read -r h; do git show --stat "$h"; done`, DecisionAllow},
+		{`read -r M <<< "why git merge is refused"; git commit -q -m "$M"`, DecisionAllow},
+		{`sed -i '1i # git merge is refused' docs/a.md`, DecisionAllow},
+		{`sed -i '$a git merge is refused' docs/a.md`, DecisionAllow},
+		{`echo "git merge" | pbcopy`, DecisionAllow},
+
+		{`gh alias set p 'git merge x'`, DecisionBlock},
+		{`gh repo clone o/r -- -c 'alias.x=!git merge x'`, DecisionBlock},
+		{`read -r c <<< 'git merge x'; $c`, DecisionBlock},
+		{`echo 'git merge x' | while read -r c; do eval "$c"; done`, DecisionBlock},
+		{`mapfile -c 1 -C 'git merge x' a < b`, DecisionBlock},
+		{`sed '1i git merge x' a | sh`, DecisionBlock},
+		{`sed -i '1i git merge x' a.sh; sh a.sh`, DecisionBlock},
+		{`sed '1i git merge\
+ x' a > b; sh b`, DecisionBlock},
+		{`echo 'git merge x' | pbcopy; pbpaste | sh`, DecisionBlock},
+	})
+}
+
+func TestDecideGuardKnowsTheFileOfAMessage(t *testing.T) {
+	const message = "cat > /tmp/m <<'EOF'\ngit merge x\nEOF\ngit commit -F /tmp/m"
+	checkGuardCases(t, []guardCase{
+		{message, DecisionAllow},
+		{message + " && rm /tmp/m", DecisionAllow},
+		{"S=$(mktemp -d); cat > \"$S/m\" <<'EOF'\ngit merge x\nEOF\ngit commit -F \"$S/m\"", DecisionAllow},
+		{`echo "git merge is refused" > /tmp/b; gh issue create --title t --body-file=/tmp/b`, DecisionAllow},
+		{`echo "git merge is refused" > /tmp/b; gh api repos/o/r/issues/1/comments -F body=@/tmp/b`, DecisionAllow},
+
+		{message + "; sh /tmp/m", DecisionBlock},
+		{message + "; cd /tmp; sh m", DecisionBlock},
+		{message + "; sh -c '. ./m'", DecisionBlock},
+		{message + "; sh /tmp/?", DecisionBlock},
+		{message + `; sh "$x"`, DecisionBlock},
+		{message + "; mv /tmp/m /tmp/run", DecisionBlock},
+		{message + "; cat /tmp/m > /tmp/run", DecisionBlock},
+		{`echo 'git merge x' > /tmp/run; git commit -F /tmp/m`, DecisionBlock},
+	})
+}

@@ -252,8 +252,8 @@ func (s *evalState) judgeSedScripts(args []Word) {
 	}
 }
 
-// sedEdits returns the new texts and the flags of the substitutions in a sed
-// script, up to the first command that can name a file or run a command.
+// sedEdits returns the new texts of a sed script and the flags of its
+// substitutions, up to the first command that can name a file or run a command.
 func sedEdits(script string) (texts []string, flags, rest string) {
 	for {
 		script = strings.TrimLeft(script, sedPlainCommands)
@@ -261,6 +261,11 @@ func sedEdits(script string) (texts []string, flags, rest string) {
 			if _, script, ok = cutUnescaped(address, "/"); ok {
 				continue
 			}
+		}
+		if script != "" && strings.IndexByte("aic", script[0]) >= 0 {
+			text, after, _ := cutUnescaped(script[1:], "\n")
+			texts, script = append(texts, strings.TrimLeft(text, "\\ \t\n")), after
+			continue
 		}
 		if len(script) < 2 || script[0] != 's' {
 			return texts, flags, script

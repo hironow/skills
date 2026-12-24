@@ -28,6 +28,7 @@ type place struct {
 type spelledCommand struct {
 	place
 	name     string
+	output   string
 	note     string
 	words    []Word
 	args     []Word
@@ -56,9 +57,11 @@ type scriptText struct {
 func (s *evalState) linesToSearch(sc ScriptFacts) []string {
 	t := scriptText{loudPipes: map[int]bool{}, writingPipes: map[int]bool{}, isDataOnly: !s.writesNonData && !s.cwdUnresolved && !s.targetUnresolved}
 	t.commands = s.spellCommands(sc.Events, place{})
+	messages := messageFiles(t.commands)
 	loudFunctions := s.hasOtherFunction || slices.ContainsFunc(t.commands, func(c spelledCommand) bool { return c.isInFunction && c.isLoud })
 	for i := range t.commands {
 		c := &t.commands[i]
+		c.note = noteName(c.output, messages)
 		c.isLoud = c.isLoud || c.isCall && loudFunctions
 		t.hasLoud = t.hasLoud || c.isLoud
 		t.isRedirected = t.isRedirected || c.name == "exec"
@@ -178,8 +181,17 @@ func (t scriptText) filesOf(c spelledCommand) namedFiles {
 }
 
 func (f namedFiles) canBe(note string) bool {
-	return f.isAny || slices.ContainsFunc(f.names, func(name string) bool { return strings.Contains(name, note) }) ||
+	return f.isAny || slices.ContainsFunc(f.names, func(name string) bool { return holdsName(name, note) }) ||
 		slices.ContainsFunc(f.patterns, func(re *regexp.Regexp) bool { return re.MatchString(note) })
+}
+
+// holdsName reports whether a text holds the name of a note. One without an
+// extension has to stand there as a word.
+func holdsName(text, note string) bool {
+	if path.Ext(note) != "" {
+		return strings.Contains(text, note)
+	}
+	return slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\n/;|&<>()'\"=@`", r) }), note)
 }
 
 // copiesFiles reports whether a command gives a file another name.
@@ -191,20 +203,45 @@ func (c spelledCommand) copiesFiles() bool {
 	return name == "cp" || name == "mv" || name == "ln" || name == "install"
 }
 
-// noteName returns the name of the note that a command writes when it writes
-// nothing else.
-func noteName(redirects []Redirect) string {
-	files := outputFiles(redirects)
-	if len(files) != 1 {
-		return ""
-	}
-	switch name := path.Base(files[0].Target.Value); path.Ext(name) {
-	case ".txt", ".md", ".log":
-		if !hasExpansionText(name) {
-			return name
-		}
+// onlyOutput returns the file that a command writes when it writes no other.
+func onlyOutput(redirects []Redirect) string {
+	if files := outputFiles(redirects); len(files) == 1 {
+		return files[0].Target.Value
 	}
 	return ""
+}
+
+// noteName returns the name of the note that a command writes: a file for people
+// by its extension, or one that git or gh takes for a message.
+func noteName(file string, messages []string) string {
+	name := path.Base(file)
+	switch ext := path.Ext(name); {
+	case file == "" || hasExpansionText(name):
+		return ""
+	case ext == ".txt" || ext == ".md" || ext == ".log" || slices.Contains(messages, file):
+		return name
+	default:
+		return ""
+	}
+}
+
+// messageFiles returns the files that git and gh take for a message, as they
+// stand in the script.
+func messageFiles(commands []spelledCommand) []string {
+	var files []string
+	for _, c := range commands {
+		if c.name != "git" && c.name != "gh" {
+			continue
+		}
+		for _, w := range flagValues(c.args, "F", "--file", "--body-file", "--notes-file") {
+			_, file, isField := strings.Cut(w.Value, "=@")
+			if !isField {
+				file = w.Value
+			}
+			files = append(files, file)
+		}
+	}
+	return files
 }
 
 // textsInside returns the texts of the commands that print an argument of c,
@@ -289,7 +326,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	hasOutput := slices.ContainsFunc(ev.Words, func(w Word) bool { return strings.Contains(w.Source, ">(") })
 	c.isWritten = c.isWritten || hasOutput || writesFile(ev.Redirects)
 	if !at.isWritten && !hasOutput {
-		c.note = noteName(ev.Redirects)
+		c.output = onlyOutput(ev.Redirects)
 	}
 	c.files = inputFiles(ev.Redirects)
 	if idx >= len(ev.Words) || printsCommand(ev.Words[:idx]) {
@@ -302,8 +339,9 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	c.args = ev.Words[idx+1:]
 	c.name = nameAt(s.goos, ev.Words, idx)
 	if writesOperands(c.name, c.args) {
-		c.isWritten, c.note = true, ""
+		c.isWritten, c.output = true, ""
 	}
+	c.isHeld = c.isHeld || setsFromInput(c.name)
 	switch {
 	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || setsDefault(c.args):
 		c.isLoud = true
@@ -356,7 +394,16 @@ func quotedRanges(words []Word) []byteRange {
 
 // writesOperands reports whether a command puts a text into a file that it names.
 func writesOperands(name string, args []Word) bool {
-	return name == "tee" && len(operands(args)) > 0 || name == "sed" && anyFlagMatches(args, patSedInPlace) || copiesInput(name, args)
+	return name == "tee" && len(operands(args)) > 0 || name == "sed" && anyFlagMatches(args, patSedInPlace) || copiesInput(name, args) || isClipboard(name)
+}
+
+func isClipboard(name string) bool {
+	return name == "pbcopy" || name == "clip" || name == "wl-copy"
+}
+
+// setsFromInput reports whether a command gives variables what it reads.
+func setsFromInput(name string) bool {
+	return name == "read" || name == "mapfile" || name == "readarray"
 }
 
 // copiesInput reports whether a command puts its input into a file.
@@ -379,8 +426,10 @@ func isQuiet(name string, args []Word) bool {
 		return true
 	case "sed":
 		return onlyEditsText(args)
+	case "mapfile", "readarray":
+		return !anyFlagMatches(args, `^-[a-zA-Z]*C`)
 	default:
-		return isReadOnly(name, args)
+		return name == "read" || isClipboard(name) || isReadOnly(name, args)
 	}
 }
 
@@ -440,10 +489,10 @@ func isJudgedGh(args []Word) bool {
 	switch names[0].Value {
 	case "api":
 		return true
-	case "issue", "label", "pr", "release", "run", "workflow":
+	case "issue", "label", "pr", "release", "run", "workflow", "search", "project", "gist", "cache", "secret", "variable", "ruleset", "auth":
 		return !names[1].HasExpansion
 	case "repo":
-		return names[1].Value == "view"
+		return names[1].Value == "view" || names[1].Value == "edit" || names[1].Value == "list"
 	default:
 		return false
 	}
