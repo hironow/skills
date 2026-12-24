@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,7 +69,7 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	}
 }
 
-func TestQueueVerifySaysStaleOnlyOfAChangeInTheQueue(t *testing.T) {
+func TestQueueVerifyDoesNotCheckACommitBehindTheTrunk(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)
 	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
@@ -79,47 +78,13 @@ func TestQueueVerifySaysStaleOnlyOfAChangeInTheQueue(t *testing.T) {
 	runGitOut(t, repo, "commit", "--allow-empty", "-m", "feat: other (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
 	runGitOut(t, repo, "checkout", "--quiet", "--detach", "HEAD~1")
-	refs := filepath.Join(t.TempDir(), "refs")
-	p := process{dir: repo, env: map[string]string{
-		"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/1-abc",
-		"PATH": pathWith(buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"os"
-	"strings"
-)
-
-func main() {
-	data, err := os.ReadFile(%q)
-	if err != nil || !strings.HasSuffix(strings.Join(os.Args, " "), "/git/matching-refs/heads/queue/1-abc") {
-		os.Exit(1)
+	output := filepath.Join(t.TempDir(), "output")
+	code, out, _ := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_OUTPUT": output}}.tbd(t, "queue-verify")
+	if code != core.ExitViolation || !strings.Contains(out, "origin/main を含まない") {
+		t.Errorf("exit = %d\n%s", code, out)
 	}
-	fmt.Print(string(data))
-}
-`, refs))),
-	}}
-	for _, tc := range []struct {
-		name, refs, wantOut, wantErr string
-		wantCode                     int
-	}{
-		{"in the queue", `[{"ref":"refs/heads/queue/1-abc"}]`, "TBD-STALE:", "", core.ExitViolation},
-		{"withdrawn", `[]`, "", "queue に無い", core.ExitViolation},
-		{"withdrawn, and a longer name is there", `[{"ref":"refs/heads/queue/1-abcd"}]`, "", "queue に無い", core.ExitViolation},
-		{"GitHub does not answer", "", "", "分からない", core.ExitNoResult},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := os.RemoveAll(refs); err != nil {
-				t.Fatal(err)
-			}
-			if tc.refs != "" {
-				writeFile(t, refs, tc.refs, 0o600)
-			}
-			code, out, errOut := p.tbd(t, "queue-verify")
-			if code != tc.wantCode || !strings.Contains(errOut, tc.wantErr) || strings.Contains(out, "TBD-STALE:") != (tc.wantOut != "") {
-				t.Errorf("exit = %d\nout=%s\nerr=%s", code, out, errOut)
-			}
-		})
+	if judged, err := os.ReadFile(output); err != nil || !strings.Contains(string(judged), "judged=true") {
+		t.Errorf("the run must count as judged: %q, %v", judged, err)
 	}
 }
 

@@ -537,8 +537,6 @@ stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of 
 stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error
 stack.go	gitCopyCommit	strings.TrimSpace(string(signs.stdout)) == "true"	branch	adapter: git commit-tree does not read commit.gpgSign, so the shell passes -S as git rebase would sign
 stack.go	gitStack	onto == base	branch	adapter: the commits already are where they should be
-cmd_queue_verify.go	reportStale	!slices.ContainsFunc(refs, func(r ghMatchingRef) bool {\n\treturn r.Ref == "refs/heads/"+branch\n})	branch	git adapter: a change whose queue entry is gone was withdrawn, so nobody may submit it again
-cmd_queue_verify.go	reportStale	r.Ref == "refs/heads/"+branch	branch	git adapter: GitHub answers with every ref that begins with the name
 terminal.go	terminal.build	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started
 terminal.go	terminal.check	c.built	branch	orchestration: the working tree did not change since the local build passed
 terminal.go	terminal.check	c.needsPerson	branch	presentation: core.CheckCommits decided
