@@ -289,11 +289,12 @@ type Ending int
 const (
 	EndRejected Ending = iota
 	EndWithdrawn
-	// EndUnread means that nobody knows whether it was rejected or withdrawn.
+	// EndUnread means that GitHub does not tell what happened to its run.
 	EndUnread
-	// EndAsked, EndNoRun, EndOverdue and EndNoResult keep the submission in the queue: a person approves it, or finds out why there
-	// is no run, no result of the external check, or no result of the run.
+	// EndAsked, EndAskedStopped, EndNoRun, EndOverdue and EndNoResult keep the submission in the queue: a person approves it, starts
+	// its run again after that, or finds out why there is no run, no result of the external check, or no result of the run.
 	EndAsked
+	EndAskedStopped
 	EndNoRun
 	EndOverdue
 	EndNoResult
@@ -311,11 +312,15 @@ func WhyGone(result Result, run FailedRun, conclusion string) Ending {
 	}
 }
 
-// WhyStopped is the Ending of a submission that waits for a person.
-func WhyStopped(result Result, run FailedRun, runID int64) Ending {
+// WhyStopped is the Ending of a submission that waits for a person. unread means that GitHub does not answer about the run.
+func WhyStopped(result Result, run FailedRun, runID int64, unread bool) Ending {
 	switch {
+	case result == ResultAsked && !unread && ReasonToWait(run.Jobs) != WaitsForApproval:
+		return EndAskedStopped
 	case result == ResultAsked:
 		return EndAsked
+	case unread:
+		return EndUnread
 	case runID == 0:
 		return EndNoRun
 	case ReasonToWait(run.Jobs) == WaitsForResult:

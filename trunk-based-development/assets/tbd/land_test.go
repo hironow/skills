@@ -20,7 +20,7 @@ type landScenario struct {
 	run       string // conclusion of the queue run
 	jobs      string
 	log       string
-	keepRef   bool
+	result    core.Result // what the line says, or empty when the change left it
 	wantCode  int
 	wantOut   []string
 	wantErr   []string
@@ -47,7 +47,7 @@ func jobLogLines(lines ...string) string {
 	return b.String()
 }
 
-func landFakeGH(t *testing.T, state, bare string) string {
+func landFakeGH(t *testing.T, state string) string {
 	t.Helper()
 	return buildFakeGH(t, fmt.Sprintf(`package main
 
@@ -59,7 +59,7 @@ import (
 	"strings"
 )
 
-const state, bare = %q, %q
+const state = %q
 
 func read(name string) string {
 	data, _ := os.ReadFile(filepath.Join(state, name))
@@ -80,13 +80,13 @@ func main() {
 	}
 	switch {
 	case strings.Contains(endpoint, "/workflows/tbd-queue.yaml/runs"):
+		if read("run") == "" {
+			fail("gh: HTTP 502")
+		}
 		fmt.Print("{\"workflow_runs\":[{\"id\":7}]}")
 	case strings.HasSuffix(endpoint, "/actions/runs/7"):
 		fmt.Printf("{\"id\":7,\"run_attempt\":1,\"status\":\"completed\",\"conclusion\":%%q}", read("run"))
 	case strings.Contains(endpoint, "/actions/runs/7/attempts/1/jobs"):
-		if read("keep-ref") == "" {
-			_ = os.RemoveAll(filepath.Join(bare, "refs", "heads", "queue"))
-		}
 		fmt.Print(read("jobs"))
 	case strings.HasSuffix(endpoint, "/logs"):
 		log := read("log")
@@ -102,48 +102,47 @@ func main() {
 		fail("unexpected endpoint " + endpoint)
 	}
 }
-`, state, bare))
+`, state))
 }
 
-func TestLandReadsTheQueueResult(t *testing.T) {
+func TestTheTerminalReadsTheLogsOfTheRun(t *testing.T) {
 	t.Parallel()
-	repo := initTestRepo(t)
-	bare := runGitOut(t, repo, "remote", "get-url", "origin")
+	r := newTrainRepo(t, newSubmissionGH(t), "")
 	state := t.TempDir()
-	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
-	runGitOut(t, repo, "add", ".")
-	runGitOut(t, repo, "commit", "-m", "chore: init #1")
-	runGitOut(t, repo, "push", "-u", "origin", "main")
-	runGitOut(t, repo, "commit", "--allow-empty", "-m", "feat: x #2")
-
-	p := process{dir: repo, env: map[string]string{
-		"PATH": pathWith(landFakeGH(t, state, bare)), "GITHUB_REPOSITORY": "owner/repo", "TBD_POLL_SECONDS": "0",
-	}}
+	client := newGHClient()
+	client.bin = filepath.Join(landFakeGH(t, state), filepath.Base(r.gh.bin))
+	sub := core.LineChange{Number: 1, SHA: r.shas[0]}
 
 	command := "\x1b[36;1mbash .tbd/bin/tbd queue-verify\x1b[0m"
 	awaitingLog := jobLogLines(command, "TBD-AWAITING-APPROVAL: x", "TBD-NEEDS-APPROVAL abc123 2", "\x1b[31m✗ abc123: sensitive path\x1b[0m")
 	rejectedLog := jobLogLines(command, "--- FAIL: TestExample", "##[error]Process completed with exit code 1.") + jobLogLines(strings.Split(strings.Repeat("cleanup\n", 60), "\n")...)
 
 	for _, tc := range []landScenario{
-		{name: "awaiting, new gh", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectAsked), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2", "人の承認待ち"}, wantErr: []string{"✗ abc123: sensitive path"}, forbidden: []string{"gh run rerun"}},
-		{name: "awaiting, another part gave no result", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectAskedNoResult), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"人の承認待ち", "gh run rerun 7 --failed"}},
-		{name: "awaiting, nobody was asked", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"人の承認待ち", "gh run rerun 7 --failed"}},
-		{name: "no result", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: rejectedLog, keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}, wantErr: []string{"--- FAIL: TestExample"}},
-		{name: "awaiting, old gh", gh: "old", run: "failure", jobs: landJobs(failedBuild, rejectAsked), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2"}},
-		{name: "rejected, the reject job is on the second page", gh: "new", run: "failure", jobs: landJobs(failedBuild) + landJobs(rejectDropped), log: rejectedLog, keepRef: true, wantCode: core.ExitViolation, wantErr: []string{"--- FAIL: TestExample", "queue で不合格"}, forbidden: []string{"cleanup"}},
-		{name: "cancelled before a job started", gh: "gone", run: "cancelled", jobs: landJobs(`{"id":1,"name":"queue-build\\u001b[2J","conclusion":"cancelled"}`), keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}},
-		{name: "unreadable log", gh: "gone", run: "failure", jobs: landJobs(failedBuild, rejectDropped), wantCode: core.ExitConfigError, wantErr: []string{"queue-build", "HTTP 404", "gh run view 7"}, forbidden: []string{"TBD-NO-RESULT", "queue で不合格"}},
-		{name: "unreadable job list", gh: "new", run: "failure", jobs: "not json", keepRef: true, wantCode: core.ExitConfigError, wantErr: []string{"gh run view 7"}, forbidden: []string{"TBD-NO-RESULT"}},
+		{name: "awaiting, new gh", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectAsked), log: awaitingLog, result: core.ResultAsked, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2", "人の承認待ち"}, wantErr: []string{"✗ abc123: sensitive path"}, forbidden: []string{"gh run rerun"}},
+		{name: "awaiting, another part gave no result", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectAskedNoResult), log: awaitingLog, result: core.ResultAsked, wantCode: core.ExitAwaiting, wantOut: []string{"人の承認待ち", "gh run rerun 7 --failed"}},
+		{name: "no result", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: rejectedLog, result: core.ResultNone, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}, wantErr: []string{"--- FAIL: TestExample"}},
+		{name: "awaiting, old gh", gh: "old", run: "failure", jobs: landJobs(failedBuild, rejectAsked), log: awaitingLog, result: core.ResultAsked, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2"}},
+		{name: "rejected, the reject job is on the second page", gh: "new", run: "failure", jobs: landJobs(failedBuild) + landJobs(rejectDropped), log: rejectedLog, wantCode: core.ExitViolation, wantErr: []string{"--- FAIL: TestExample", "queue で不合格"}, forbidden: []string{"cleanup"}},
+		{name: "cancelled before a job started", gh: "gone", run: "cancelled", jobs: landJobs(`{"id":1,"name":"queue-build\\u001b[2J","conclusion":"cancelled"}`), result: core.ResultNone, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}},
+		{name: "awaiting, unreadable run", result: core.ResultAsked, wantCode: core.ExitAwaiting, wantOut: []string{"人の承認待ち"}, wantErr: []string{"run を読めない"}, forbidden: []string{"gh run rerun"}},
+		{name: "no result, unreadable run", result: core.ResultNone, wantCode: core.ExitConfigError, wantErr: []string{"run を読めない", "queue に残してある"}, forbidden: []string{"実行が見つからない", "TBD-NO-RESULT"}},
+		{name: "unreadable log", gh: "gone", run: "failure", jobs: landJobs(failedBuild, rejectDropped), wantCode: core.ExitViolation, wantErr: []string{"queue-build", "HTTP 404", "queue で不合格"}, forbidden: []string{"TBD-NO-RESULT"}},
+		{name: "unreadable job list", gh: "new", run: "failure", jobs: "not json", wantCode: core.ExitConfigError, wantErr: []string{"gh run view 7"}, forbidden: []string{"TBD-NO-RESULT"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			keepRef := ""
-			if tc.keepRef {
-				keepRef = "1"
-			}
-			for name, content := range map[string]string{"gh": tc.gh, "run": tc.run, "jobs": tc.jobs, "log": tc.log, "keep-ref": keepRef} {
+			for name, content := range map[string]string{"gh": tc.gh, "run": tc.run, "jobs": tc.jobs, "log": tc.log} {
 				writeFile(t, filepath.Join(state, name), content, 0o644)
 			}
-			code, out, errOut := p.tbd(t, "land")
+			outBuf, errBuf := &lockedBuffer{}, &lockedBuffer{}
+			l := terminal{root: r.dir, slug: r.slug, cfg: r.cfg, gh: client, stdout: outBuf, stderr: errBuf}
+			sub.Result = tc.result
+			var code int
+			if tc.result == "" {
+				code = l.explainGone(change{head: sub.SHA}, sub)
+			} else {
+				code = l.explainWait(sub)
+			}
+			out, errOut := outBuf.String(), errBuf.String()
 			if code != tc.wantCode {
 				t.Fatalf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out, errOut)
 			}

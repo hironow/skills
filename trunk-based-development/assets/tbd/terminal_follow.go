@@ -218,15 +218,17 @@ func (t terminal) explainWait(sub core.LineChange) int {
 	branch := t.branchOf(sub)
 	run, failed, err := t.readFailedRun(sub)
 	if err != nil {
-		fmt.Fprintf(t.stderr, "! TBD: run を読めない: %v\n", err)
+		fmt.Fprintf(t.stderr, "! TBD: run を読めない。%s は queue に残してある: %v\n", branch, err)
 	}
-	switch core.WhyStopped(sub.Result, failed, run.ID) {
-	case core.EndAsked:
+	switch ending := core.WhyStopped(sub.Result, failed, run.ID, err != nil); ending {
+	case core.EndAsked, core.EndAskedStopped:
 		printAwaitingSummary(failed.LogText(), branch, t.stdout, t.stderr)
-		if core.ReasonToWait(failed.Jobs) != core.WaitsForApproval {
+		if ending == core.EndAskedStopped {
 			fmt.Fprintln(t.stdout, core.FormatApprovalNextHint(strconv.FormatInt(run.ID, 10)))
 		}
 		return core.ExitAwaiting
+	case core.EndUnread:
+		return core.ExitConfigError
 	case core.EndNoRun:
 		fmt.Fprintf(t.stderr, "✗ TBD: tbd-queue の実行が見つからない。%s は queue に残してあるので出し直さない\n", branch)
 		return core.ExitNoResult

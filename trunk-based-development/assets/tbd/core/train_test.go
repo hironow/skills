@@ -230,10 +230,13 @@ func TestWhyASubmissionDidNotLand(t *testing.T) {
 		{"a log is missing", WhyGone(ResultPassed, unread, "failure"), EndUnread},
 		{"its run was cancelled", WhyGone("", unread, "cancelled"), EndWithdrawn},
 		{"it had passed", WhyGone(ResultPassed, FailedRun{}, "success"), EndWithdrawn},
-		{"it waits for an approval", WhyStopped(ResultAsked, reject("skipped", "success", "skipped"), 7), EndAsked},
-		{"no run came", WhyStopped(ResultNone, FailedRun{}, 0), EndNoRun},
-		{"the external check did not end", WhyStopped(ResultNone, reject("skipped", "skipped", "success"), 7), EndOverdue},
-		{"the runner was lost", WhyStopped(ResultNone, reject("success", "skipped", "skipped"), 7), EndNoResult},
+		{"it waits for an approval", WhyStopped(ResultAsked, reject("skipped", "success", "skipped"), 7, false), EndAsked},
+		{"it waits for an approval, and the build stopped", WhyStopped(ResultAsked, reject("success", "success", "skipped"), 7, false), EndAskedStopped},
+		{"it waits for an approval, and GitHub does not answer", WhyStopped(ResultAsked, FailedRun{}, 0, true), EndAsked},
+		{"GitHub does not answer", WhyStopped(ResultNone, FailedRun{}, 0, true), EndUnread},
+		{"no run came", WhyStopped(ResultNone, FailedRun{}, 0, false), EndNoRun},
+		{"the external check did not end", WhyStopped(ResultNone, reject("skipped", "skipped", "success"), 7, false), EndOverdue},
+		{"the runner was lost", WhyStopped(ResultNone, reject("success", "skipped", "skipped"), 7, false), EndNoResult},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s: got %d, want %d", tc.name, tc.got, tc.want)

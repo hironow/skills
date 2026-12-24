@@ -662,7 +662,6 @@ terminal_follow.go	terminal.askForRerun	run.Conclusion != "success"	branch	prese
 terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, c.head, "HEAD")	branch	I/O result: the working tree still has the commits
 terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, sub.SHA, trunk)	branch	I/O result: the submission is on the trunk
 terminal_follow.go	terminal.explainGone	if gitIsAncestor(t.root, c.head, "HEAD")	nesting	I/O result: the working tree still has the commits
-terminal_follow.go	terminal.explainWait	core.ReasonToWait(failed.Jobs)	pingpong	presentation: a hint for a run that asked and also gave no result
 terminal_follow.go	terminal.finishedRun	failures < maxLineFailures	branch	I/O retry: GitHub is asked again for a limited time
 terminal_follow.go	terminal.finishedRun	run.over()	branch	I/O result: the run ended
 terminal_follow.go	terminal.finishedRun	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
@@ -680,3 +679,4 @@ terminal_follow.go	terminal.land	!again	branch	control flow: the submission ende
 terminal_follow.go	terminal.land	if !again	nesting	control flow: the submission ended
 terminal_follow.go	terminal.land	if t.noWait	nesting	option: --no-wait does not wait
 terminal_follow.go	terminal.land	t.noWait	branch	option: --no-wait does not wait
+terminal_follow.go	terminal.explainWait	core.FormatApprovalNextHint(strconv.FormatInt(run.ID, 10))	pingpong	the core writes the text that the shell prints
