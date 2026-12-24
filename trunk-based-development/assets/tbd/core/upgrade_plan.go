@@ -22,16 +22,20 @@ const (
 	UpgradeWrite
 	UpgradeDelete
 	UpgradeMerge
+	// UpgradeAlign keeps the repository's file, but for the actions/checkout that the lock pins.
+	UpgradeAlign
 	UpgradeConflict
 )
 
 func (a UpgradeAction) String() string {
-	return [...]string{"keep", "write", "delete", "merge", "conflict"}[a]
+	return [...]string{"keep", "write", "delete", "merge", "align", "conflict"}[a]
 }
 
 type UpgradeChange struct {
 	Path   string
 	Action UpgradeAction
+	// Base is the old release's template, and Ours the repository's file; both use the actions/checkout that the lock pins.
+	Base, Ours TreeFile
 	// New is the new release's template; it is empty when that release has none.
 	New TreeFile
 	// Merged is what the caller's merge of both changes gave; it may hold conflict markers.
@@ -41,9 +45,11 @@ type UpgradeChange struct {
 }
 
 // PlanUpgrade compares every template of the old and the new release with the repository's own file. What only v1 installed
-// counts as a template that the new release dropped. The new release's lock goes in with its templates.
-func PlanUpgrade(base, ours, theirs map[string]TreeFile, lock []byte) []UpgradeChange {
-	base, theirs = maps.Clone(base), maps.Clone(theirs)
+// counts as a template that the new release dropped. The new release's lock goes in with its templates. What the old template
+// and the repository's file pin of actions/checkout is no difference between them: the lock decides it.
+func PlanUpgrade(base, ours, theirs map[string]TreeFile, lock []byte, pins External) []UpgradeChange {
+	found := ours
+	base, ours, theirs = alignWorkflows(base, pins), alignWorkflows(ours, pins), maps.Clone(theirs)
 	base[LockPath], theirs[LockPath] = ours[LockPath], TreeFile{Data: lock}
 	for _, path := range V1Files() {
 		if left, ok := ours[path]; ok && !configNames(ours[ConfigPath].Data, path) {
@@ -55,9 +61,23 @@ func PlanUpgrade(base, ours, theirs map[string]TreeFile, lock []byte) []UpgradeC
 	var changes []UpgradeChange
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		action, reason := decideUpgrade(fileAt(base, path), fileAt(ours, path), fileAt(theirs, path))
-		changes = append(changes, UpgradeChange{Path: path, Action: action, New: theirs[path], Reason: reason})
+		if action == UpgradeKeep && !bytes.Equal(ours[path].Data, found[path].Data) {
+			action = UpgradeAlign
+		}
+		changes = append(changes, UpgradeChange{Path: path, Action: action, Base: base[path], Ours: ours[path], New: theirs[path], Reason: reason})
 	}
 	return changes
+}
+
+// alignWorkflows returns the files with the pinned actions/checkout in the workflows.
+func alignWorkflows(files map[string]TreeFile, pins External) map[string]TreeFile {
+	files = maps.Clone(files)
+	for path, f := range files {
+		if strings.HasPrefix(path, WorkflowsDir) {
+			files[path] = TreeFile{Data: AlignCheckout(f.Data, pins), Mode: f.Mode}
+		}
+	}
+	return files
 }
 
 // configNames says whether the config names path, as repo_files does for a script of the repository's own. Any mention
@@ -108,7 +128,8 @@ func Executable(path string) bool {
 // FormatUpgradeChanges names every file that the plan touches, and why a person has to look at it.
 func FormatUpgradeChanges(changes []UpgradeChange) []string {
 	names := map[UpgradeAction]string{
-		UpgradeWrite: "新しい版にした", UpgradeDelete: "消した", UpgradeMerge: "両方の変更を合わせた", UpgradeConflict: "競合",
+		UpgradeWrite: "新しい版にした", UpgradeDelete: "消した", UpgradeMerge: "両方の変更を合わせた",
+		UpgradeAlign: "actions/checkout を lock の版にした", UpgradeConflict: "競合",
 	}
 	var lines []string
 	for _, c := range changes {

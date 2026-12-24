@@ -299,6 +299,16 @@ func TestEvalDriftWindowsExecBit(t *testing.T) {
 	}
 }
 
+func TestEvalDriftNamesAnotherCheckout(t *testing.T) {
+	for _, matches := range []bool{true, false} {
+		fitted := ManagedFileState{Path: "w.yaml", Exists: true, Matches: matches, AllowFit: true, OtherCheckout: true}
+		res := EvalDrift(DriftInput{LockValid: true, Managed: []ManagedFileState{fitted}})
+		if res.Problems != 1 || !slices.Contains(FormatDriftLines(res.Items), "TBD-DRIFT-CHANGED w.yaml:actions/checkout") {
+			t.Errorf("EvalDrift = %+v", res)
+		}
+	}
+}
+
 func TestGuardPathsWindows(t *testing.T) {
 	if got := resolvePath("windows", "C:/work/dev", "../.."); got != "C:/" {
 		t.Errorf("resolvePath past drive root = %q", got)

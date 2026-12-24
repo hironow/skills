@@ -59,7 +59,7 @@ func readUpgradeTarget(root string) (upgradeTarget, error) {
 
 // settleUpgrade merges what both sides changed. What git cannot merge, and what would overwrite a file that git does not
 // know, becomes a conflict.
-func settleUpgrade(target string, ours, base map[string]core.TreeFile, changes []core.UpgradeChange) error {
+func settleUpgrade(target string, ours map[string]core.TreeFile, changes []core.UpgradeChange) error {
 	root, err := os.OpenRoot(target)
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func settleUpgrade(target string, ours, base map[string]core.TreeFile, changes [
 		_, tracked := ours[c.Path]
 		switch {
 		case c.Action == core.UpgradeMerge:
-			merged, clean, err := mergeTexts(ours[c.Path].Data, base[c.Path].Data, c.New.Data)
+			merged, clean, err := mergeTexts(c.Ours.Data, c.Base.Data, c.New.Data)
 			if err != nil {
 				return fmt.Errorf("%s: %w", c.Path, err)
 			}
@@ -107,6 +107,8 @@ func writeUpgrade(target string, changes []core.UpgradeChange) error {
 			err = put(c.Path, c.Merged)
 		case c.Action == core.UpgradeWrite:
 			err = put(c.Path, c.New.Data)
+		case c.Action == core.UpgradeAlign:
+			err = put(c.Path, c.Ours.Data)
 		case c.Action == core.UpgradeDelete:
 			err = root.Remove(filepath.FromSlash(c.Path))
 		}

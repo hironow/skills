@@ -32,6 +32,11 @@ func lockText(release core.Release) string {
 	return core.FormatLock(core.Lock{Release: release, External: core.ReleaseExternal()})
 }
 
+// oldPins is what release 1.0.0 pins.
+var oldPins = core.External{CheckoutSHA: strings.Repeat("d", 40), CheckoutVersion: "v6.0.0"}
+
+const ownCheckout = "      - uses: actions/checkout@"
+
 // upgradeWorld is a repository that runs release 1.0.0. The next release is the tbd under test, whose version is "dev".
 type upgradeWorld struct {
 	t        *testing.T
@@ -61,6 +66,9 @@ func newUpgradeWorld(t *testing.T) *upgradeWorld {
 	edit(guardWorkflow, "\njobs:\n", "\n# an old line\njobs:\n")
 	edit(queueWorkflow, "\njobs:\n", "\n# an old line\njobs:\n")
 	edit(shimPath, "\n", "\n# the old shim\n")
+	for name, f := range w.old {
+		w.old[name] = core.TreeFile{Data: core.AlignCheckout(f.Data, oldPins), Mode: f.Mode}
+	}
 	w.old[".tbd/dropped"] = core.TreeFile{Data: []byte("x\n"), Mode: "100644"}
 	delete(w.old, ".githooks/commit-msg")
 
@@ -68,7 +76,7 @@ func newUpgradeWorld(t *testing.T) *upgradeWorld {
 	for name, f := range w.old {
 		files[name] = string(f.Data)
 	}
-	files[queueWorkflow] += "# my own line\n"
+	files[queueWorkflow] += "  own:\n    steps:\n" + ownCheckout + oldPins.CheckoutSHA + " # v6.0.0\n# my own line\n"
 	w.repo = newUpgradeTarget(t, files)
 
 	w.lockPath = filepath.Join(t.TempDir(), "tbd.lock")
@@ -153,6 +161,33 @@ func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
 	}
 	if runGitOut(t, w.repo, "rev-parse", "HEAD") != head || runGitOut(t, w.repo, "diff", "--cached", "--name-only") != "" {
 		t.Error("tbd committed or staged something")
+	}
+}
+
+func TestUpgradeMovesEveryCheckout(t *testing.T) {
+	w := newUpgradeWorld(t)
+	audit := core.WorkflowsDir + "tbd-audit.yaml"
+	ahead := strings.Repeat("e", 40)
+	w.write(audit, strings.ReplaceAll(w.read(audit), oldPins.CheckoutSHA+" # v6.0.0", ahead+" # v8.0.0")+"# my own audit\n")
+	w.write(core.WorkflowsDir+"own.yaml", "steps:\n"+ownCheckout+ahead+"\n")
+	w.commit()
+	pins := core.ReleaseExternal()
+	w.wants(core.ExitOK, w.upgrade(), "actions/checkout を lock の版にした: "+audit)
+	entries, err := os.ReadDir(filepath.Join(w.repo, ".github", "workflows"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		text := w.read(core.WorkflowsDir + e.Name())
+		if own := e.Name() == "own.yaml"; own != strings.Contains(text, ahead) || !own && strings.Contains(text, oldPins.CheckoutSHA) {
+			t.Errorf("%s:\n%s", e.Name(), text)
+		}
+	}
+	if got := w.read(queueWorkflow); !strings.Contains(got, "  own:\n    steps:\n"+ownCheckout+pins.CheckoutSHA+" # "+pins.CheckoutVersion+"\n") {
+		t.Errorf("the repository's own job:\n%s", got)
+	}
+	if !strings.HasSuffix(w.read(audit), "# my own audit\n") {
+		t.Error("the repository's own line is gone")
 	}
 }
 

@@ -18,7 +18,7 @@ func TestWriteUpgradeStaysInsideTheCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	changes := []core.UpgradeChange{{Path: ".tbd/flags", Action: core.UpgradeWrite, New: core.TreeFile{Data: []byte("x")}}}
-	if err := settleUpgrade(root, nil, nil, changes); err != nil {
+	if err := settleUpgrade(root, nil, changes); err != nil {
 		t.Fatal(err)
 	}
 	if changes[0].Action != core.UpgradeConflict {

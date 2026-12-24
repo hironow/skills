@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -51,7 +52,7 @@ func TestPlanCoversEveryTemplateOnce(t *testing.T) {
 	changes := PlanUpgrade(
 		files("dropped", "x", "kept", "x", "merged", "x"),
 		files("dropped", "x", "kept", "x", "merged", "mine", "unrelated", "x", LockPath, "old lock"),
-		files("added", "new", "kept", "x", "merged", "new"), []byte("new lock"),
+		files("added", "new", "kept", "x", "merged", "new"), []byte("new lock"), ReleaseExternal(),
 	)
 	var got []string
 	for _, c := range changes {
@@ -78,12 +79,35 @@ func TestPlanRemovesWhatV1Left(t *testing.T) {
 		LockPath:            file("lock"),
 	}
 	var got []string
-	for _, c := range PlanUpgrade(templates, ours, templates, []byte("lock")) {
+	for _, c := range PlanUpgrade(templates, ours, templates, []byte("lock"), ReleaseExternal()) {
 		got = append(got, c.Path+":"+c.Action.String())
 	}
 	want := []string{".tbd/bin/land.sh:delete", ".tbd/config:delete", ".tbd/config.yaml:keep", LockPath + ":keep"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Plan = %v, want %v", got, want)
+	}
+}
+
+func TestPlanAlignsTheCheckout(t *testing.T) {
+	pins := External{CheckoutSHA: strings.Repeat("b", 40), CheckoutVersion: "v2.0.0"}
+	use := func(sha, rest string) TreeFile {
+		return TreeFile{Data: []byte("- uses: actions/checkout@" + strings.Repeat(sha, 40) + "\n" + rest), Mode: "100644"}
+	}
+	const dir = WorkflowsDir + "tbd-"
+	base := map[string]TreeFile{dir + "same": use("a", ""), dir + "new": use("a", "x"), dir + "mine": use("a", "x"), dir + "both": use("a", "x"), "text": use("a", "")}
+	theirs := map[string]TreeFile{dir + "same": use("b", ""), dir + "new": use("b", "y"), dir + "mine": use("b", "x"), dir + "both": use("b", "y"), "text": use("a", "")}
+	ours := map[string]TreeFile{dir + "same": use("c", ""), dir + "new": use("a", "x"), dir + "mine": use("a", "mine"), dir + "both": use("c", "mine"), "text": use("c", ""), LockPath: {}}
+	for _, c := range PlanUpgrade(base, ours, theirs, nil, pins) {
+		want := map[string]UpgradeAction{dir + "same": UpgradeAlign, dir + "new": UpgradeWrite, dir + "mine": UpgradeAlign, dir + "both": UpgradeMerge}[c.Path]
+		if c.Action != want {
+			t.Errorf("%s: %v, want %v", c.Path, c.Action, want)
+		}
+		if strings.HasPrefix(c.Path, dir) && (UsesOtherCheckout(c.Ours.Data, pins) || UsesOtherCheckout(c.Base.Data, pins)) {
+			t.Errorf("%s: %s and %s", c.Path, c.Ours.Data, c.Base.Data)
+		}
+	}
+	if !UsesOtherCheckout(ours[dir+"same"].Data, pins) {
+		t.Error("PlanUpgrade changed the files that it got")
 	}
 }
 

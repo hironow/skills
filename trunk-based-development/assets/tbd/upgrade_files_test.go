@@ -73,17 +73,16 @@ func TestWriteUpgradeKeepsWhatNeedsAPerson(t *testing.T) {
 		writeFile(t, filepath.Join(root, filepath.FromSlash(name)), string(f.Data), 0o644)
 	}
 	writeFile(t, filepath.Join(root, "unknown"), "precious\n", 0o644)
-	base := map[string]core.TreeFile{"both": file("", ""), "clash": file("", "")}
 	changes := []core.UpgradeChange{
-		{Path: "both", Action: core.UpgradeMerge, New: file("first", "new")},
-		{Path: "clash", Action: core.UpgradeMerge, New: file("first", "new")},
+		{Path: "both", Action: core.UpgradeMerge, Base: file("", ""), Ours: ours["both"], New: file("first", "new")},
+		{Path: "clash", Action: core.UpgradeMerge, Base: file("", ""), Ours: ours["clash"], New: file("first", "new")},
 		{Path: "unknown", Action: core.UpgradeWrite, New: file("", "")},
 		{Path: ".githooks/new", Action: core.UpgradeWrite, New: file("first", "new")},
 		{Path: ".githooks/old", Action: core.UpgradeWrite, New: file("first", "new")},
 		{Path: "gone", Action: core.UpgradeDelete},
 		{Path: "kept", Action: core.UpgradeKeep},
 	}
-	if err := settleUpgrade(root, ours, base, changes); err != nil {
+	if err := settleUpgrade(root, ours, changes); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeUpgrade(root, changes); err != nil {

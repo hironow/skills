@@ -182,8 +182,8 @@ func (u upgrader) plan(root, lockPath string) (upgradePlan, error) {
 			return none, err
 		}
 	}
-	changes := core.PlanUpgrade(base, ours, theirs, lockText)
-	if err := settleUpgrade(root, ours, base, changes); err != nil {
+	changes := core.PlanUpgrade(base, ours, theirs, lockText, lock.External)
+	if err := settleUpgrade(root, ours, changes); err != nil {
 		return none, err
 	}
 	if now, err := managedTree(root); err != nil || !slices.Equal(now, target.tree) {
