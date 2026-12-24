@@ -621,7 +621,7 @@ type ghJob struct {
 }
 
 func (j ghJob) workflowJob() core.WorkflowJob {
-	wj := core.WorkflowJob{Name: j.Name, Steps: make([]core.JobStep, len(j.Steps))}
+	wj := core.WorkflowJob{ID: j.ID, Name: j.Name, Steps: make([]core.JobStep, len(j.Steps))}
 	for i, s := range j.Steps {
 		wj.Steps[i] = core.JobStep{Name: s.Name, Conclusion: s.Conclusion}
 	}
@@ -717,6 +717,16 @@ func (c *ghClient) rerunFailedJobs(slug string, runID int64) error {
 		return err
 	}
 	_, err = c.api("POST", "repos/"+owner+"/"+repo+"/actions/runs/"+strconv.FormatInt(runID, 10)+"/rerun-failed-jobs", nil, false)
+	return err
+}
+
+// rerunJob runs one job again, and the jobs that need it.
+func (c *ghClient) rerunJob(slug string, jobID int64) error {
+	owner, repo, err := splitRepoSlug(slug)
+	if err != nil {
+		return err
+	}
+	_, err = c.api("POST", "repos/"+owner+"/"+repo+"/actions/jobs/"+strconv.FormatInt(jobID, 10)+"/rerun", nil, false)
 	return err
 }
 

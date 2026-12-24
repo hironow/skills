@@ -105,6 +105,7 @@ type JobStep struct {
 }
 
 type WorkflowJob struct {
+	ID    int64
 	Name  string
 	Steps []JobStep
 }
@@ -132,6 +133,14 @@ func ReasonToWait(jobs []WorkflowJob) WaitReason {
 		return WaitsForResult
 	}
 	return WaitsForNothing
+}
+
+// VerifyJobID returns the job that checks the policy, or 0.
+func VerifyJobID(jobs []WorkflowJob) int64 {
+	if i := slices.IndexFunc(jobs, func(j WorkflowJob) bool { return j.Name == VerifyCheckContext }); i >= 0 {
+		return jobs[i].ID
+	}
+	return 0
 }
 
 // ResultIsOverdue says whether a run that was created at createdAt has waited long enough for the external check.

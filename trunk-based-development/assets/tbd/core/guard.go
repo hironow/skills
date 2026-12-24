@@ -135,8 +135,8 @@ func DecideGuard(in GuardInput) GuardDecision {
 	case in.ToolName == "Bash":
 		return decideBash(in)
 	case strings.HasPrefix(in.ToolName, "mcp__"):
-		if regexp.MustCompile(patTbdApprove).MatchString(in.RawInput) {
-			return humanBlock("guard-approve", "/tbd approve は人が GitHub で付ける承認。エージェントは書かない")
+		if regexp.MustCompile(patHumanComment).MatchString(in.RawInput) {
+			return humanBlock("guard-approve", "/tbd approve・freeze・designate・unfreeze は人が GitHub に書く。エージェントは書かない")
 		}
 		return GuardDecision{Kind: DecisionAllow}
 	case isEditTool(in.ToolName):

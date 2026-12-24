@@ -18,16 +18,21 @@ cmd_approve_requeue.go	approveRequeueComment	gh.compareStatus(slug, short, r.Obj
 cmd_approve_requeue.go	approveRequeueComment	if gh.compareStatus(slug, short, r.Object.SHA) == "ahead"	nesting	GitHub API fallback: treats a queue ref as containing the approved SHA when compare API reports ahead after no prefix match
 cmd_approve_requeue.go	approveRequeueComment	matchRef == ""	branch	report: exits cleanly with a ::notice:: when no matching queue ref remains on GitHub
 cmd_approve_requeue.go	approveRequeueComment	short == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no /tbd approve token in the comment
+cmd_approve_requeue.go	requeueIfFreezeLetsPass	why != ""	branch	orchestration: the core says that the freeze still keeps the commit back
+cmd_approve_requeue.go	requeueIfReady	core.VerifyJobID(jobs)	pingpong	pingpong: the job to run again is one of the jobs that were just read
+cmd_approve_requeue.go	rerunOnce	jobID == 0	branch	orchestration: without a job, the failed jobs run again
 cmd_approve_requeue.go	runApproveRequeue	body == ""	branch	env/event: loads the Actions event file only when BODY env var is empty in comment mode
 cmd_approve_requeue.go	runApproveRequeue	err == nil && ev.Comment != nil	branch	env/event: reads comment.body only when loading the fallback event file succeeded and comment is non-nil
 cmd_approve_requeue.go	runApproveRequeue	ev.Comment != nil	branch	env/event: extracts comment.body from the default Actions event payload when present (line 42)
 cmd_approve_requeue.go	runApproveRequeue	ev.Comment != nil	branch	env/event: falls back to comment.body from the Actions event payload when BODY env is empty (line 51)
+cmd_approve_requeue.go	runApproveRequeue	ev.Issue != nil	branch	env/event: a command on the freeze is a comment on an issue
 cmd_approve_requeue.go	runApproveRequeue	ev.WorkflowRun != nil	branch	env/event: verifies workflow_run payload is present before dereferencing its ID and RunAttempt
 cmd_approve_requeue.go	runApproveRequeue	if body == ""	nesting	env/event: loads the Actions event file only when BODY env var is empty in comment mode
 cmd_approve_requeue.go	runApproveRequeue	if err == nil && ev.Comment != nil	nesting	env/event: reads comment.body only when loading the fallback event file succeeded and comment is non-nil
 cmd_approve_requeue.go	runApproveRequeue	if ev.Comment != nil	nesting	env/event: guards comment.body extraction inside the default no-arg event branch
 cmd_approve_requeue.go	runApproveRequeue	if len(args) != 3	nesting	CLI usage: completed subcommand requires exactly <run-id> and <attempt>
 cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "workflow_run" && ev.WorkflowRun != nil	nesting	env/event: dispatches to approveRequeueCompleted only when GITHUB_EVENT_NAME is workflow_run with a payload
+cmd_approve_requeue.go	runApproveRequeue	if verb != "" && ev.Issue != nil	nesting	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
 cmd_approve_requeue.go	runApproveRequeue	len(args) != 3	branch	CLI usage: completed subcommand requires exactly <run-id> and <attempt>
 cmd_approve_requeue.go	runApproveRequeue	len(args) == 0	branch	CLI dispatch: reads GITHUB_EVENT_NAME and the Actions event payload when no subcommand is given
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "workflow_run"	branch	env/event: routes workflow_run events to approveRequeueCompleted and others to approveRequeueComment
@@ -48,6 +53,8 @@ cmd_approve_requeue.go	requeueIfExternalCheckEnded	check.AppID == 0	branch	I/O g
 cmd_approve_requeue.go	requeueIfReady	err != nil || head != sub.sha	branch	I/O guard: the queue branch is gone or has another commit, so the change was withdrawn
 cmd_approve_requeue.go	requeueIfReady	head != sub.sha	branch	I/O guard: the queue branch is gone or has another commit, so the change was withdrawn
 cmd_approve_requeue.go	requeueEntry	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
+cmd_approve_requeue.go	runApproveRequeue	verb != ""	branch	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
+cmd_approve_requeue.go	runApproveRequeue	verb != "" && ev.Issue != nil	branch	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
 cmd_ask_approval.go	runAskApproval	commentID != 0	branch	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)	pingpong	pingpong: os.Getenv("JUDGED") runs between core.FirstNonEmpty(GITHUB_SERVER_URL) and FormatApprovalNextHint
@@ -200,6 +207,10 @@ cmd_external_check.go	runExternalCheck	len(pos) >= 3	branch	CLI input: parses op
 cmd_external_check.go	runExternalCheck	pollSec > 0	branch	polling: sleeps pollSec seconds between GitHub API requests (0 disables sleep for tests)
 cmd_external_check.go	runExternalCheck	time.Now().Before(deadline)	branch	polling: compares wall clock against the configured timeout deadline
 cmd_external_check.go	runExternalCheck	v != ""	branch	env/event: parses optional TBD_POLL_SECONDS override when non-empty
+cmd_freeze.go	obeyFreezeCommand	if line.WhyFrozen(r.Object.SHA) == ""	nesting	orchestration: starts only the entries that the freeze lets pass
+cmd_freeze.go	obeyFreezeCommand	line.LastCommand < commentID	branch	report: the comment that started this job was not taken as a command
+cmd_freeze.go	obeyFreezeCommand	line.WhyFrozen(r.Object.SHA)	pingpong	pingpong: the core says for each queue entry on GitHub whether the freeze lets it pass
+cmd_freeze.go	obeyFreezeCommand	line.WhyFrozen(r.Object.SHA) == ""	branch	orchestration: starts only the entries that the freeze lets pass
 cmd_guard.go	findTagBranch	gitIsAncestor(root, sha, b)	branch	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	findTagBranch	if gitIsAncestor(root, sha, b)	nesting	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	guardReleaseBranch	!gitIsAncestor(root, after, trunk)	branch	git adapter: rejects a newly created release branch whose head is not reachable from origin/<trunk>

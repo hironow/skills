@@ -46,7 +46,7 @@ The rules below assume `queue`. In `direct` mode, replace `.tbd/bin/tbd land` wi
   - Loosen `.tbd/config.yaml`, delete or skip tests, edit hooks, workflows, or `.claude/`, or disable rulesets to get past a failure. Fix the cause.
   - Push only to see whether CI passes. Run the build locally first.
 - **Human-only actions**
-  - Write the human-only trailers `Reviewed-by:` or `TBD-Large-Change:`, amend a commit that carries them, or post `/tbd approve` (via `gh`, `curl`, or an MCP tool).
+  - Write the human-only trailers `Reviewed-by:` or `TBD-Large-Change:`, amend a commit that carries them, or post `/tbd approve`, `/tbd freeze`, `/tbd designate`, or `/tbd unfreeze` (via `gh`, `curl`, or an MCP tool).
   - Run `tbd release`, or push with `TBD_ADMIN_LAND=1` or `TBD_RELEASE_MANAGER=1`.
   - Commit to `release/*`.
   - Propose a code freeze.
@@ -133,6 +133,15 @@ A person approves in one of two ways:
 - **Auto-revert:** when a post-land stage fails, `tbd-trunk` opens `trunk-red` via `tbd on-red` and reverts commits after `refs/tbd/last-green` through the queue (never reverting its own revert).
 - **Post-land check without a result** (failed setup, timeout, lost runner): `tbd on-red no-result` only comments on the commit. A person finds the cause and runs `gh run rerun <run>` before the next change lands. If nobody does, a later red build also reverts this unverified commit (`queue`) or is not reverted automatically (`direct`).
 - **Keep working from green:** `git fetch origin main '+refs/tbd/*:refs/tbd/*' && git rebase --onto refs/tbd/last-green origin/main`. Land only after the trunk is green.
+
+### When trunk is frozen
+
+During an incident an admin or maintainer can freeze the trunk. Until the freeze ends, only the commits they designate land; an automatic revert waits for a designation too.
+
+- **People write the commands**, each as a comment of its own on the incident's issue: `/tbd freeze`, `/tbd designate <sha>`, `/tbd unfreeze`. `tbd-approve` answers with what holds now; the freeze is on from that answer. A designation names the last commit of a change, brings the commits below it, and ends with the freeze. An edited comment does not count.
+- **Agents prepare the repair.** `bash .tbd/bin/tbd land --urgent` has it checked at once, ahead of the line. When the checks (and an approval, if it needs one) are there, CI posts the line to designate it on the incident's issue. Tell the user that line and stop there. If another repair lands first, `tbd land` rebases, and the new SHA needs a new designation.
+- **Other changes wait.** `tbd land` keeps their place, and they go on by number when the freeze ends. Do not use `--urgent` for them.
+- **If the freeze cannot be read,** nothing lands and the entry stays in the queue: tell the user (exit status `4`).
 
 ### Releases (release manager only; never an agent)
 

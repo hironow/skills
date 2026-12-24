@@ -45,6 +45,9 @@ func runApproveRequeue(args []string, stdout, stderr io.Writer) int {
 		if ev.Comment != nil {
 			body = ev.Comment.Body
 		}
+		if verb, _ := core.ParseFreezeCommand(body); verb != "" && ev.Issue != nil {
+			return obeyFreezeCommand(root, cfg, gh, slug, ev.Issue.Number, ev.Comment.ID, stdout, stderr)
+		}
 		return approveRequeueComment(root, cfg, gh, slug, body, stdout, stderr)
 	}
 	switch args[0] {
@@ -190,6 +193,9 @@ func requeueIfReady(sub submission, gh *ghClient, slug string, runID int64, atte
 		fmt.Fprintf(stdout, "::notice::%s の %s は queue に無い（取り下げ済み）\n", sub.branch, sub.sha)
 		return core.ExitOK
 	}
+	if reason == core.WaitsForFreeze {
+		return requeueIfFreezeLetsPass(sub, gh, slug, runID, core.VerifyJobID(jobs), stdout, stderr)
+	}
 	if reason == core.WaitsForResult {
 		return requeueIfExternalCheckEnded(sub, gh, slug, runID, stdout, stderr)
 	}
@@ -217,10 +223,25 @@ func requeueIfReady(sub submission, gh *ghClient, slug string, runID int64, atte
 			fmt.Fprintf(stderr, "✗ TBD: 列に書けないので、やり直さない（tbd-approve.yaml の contents: write と checkout の認証を確かめる）: %v\n", err)
 			return core.ExitViolation
 		}
-		return rerunOnce(gh, slug, runID, stdout, stderr)
+		return rerunOnce(gh, slug, runID, 0, stdout, stderr)
 	}
 	fmt.Fprintf(stdout, "::notice::run %d の試行 %d が始まった後の承認は無い。承認が来たらやり直す\n", runID, attempt)
 	return core.ExitOK
+}
+
+// requeueIfFreezeLetsPass runs the checks of the policy again too: the trunk can have turned red during the freeze.
+func requeueIfFreezeLetsPass(sub submission, gh *ghClient, slug string, runID, verifyJobID int64, stdout, stderr io.Writer) int {
+	state, err := readLine(sub.root, sub.cfg.QueuePrefix)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd approve-requeue: %v\n", err)
+		return core.ExitViolation
+	}
+	if why := state.line.WhyFrozen(sub.sha); why != "" {
+		fmt.Fprintf(stdout, "::notice::%s。%s は指定か解除を待つ\n", why, sub.branch)
+		return core.ExitOK
+	}
+	fmt.Fprintf(stdout, "▶ 凍結が %s を通すので、run %d をやり直す\n", sub.branch, runID)
+	return rerunOnce(gh, slug, runID, verifyJobID, stdout, stderr)
 }
 
 // externalCheckAt reads the setting from the commit in the queue: that commit can be the one that adds it.
@@ -249,12 +270,17 @@ func requeueIfExternalCheckEnded(sub submission, gh *ghClient, slug string, runI
 		return core.ExitOK
 	}
 	fmt.Fprintf(stdout, "▶ %s が終わった（%s）ので、run %d をやり直す\n", check.Name, res.State, runID)
-	return rerunOnce(gh, slug, runID, stdout, stderr)
+	return rerunOnce(gh, slug, runID, 0, stdout, stderr)
 }
 
-// rerunOnce accepts that another event started the run first.
-func rerunOnce(gh *ghClient, slug string, runID int64, stdout, stderr io.Writer) int {
-	err := gh.rerunFailedJobs(slug, runID)
+// rerunOnce runs one job again, or without one the failed jobs. It accepts that another event started the run first.
+func rerunOnce(gh *ghClient, slug string, runID, jobID int64, stdout, stderr io.Writer) int {
+	var err error
+	if jobID == 0 {
+		err = gh.rerunFailedJobs(slug, runID)
+	} else {
+		err = gh.rerunJob(slug, jobID)
+	}
 	if err == nil {
 		return core.ExitOK
 	}

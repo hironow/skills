@@ -100,6 +100,18 @@ func (l Line) WhyFrozen(sha string) string {
 	return fmt.Sprintf("trunk は凍結中（issue #%d）", l.Freeze.Issue)
 }
 
+// FreezeStatus answers a command.
+func (l Line) FreezeStatus() string {
+	if l.Freeze == nil {
+		return "▶ 凍結していない。待っている変更は、番号の順に進む。"
+	}
+	lands := "まだ何も指定していないので、何も入らない"
+	if l.Freeze.Designated != nil {
+		lands = "入るのは、指定した " + strings.Join(l.Freeze.Designated, ", ") + " だけ"
+	}
+	return fmt.Sprintf("⏸ trunk は凍結中（issue #%d）。%s。admin / maintain の人が、`/tbd designate <sha>` で指定し、`/tbd unfreeze` で解く。", l.Freeze.Issue, lands)
+}
+
 // RefusalNotice tells the people of the incident which commit waits for them.
 func RefusalNotice(sha, subject, queueRef string) string {
 	return fmt.Sprintf("⏸ %s（%s）は検査に通ったが、凍結中なので反映していない。queue の `%s` に残してある。\n障害の直しとして入れるなら、admin / maintain の人が次の 1 行だけをコメントする。指定しなければ、凍結が終わった後に続きから進む。\n/tbd designate %s", sha, subject, queueRef, sha[:min(12, len(sha))])

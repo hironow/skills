@@ -16,6 +16,7 @@ type githubEvent struct {
 	Ref     string `json:"ref"`
 	Action  string `json:"action"`
 	Comment *struct {
+		ID   int64  `json:"id"`
 		Body string `json:"body"`
 		User struct {
 			Login string `json:"login"`

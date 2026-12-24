@@ -92,6 +92,14 @@ func main() {
 	}
 }
 
+func setEvent(t *testing.T, name, payload string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "event.json")
+	writeFile(t, path, payload, 0o600)
+	t.Setenv("GITHUB_EVENT_NAME", name)
+	t.Setenv("GITHUB_EVENT_PATH", path)
+}
+
 func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 	gh := newSubmissionGH(t)
 	for _, tc := range []struct {
@@ -133,10 +141,7 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			if tc.status != "" {
 				name, event = "status", fmt.Sprintf(`{"sha":%q}`, strings.ReplaceAll(tc.status, "SHA", r.verified))
 			}
-			payload := filepath.Join(t.TempDir(), "event.json")
-			writeFile(t, payload, event, 0o600)
-			t.Setenv("GITHUB_EVENT_NAME", name)
-			t.Setenv("GITHUB_EVENT_PATH", payload)
+			setEvent(t, name, event)
 			var out, errBuf bytes.Buffer
 			if code := run([]string{"approve-requeue"}, nil, &out, &errBuf); code != tc.wantCode {
 				t.Errorf("exit = %d, want %d\nout=%s\nerr=%s", code, tc.wantCode, out.String(), errBuf.String())

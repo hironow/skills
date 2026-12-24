@@ -1,5 +1,6 @@
 name: tbd-approve
-# Re-runs a queue run that waits for an approval, or for the external check, when that has come.
+# Re-runs a queue run that waits for an approval, the external check, or the end of a freeze, when that has come. Writes
+# the commands /tbd freeze, /tbd designate <sha> and /tbd unfreeze into the line of the queue, and answers them.
 on:
   issue_comment:
     types: [created]
@@ -9,10 +10,10 @@ on:
   # status: # with external_check in .tbd/config.yaml: its GitHub App writes the status tbd/external after the check run
 
 permissions:
-  # An approved change goes back in the line of the queue, which is a ref.
+  # The line of the queue is a ref.
   contents: write
   actions: write
-  issues: read
+  issues: write
   checks: read
 
 jobs:

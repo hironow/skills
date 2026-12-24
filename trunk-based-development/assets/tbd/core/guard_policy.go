@@ -22,7 +22,7 @@ const (
 	patGitMerge       = `git[^"]*[[:space:]]merge` + wordEnd
 	patReleaseSh      = `TBD_RELEASE_MANAGER=|TBD_ADMIN_LAND=|release\.sh[[:space:]]+(tag|cut|pick|retire)|\btbd[[:space:]]+release[[:space:]]+(tag|cut|pick|retire)`
 	patFishRelease    = `set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(TBD_RELEASE_MANAGER|TBD_ADMIN_LAND)([[:space:]]|$)`
-	patTbdApprove     = `/tbd[[:space:]]+approve`
+	patHumanComment   = `/tbd[[:space:]]+(approve|freeze|designate|unfreeze)`
 	patHTTPCLI        = `(^|[^a-zA-Z0-9_-])(gh|curl|wget)[[:space:]]`
 	patTrailerCmd     = `git[^"]*[[:space:]](commit|interpret-trailers)|--trailer`
 	patHumanTrailer   = `Reviewed-by|TBD-Large-Change`
@@ -135,8 +135,8 @@ func checkLinePolicies(lines []string, git gitFacts) (GuardDecision, bool) {
 	if anyLineMatches(lines, patReleaseSh) || anyLineMatches(lines, patFishRelease) {
 		return humanBlock("guard-release", "リリース操作と管理者による反映は人が行う"), true
 	}
-	if anyLineMatches(lines, patTbdApprove) && anyLineMatches(lines, patHTTPCLI) {
-		return humanBlock("guard-approve", "/tbd approve は人が GitHub で付ける承認。エージェントは書かない（tbd land の案内を人に伝える）"), true
+	if anyLineMatches(lines, patHumanComment) && anyLineMatches(lines, patHTTPCLI) {
+		return humanBlock("guard-approve", "/tbd approve・freeze・designate・unfreeze は人が GitHub に書く。エージェントは書かない（tbd land の案内を人に伝える）"), true
 	}
 	if (git.writesCommitText || anyLineMatches(lines, patTrailerCmd)) && anyLineMatches(lines, patHumanTrailer) {
 		return humanBlock("guard-trailer", "Reviewed-by: / TBD-Large-Change: は人が付ける。エージェントは付けない"), true
