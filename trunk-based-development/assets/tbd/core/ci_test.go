@@ -177,3 +177,22 @@ func TestAuditMetricsAndFindings(t *testing.T) {
 		t.Fatalf("ExtractAuditFindings empty = %q", got)
 	}
 }
+
+func TestClassifyLandPushFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		output          string
+		trunkIsAncestor bool
+		want            LandPushFailure
+	}{
+		{"the trunk moved", "! [rejected] (fetch first)", false, LandPushOvertaken},
+		{"the trunk moved and a check is missing", "Required status check", false, LandPushOvertaken},
+		{"a required check has no result", `Required status check "tbd-verify" is expected.`, true, LandPushCheckNotPassed},
+		{"a required check failed", `Required status check "tbd-verify" is failing.`, true, LandPushCheckNotPassed},
+		{"another rule", "push declined due to repository rule violations", true, LandPushRefused},
+	} {
+		if got := ClassifyLandPushFailure(tc.output, tc.trunkIsAncestor); got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}

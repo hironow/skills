@@ -200,6 +200,25 @@ func ClassifyLandFailure(failed FailedRun, runConclusion string, queueExists, on
 	return LandFailed
 }
 
+type LandPushFailure int
+
+const (
+	LandPushOvertaken LandPushFailure = iota
+	LandPushCheckNotPassed
+	LandPushRefused
+)
+
+// ClassifyLandPushFailure names why the trunk refused a verified commit. output is what git push printed.
+func ClassifyLandPushFailure(output string, trunkIsAncestor bool) LandPushFailure {
+	switch {
+	case !trunkIsAncestor:
+		return LandPushOvertaken
+	case strings.Contains(output, "Required status check"):
+		return LandPushCheckNotPassed
+	}
+	return LandPushRefused
+}
+
 // dropped reports whether the reject job ran to its end and neither kept the entry nor asked for approval.
 func (f FailedRun) dropped() bool {
 	return f.rejectStep(AskStepName) == "skipped" && f.rejectStep(NoResultStepName) == "skipped" &&

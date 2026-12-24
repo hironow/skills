@@ -56,13 +56,13 @@ func runQueueLand(args []string, stdout, stderr io.Writer) int {
 		out := string(res.stdout) + string(res.stderr)
 		fmt.Fprint(stderr, out)
 		_, _ = gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", cfg.Trunk)
-		if !gitIsAncestor(root, "origin/"+cfg.Trunk, landSHA) {
+		switch core.ClassifyLandPushFailure(out, gitIsAncestor(root, "origin/"+cfg.Trunk, landSHA)) {
+		case core.LandPushOvertaken:
 			return stale()
-		}
-		if strings.Contains(out, "Required status check") {
+		case core.LandPushCheckNotPassed:
 			fmt.Fprintln(stderr, "✗ trunk への反映が拒否された: このコミットの tbd-verify が別の実行で失敗のまま。失敗した実行を re-run する")
 			fmt.Fprintf(stderr, "  re-run できないときはコミットを作り直して出し直し、古い queue（%s）を削除する\n", refName)
-		} else {
+		case core.LandPushRefused:
 			fmt.Fprintf(stderr, "✗ trunk への反映が拒否された。push ruleset 等なら管理者が確認して TBD_ADMIN_LAND=1 git push origin %s:%s\n", landSHA, cfg.Trunk)
 		}
 		return core.ExitViolation

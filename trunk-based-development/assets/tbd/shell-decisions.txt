@@ -352,13 +352,11 @@ cmd_pre_push.go	runPrePush	upstream == ref.LocalSHA	branch	I/O guard: skips comm
 cmd_pre_push.go	warnUnintegratedAge	err != nil || len(shas) == 0	branch	I/O guard: skips unintegrated-age warning on rev-list error or empty commit range
 cmd_pre_push.go	warnUnintegratedAge	len(shas) == 0	branch	I/O guard: skips oldest-commit timestamp lookup when rev-list is empty
 cmd_queue_land.go	runQueueLand	!gitIsAncestor(root, "origin/"+cfg.Trunk, landSHA)	branch	git adapter: marks queue stale before pushing when trunk has already advanced past landSHA (line 49)
-cmd_queue_land.go	runQueueLand	!gitIsAncestor(root, "origin/"+cfg.Trunk, landSHA)	branch	git adapter: re-fetches after push failure and marks queue stale if trunk advanced concurrently (line 59)
 cmd_queue_land.go	runQueueLand	landSHA == ""	branch	env/event: falls back to GITHUB_SHA when LAND_SHA env var is empty (line 28)
 cmd_queue_land.go	runQueueLand	landSHA == ""	branch	env/event: exits with ExitConfigError when both LAND_SHA and GITHUB_SHA are empty (line 32)
 cmd_queue_land.go	runQueueLand	landSHA == "" || refName == ""	branch	env/event: rejects queue-land when LAND_SHA/GITHUB_SHA or GITHUB_REF_NAME is missing
 cmd_queue_land.go	runQueueLand	len(args) != 0	branch	CLI usage: queue-land takes no positional arguments
 cmd_queue_land.go	runQueueLand	refName == ""	branch	env/event: verifies GITHUB_REF_NAME is present so stale/landed queue ref can be deleted
-cmd_queue_land.go	runQueueLand	strings.Contains(out, "Required status check")	branch	git/GitHub adapter: inspects push rejection text to distinguish a failed required status check from other ruleset blocks
 cmd_queue_reject.go	currentRunURL	server == ""	branch	env/event: defaults GITHUB_SERVER_URL to https://github.com when empty
 cmd_queue_reject.go	currentRunURL	u != ""	branch	env/event: returns explicit RUN_URL override when set
 cmd_queue_reject.go	runQueueReject	args[0] != "drop"	branch	CLI usage: checks action argument against "drop"
