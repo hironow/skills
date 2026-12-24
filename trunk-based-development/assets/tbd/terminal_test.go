@@ -47,13 +47,13 @@ func (tt trainTerminal) commit(t *testing.T, file, content, message string) stri
 	writeFile(t, filepath.Join(tt.dir, file), content, 0o644)
 	runGitOut(t, tt.dir, "add", ".")
 	runGitOut(t, tt.dir, "commit", "--quiet", "-m", message)
-	return runGitOut(t, tt.dir, "rev-parse", "HEAD")
+	return headOf(t, tt.dir)
 }
 
 // conflictOnQueue puts a commit on top of the queue's last one that conflicts with the one of the working tree.
 func (tt trainTerminal) conflictOnQueue(t *testing.T) string {
 	t.Helper()
-	head, state := runGitOut(t, tt.dir, "rev-parse", "HEAD"), tt.state(t)
+	head, state := headOf(t, tt.dir), tt.state(t)
 	below := state.line.Tail(tt.base)
 	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", below)
 	sha := tt.commit(t, "mine.txt", "theirs\n", "feat: another one #2")
@@ -180,7 +180,7 @@ func TestSubmit(t *testing.T) {
 			if tc.arrange != nil {
 				tc.arrange(t, &tt)
 			}
-			head, before := runGitOut(t, tt.dir, "rev-parse", "HEAD"), tt.state(t)
+			head, before := headOf(t, tt.dir), tt.state(t)
 			sub, err := tt.enterOnce(t)
 			if says := tt.out.String() + tt.errOut.String(); !errors.Is(err, tc.wantErr) || !strings.Contains(says, tc.says) {
 				t.Fatalf("err = %v, want %v, and %q in\n%s", err, tc.wantErr, tc.says, says)
@@ -205,7 +205,7 @@ func TestSubmit(t *testing.T) {
 			if last := after.line.Changes[len(after.line.Changes)-1]; last != sub {
 				t.Errorf("the line ends with %+v, want %+v", last, sub)
 			}
-			if got := runGitOut(t, tt.dir, "rev-parse", "HEAD"); got != head {
+			if got := headOf(t, tt.dir); got != head {
 				t.Errorf("the working tree moved from %s to %s", head, got)
 			}
 		})

@@ -222,7 +222,7 @@ func (r submittedRepo) submittedBefore(t *testing.T, message string) string {
 	t.Helper()
 	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.verified)
 	runGitOut(t, r.dir, "-c", "user.name=Somebody Else", "commit", "--amend", "--allow-empty", "-m", message)
-	return runGitOut(t, r.dir, "rev-parse", "HEAD")
+	return headOf(t, r.dir)
 }
 
 // write posts the commands on issue 9, in this order.

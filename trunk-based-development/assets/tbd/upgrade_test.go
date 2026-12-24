@@ -148,7 +148,7 @@ func (w *upgradeWorld) wants(code, got int, texts ...string) {
 
 func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
 	w := newUpgradeWorld(t)
-	head := runGitOut(t, w.repo, "rev-parse", "HEAD")
+	head := headOf(t, w.repo)
 	w.wants(core.ExitOK, w.upgrade(), "1.0.0 → dev", "+# my own line", "合わせ込み 1 件", "1 つの commit", "tbd land")
 	if w.read(core.LockPath) != lockText(upgradeRelease(version)) || strings.Contains(w.read(guardWorkflow)+w.read(shimPath), "old") {
 		t.Error("the lock and the parts are not those of the new release")
@@ -159,7 +159,7 @@ func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
 	if status := runGitOut(t, w.repo, "status", "--porcelain", "--", ".tbd/dropped", ".githooks", "app.txt"); status != "D .tbd/dropped\n?? .githooks/commit-msg" {
 		t.Errorf("status:\n%s", status)
 	}
-	if runGitOut(t, w.repo, "rev-parse", "HEAD") != head || runGitOut(t, w.repo, "diff", "--cached", "--name-only") != "" {
+	if headOf(t, w.repo) != head || runGitOut(t, w.repo, "diff", "--cached", "--name-only") != "" {
 		t.Error("tbd committed or staged something")
 	}
 }

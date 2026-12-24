@@ -129,10 +129,10 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			// The working tree is the default branch. It does not know the check that the commit in the queue brings.
 			t.Parallel()
 			r := newSubmittedRepo(t, gh, "1-%s")
-			main := runGitOut(t, r.dir, "rev-parse", "HEAD")
+			main := headOf(t, r.dir)
 			writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), core.FirstNonEmpty(tc.config, externalCheckConfig), 0o644)
 			runGitOut(t, r.dir, "commit", "-am", "ci: an external check #2")
-			r.verified = runGitOut(t, r.dir, "rev-parse", "HEAD")
+			r.verified = headOf(t, r.dir)
 			runGitOut(t, r.bare, "branch", "--delete", "--force", r.branch)
 			r.branch = "queue/" + core.SubmissionName(1, r.verified)
 			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)

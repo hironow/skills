@@ -37,7 +37,8 @@ func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 			return most
 		case <-time.After(100 * time.Millisecond):
 		}
-		unchecked := slices.DeleteFunc(tt.state(t).line.Changes, func(c core.LineChange) bool { return c.SHA == "" || c.Result != "" })
+		_, line := tt.queueLandRepo.readLine(t)
+		unchecked := slices.DeleteFunc(line.Changes, func(c core.LineChange) bool { return c.SHA == "" || c.Result != "" })
 		most = max(most, len(unchecked))
 		if most < 2 && time.Now().Before(patience) {
 			continue

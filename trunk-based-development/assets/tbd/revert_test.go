@@ -41,7 +41,7 @@ func (r revertRepo) commit(t *testing.T, path, content string, paragraphs ...str
 	}
 	runGitOut(t, r.dir, "add", ".")
 	runGitOut(t, r.dir, args...)
-	return runGitOut(t, r.dir, "rev-parse", "HEAD")
+	return headOf(t, r.dir)
 }
 
 func (r revertRepo) revert(t *testing.T, sha string) {
@@ -72,7 +72,7 @@ func TestOnlyARevertOfAnEarlierCommitSkipsThePolicy(t *testing.T) {
 		}, core.ExitAwaiting},
 		{"a revert of a revert, as git 2.43 names it", func(t *testing.T) {
 			r.revert(t, r.protected)
-			undone := runGitOut(t, r.dir, "rev-parse", "HEAD")
+			undone := headOf(t, r.dir)
 			r.commit(t, protectedPath, "strict\nmore\n", `Reapply "ci: add a step #1"`, "This reverts commit "+undone+".")
 		}, core.ExitOK},
 		{"the automatic revert", func(t *testing.T) {

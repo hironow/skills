@@ -44,6 +44,24 @@ func runGitOut(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// headOf returns the commit that is checked out. It reads the files of git: the tests ask hundreds of times, and a git process
+// takes about a tenth of a second on Windows.
+func headOf(t *testing.T, repo string) string {
+	t.Helper()
+	read := func(name string) string {
+		raw, err := os.ReadFile(filepath.Join(repo, ".git", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	head := read("HEAD")
+	if branch, isBranch := strings.CutPrefix(head, "ref: "); isBranch {
+		return read(branch)
+	}
+	return head
+}
+
 func writeFile(t *testing.T, path, content string, mode os.FileMode) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -222,7 +240,7 @@ build:
 	}
 
 	// pre-push to queue/ -> defers approval and runs local build
-	head := runGitOut(t, repo, "rev-parse", "HEAD")
+	head := headOf(t, repo)
 	p.stdin = "refs/heads/main " + head + " refs/heads/queue/test " + core.ZeroSHA + "\n"
 	if code, out, errOut := p.tbd(t, "pre-push", "origin", "unused"); code != core.ExitOK {
 		t.Fatalf("pre-push queue failed: %d\nout=%s\nerr=%s", code, out, errOut)
@@ -246,7 +264,7 @@ build:
 
 	// genuine revert bypasses sensitive path & issue ref
 	runGitOut(t, repo, "push", "origin", "main")
-	badSHA := runGitOut(t, repo, "rev-parse", "HEAD")
+	badSHA := headOf(t, repo)
 	runGitOut(t, repo, "revert", "--no-edit", badSHA)
 	if code, out, _ := p.tbd(t, "check-commits", "origin/main..HEAD"); code != core.ExitOK {
 		t.Fatalf("expected genuine revert to pass, got %d %s", code, out)

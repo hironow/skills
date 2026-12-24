@@ -17,7 +17,7 @@ func TestOnRedNoResultOnlyTellsPeople(t *testing.T) {
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-m", "feat: a (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
-	sha := runGitOut(t, repo, "rev-parse", "HEAD")
+	sha := headOf(t, repo)
 	refsBefore := runGitOut(t, repo, "ls-remote", "origin")
 
 	calls := filepath.Join(t.TempDir(), "calls")

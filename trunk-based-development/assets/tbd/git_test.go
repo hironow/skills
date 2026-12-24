@@ -23,7 +23,7 @@ func TestACommitIsReadWithoutFileContents(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "new.txt"), "new\n", 0o600)
 	runGitOut(t, repo, "add", "-A")
 	runGitOut(t, repo, "commit", "-q", "-m", "move a file\n\nRefs #2")
-	sha := runGitOut(t, repo, "rev-parse", "HEAD")
+	sha := headOf(t, repo)
 
 	runGitOut(t, repo, "config", "uploadpack.allowFilter", "true")
 	clone := filepath.Join(t.TempDir(), "clone")

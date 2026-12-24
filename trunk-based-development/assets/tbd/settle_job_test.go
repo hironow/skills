@@ -30,7 +30,7 @@ func (r *trainRepo) pushUnnumberedCommit(t *testing.T) (branch, sha string) {
 	t.Helper()
 	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
 	runGitOut(t, r.dir, "commit", "--allow-empty", "-m", "revert: a change #2")
-	sha = runGitOut(t, r.dir, "rev-parse", "HEAD")
+	sha = headOf(t, r.dir)
 	runGitOut(t, r.dir, "push", "--quiet", "origin", sha+":refs/heads/queue/"+sha[:12])
 	return "queue/" + sha[:12], sha
 }

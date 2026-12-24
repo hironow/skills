@@ -34,7 +34,7 @@ func TestStack(t *testing.T) {
 	if gotErr != nil || wantErr != nil || len(gotContents) != 2 || !slices.Equal(gotContents, wantContents) {
 		t.Errorf("stacked: %q %v\nwant what cherry-pick makes: %q %v", gotContents, gotErr, wantContents, wantErr)
 	}
-	if head, status := runGitOut(t, r.dir, "rev-parse", "HEAD"), runGitOut(t, r.dir, "status", "--porcelain"); head != mine || status != "" {
+	if head, status := headOf(t, r.dir), runGitOut(t, r.dir, "status", "--porcelain"); head != mine || status != "" {
 		t.Errorf("the working tree changed: HEAD %s, want %s; %s", head, mine, status)
 	}
 	if same, err := gitStack(r.dir, trunk, mine, trunk); same != mine || err != nil {
@@ -75,7 +75,7 @@ func TestRebaseOnTellsAStoppedRebaseFromAFailure(t *testing.T) {
 			stage(t, r)
 		}, true},
 		{"git staged a solution that it remembers", func(t *testing.T, r revertRepo) {
-			mine := runGitOut(t, r.dir, "rev-parse", "HEAD")
+			mine := headOf(t, r.dir)
 			runGitOut(t, r.dir, "config", "rerere.enabled", "true")
 			runGitOut(t, r.dir, "config", "rerere.autoupdate", "true")
 			try(r)
@@ -120,7 +120,7 @@ func TestPatchIDTellsChangesApart(t *testing.T) {
 		writeFile(t, file, content, 0o644)
 		runGitOut(t, repo, "add", ".")
 		runGitOut(t, repo, "commit", "--quiet", "--allow-empty", "--date", date, "-m", "x")
-		return runGitOut(t, repo, "rev-parse", "HEAD")
+		return headOf(t, repo)
 	}
 	base := commit("old\na\nb\nc\nd\nold\n", "2026-01-01T00:00:00Z")
 	id := func(content, date string) string {

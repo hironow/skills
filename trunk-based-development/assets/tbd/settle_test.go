@@ -67,7 +67,7 @@ func (m *madeTrain) queue(t *testing.T, from queueLandRepo, results []core.Resul
 	for i, result := range results {
 		n := i + 1
 		runGitOut(t, r.dir, "commit", "--allow-empty", "-m", fmt.Sprintf("feat: change %d #2", n))
-		sha := runGitOut(t, r.dir, "rev-parse", "HEAD")
+		sha := headOf(t, r.dir)
 		result, unwatched := strings.CutSuffix(string(result), "*")
 		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", time.Now().Unix())
 		line = line.Stack(n, core.Submission{SHA: sha, Base: line.Tail(r.base), Wording: "w", Unwatched: unwatched}).Report(n, sha, core.Result(result))

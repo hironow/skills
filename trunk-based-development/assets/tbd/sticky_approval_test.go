@@ -19,7 +19,7 @@ func (r revertRepo) put(t *testing.T, on string, commits ...string) string {
 	if len(commits) > 0 {
 		runGitOut(t, r.dir, append([]string{"cherry-pick"}, commits...)...)
 	}
-	return runGitOut(t, r.dir, "rev-parse", "HEAD")
+	return headOf(t, r.dir)
 }
 
 func TestWhyAnApprovalDoesNotStick(t *testing.T) {

@@ -24,12 +24,12 @@ func newQueueLandRepo(t *testing.T) queueLandRepo {
 	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\npostland_workflows: [deploy.yaml]\n", 0o644)
 	runGitOut(t, r.dir, "add", ".")
 	runGitOut(t, r.dir, "commit", "-m", "chore: init #1")
-	r.base = runGitOut(t, r.dir, "rev-parse", "HEAD")
+	r.base = headOf(t, r.dir)
 	runGitOut(t, r.dir, "commit", "--allow-empty", "-m", "feat: other #3")
-	r.other = runGitOut(t, r.dir, "rev-parse", "HEAD")
+	r.other = headOf(t, r.dir)
 	runGitOut(t, r.dir, "reset", "--hard", r.base)
 	runGitOut(t, r.dir, "commit", "--allow-empty", "-m", "feat: verified #2")
-	r.verified = runGitOut(t, r.dir, "rev-parse", "HEAD")
+	r.verified = headOf(t, r.dir)
 	runGitOut(t, r.dir, "push", "origin", r.base+":refs/heads/main", r.other+":refs/heads/queue/other", r.verified+":refs/heads/queue/x")
 	return r
 }
@@ -47,7 +47,16 @@ func (r queueLandRepo) copyTo(t *testing.T, dir, bare string) queueLandRepo {
 			t.Fatal(err)
 		}
 	}
-	runGitOut(t, dir, "remote", "set-url", "origin", bare)
+	config := filepath.Join(dir, ".git", "config")
+	settings, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := strings.Replace(string(settings), `"`+filepath.ToSlash(r.bare)+`"`, `"`+filepath.ToSlash(bare)+`"`, 1)
+	if moved == string(settings) {
+		t.Fatalf("%s does not name the remote %s", config, r.bare)
+	}
+	writeFile(t, config, moved, 0o600)
 	r.dir, r.bare = dir, bare
 	return r
 }
