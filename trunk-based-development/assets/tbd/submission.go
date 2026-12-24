@@ -117,6 +117,23 @@ func (s submission) drop() {
 	_, _ = gitRun(gitFetchTimeout, s.root, "push", "--quiet", "origin", "--delete", "refs/heads/"+s.branch)
 }
 
+// release lets go of the line when nobody waits for the change any more. It keeps the number.
+func (s submission) release(stderr io.Writer) {
+	s.record(stderr, func(line core.Line, now int64) core.Line {
+		return line.Release(s.number, s.sha, now).Release(s.number, "", now)
+	})
+}
+
+// abandon is release after a push that failed. Another terminal can have pushed the same commit.
+func (s submission) abandon(stderr io.Writer) {
+	err := updateLine(s.root, s.cfg.QueuePrefix, func(line core.Line, queued []string) core.Line {
+		return line.Abandon(s.number, s.sha, time.Now().Unix(), queued)
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "! TBD: 変更 %d を列から放せなかった。1 時間たつと外れる: %v\n", s.number, err)
+	}
+}
+
 // answered must be written before the run starts again: a hold without a deadline would last for good if that run died.
 func (s submission) answered() error {
 	return s.updateLine(func(line core.Line, now int64) core.Line { return line.Answered(s.number, s.sha, now) })

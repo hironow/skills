@@ -460,27 +460,42 @@ git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exi
 git.go	gitShowFile	res.exitCode == 128	branch	git adapter: interprets git show exit code 128 (missing object/path) as exists=false
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
-lander.go	lander.land	!l.push(sub)	branch	orchestration: stops when the commit did not reach the queue
+lander.go	lander.enter	ahead != told	branch	report: prints who is ahead only when that changed
+lander.go	lander.enter	core.JoinNumbers(entry.Ahead)	pingpong	report: names the changes that core.Line.Enter found ahead
+lander.go	lander.enter	if ahead != told	nesting	report: prints who is ahead only when that changed
+lander.go	lander.enter	if l.noWait	nesting	orchestration: --no-wait returns instead of waiting for the turn or for the run
+lander.go	lander.enter	joined.number == 0	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again
+lander.go	lander.enter	l.noWait	branch	orchestration: --no-wait returns instead of waiting for the turn or for the run
+lander.go	lander.enter	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
+lander.go	lander.enter	switch entry.Outcome	nesting	orchestration: does what core.Line.Enter decided: watch the run, stop, push, or wait
+lander.go	lander.enter	switch entry.Outcome	switch	orchestration: does what core.Line.Enter decided: watch the run, stop, push, or wait
 lander.go	lander.land	!stale	branch	orchestration: submits again only when core.ClassifyLandFailure says the commit was overtaken
-lander.go	lander.land	attempt <= 3	branch	retry policy: bounds stale-trunk rebase-and-repush attempts to 3
-lander.go	lander.land	if !l.push(sub)	nesting	orchestration: stops when the commit did not reach the queue
 lander.go	lander.land	if !stale	nesting	orchestration: submits again only when core.ClassifyLandFailure says the commit was overtaken
 lander.go	lander.land	if l.noWait	nesting	orchestration: --no-wait returns instead of waiting for the turn or for the run
+lander.go	lander.land	if sub == nil	nesting	orchestration: nothing is in the queue, so there is no run to watch
 lander.go	lander.land	l.noWait	branch	orchestration: --no-wait returns instead of waiting for the turn or for the run
+lander.go	lander.land	sub == nil	branch	orchestration: nothing is in the queue, so there is no run to watch
 lander.go	lander.rebase	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0	branch	polling: stops waiting when listWorkflowRuns succeeds with at least one run
-lander.go	lander.waitForQueueRun	if err == nil && len(runs) > 0	nesting	polling: stops waiting when listWorkflowRuns succeeds with at least one run
 lander.go	lander.waitForQueueRun	len(runs) > 0	branch	polling: returns the first matching workflow run ID once GitHub lists one
 lander.go	lander.waitForRunCompletion	err == nil && r.Status == "completed"	branch	polling: stops waiting when getWorkflowRun succeeds and status is completed
+lander.go	lander.waitForRunCompletion	err == nil && time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
 lander.go	lander.waitForRunCompletion	if err == nil && r.Status == "completed"	nesting	polling: stops waiting when getWorkflowRun succeeds and status is completed
+lander.go	lander.waitForRunCompletion	if err == nil && time.Since(renewed) >= l.renewEvery	nesting	polling: offers a renewal to the core now and then, and only after the run was seen going on
 lander.go	lander.waitForRunCompletion	if l.poll == 0	nesting	polling: returns after one status read when polling is off (tests)
 lander.go	lander.waitForRunCompletion	l.poll == 0	branch	polling: returns after one status read when polling is off (tests)
 lander.go	lander.waitForRunCompletion	r.Status == "completed"	branch	polling: returns the workflow run once GitHub reports status completed
+lander.go	lander.waitForRunCompletion	time.Since(renewed) >= l.renewEvery	branch	polling: offers a renewal to the core now and then, and only after the run was seen going on
 lander.go	lander.watch	core.IsAwaitingOnly(failed.Jobs)	pingpong	report: adds the rerun hint when tbd-approve would not restart the check by itself, the same test approve-requeue makes
+lander.go	lander.watch	failed.LogText()	pingpong	report: prints the summary of the logs that core.ClassifyLandFailure judged
 lander.go	lander.watch	lsRemote.exitCode != lsRemoteNoMatch	branch	git adapter: only ls-remote's "no such ref" status counts as gone; a failed request leaves the ref in doubt
-lander.go	lander.watch	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
 lander.go	lander.watch	runInfo.Conclusion == "success"	branch	orchestration: reports the landing only when the run passed and the trunk has the commit
 lander.go	lander.watch	runInfo.Conclusion == "success" && onTrunk	branch	orchestration: reports the landing only when the run passed and the trunk has the commit
+lander.go	lander.land	if runID == 0	nesting	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
+lander.go	lander.land	runID == 0	branch	polling: exits with ExitNoResult when no tbd-queue workflow run appeared within 60 polls
+lander.go	lander.waitForQueueRun	err == nil && len(runs) > 0 && runs[0].ID > lastRun	branch	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
+lander.go	lander.waitForQueueRun	if err == nil && len(runs) > 0 && runs[0].ID > lastRun	nesting	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
+lander.go	lander.waitForQueueRun	runs[0].ID > lastRun	branch	polling: takes the newest run only when it is not the one already judged; GitHub's run IDs grow
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed

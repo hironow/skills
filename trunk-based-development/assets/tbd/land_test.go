@@ -120,7 +120,6 @@ func TestLandReadsTheQueueResult(t *testing.T) {
 
 	command := "\x1b[36;1mbash .tbd/bin/tbd queue-verify\x1b[0m"
 	awaitingLog := jobLogLines(command, "TBD-AWAITING-APPROVAL: x", "TBD-NEEDS-APPROVAL abc123 2", "\x1b[31m✗ abc123: sensitive path\x1b[0m")
-	staleLog := jobLogLines(command, "TBD-STALE: x", "##[error]Process completed with exit code 1.", "cleanup")
 	rejectedLog := jobLogLines(command, "--- FAIL: TestExample", "##[error]Process completed with exit code 1.") + jobLogLines(strings.Split(strings.Repeat("cleanup\n", 60), "\n")...)
 
 	for _, tc := range []landScenario{
@@ -129,7 +128,6 @@ func TestLandReadsTheQueueResult(t *testing.T) {
 		{name: "awaiting, nobody was asked", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"人の承認待ち", "gh run rerun 7 --failed"}},
 		{name: "no result", gh: "new", run: "failure", jobs: landJobs(failedBuild), log: rejectedLog, keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}, wantErr: []string{"--- FAIL: TestExample"}},
 		{name: "awaiting, old gh", gh: "old", run: "failure", jobs: landJobs(failedBuild, rejectAsked), log: awaitingLog, keepRef: true, wantCode: core.ExitAwaiting, wantOut: []string{"TBD-NEEDS-APPROVAL abc123 2"}},
-		{name: "overtaken by the trunk", gh: "new", run: "failure", jobs: landJobs(failedBuild, rejectDropped), log: staleLog, keepRef: true, wantCode: core.ExitViolation, wantOut: []string{"（1/3）", "（3/3）"}, wantErr: []string{"3 回続けて"}},
 		{name: "rejected, the reject job is on the second page", gh: "new", run: "failure", jobs: landJobs(failedBuild) + landJobs(rejectDropped), log: rejectedLog, keepRef: true, wantCode: core.ExitViolation, wantErr: []string{"--- FAIL: TestExample", "queue で不合格"}, forbidden: []string{"cleanup"}},
 		{name: "cancelled before a job started", gh: "gone", run: "cancelled", jobs: landJobs(`{"id":1,"name":"queue-build\\u001b[2J","conclusion":"cancelled"}`), keepRef: true, wantCode: core.ExitNoResult, wantOut: []string{"TBD-NO-RESULT 7"}},
 		{name: "unreadable log", gh: "gone", run: "failure", jobs: landJobs(failedBuild, rejectDropped), wantCode: core.ExitConfigError, wantErr: []string{"queue-build", "HTTP 404", "gh run view 7"}, forbidden: []string{"TBD-NO-RESULT", "queue で不合格"}},
@@ -176,7 +174,7 @@ func repoToLand(t *testing.T, prePushHook string) string {
 	runGitOut(t, repo, "commit", "-m", "chore: init #1")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
 	runGitOut(t, repo, "commit", "--allow-empty", "-m", "feat: x #2")
-	writeFile(t, filepath.Join(repo, ".git/hooks/pre-push"), "#!/bin/sh\n"+prePushHook, 0o755)
+	writeFile(t, filepath.Join(repo, ".git/hooks/pre-push"), "#!/bin/sh\nread -r _ _ ref _\n[ \"$ref\" != "+core.LineRef+" ] || exit 0\n"+prePushHook, 0o755)
 	return repo
 }
 

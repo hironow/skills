@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -13,53 +15,127 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
+// lineRenewEvery is less than the time that is left when core.Line.Renew starts to write.
+const lineRenewEvery = 4 * time.Minute
+
 var (
 	errNothingToLand  = errors.New("trunk に入れるコミットはない")
 	errRebaseConflict = errors.New("rebase が衝突した。解いて git rebase --continue してから再実行する")
 )
 
-// lander takes the commits of one working tree through the queue and its checks.
+// lander takes the commits of one working tree through the line, the queue, and its checks.
 type lander struct {
 	root, slug     string
 	cfg            *core.Config
 	gh             *ghClient
 	poll           time.Duration
+	renewEvery     time.Duration
 	noWait         bool
 	stdout, stderr io.Writer
 }
 
 func (l lander) land() int {
-	for attempt := 1; attempt <= 3; attempt++ {
-		sha, err := l.rebase()
-		switch {
-		case err == nil:
-		case errors.Is(err, errNothingToLand):
-			fmt.Fprintln(l.stdout, "✓ "+err.Error())
-			return core.ExitOK
-		case errors.Is(err, errRebaseConflict):
-			fmt.Fprintln(l.stderr, "✗ TBD: "+err.Error())
-			return core.ExitViolation
-		default:
-			fmt.Fprintf(l.stderr, "✗ TBD: queue に出せない: %v\n", err)
-			return core.ExitConfigError
-		}
-		sub := submission{root: l.root, branch: l.cfg.QueuePrefix + sha[:min(12, len(sha))], sha: sha, cfg: l.cfg}
-		if !l.push(sub) {
-			return core.ExitViolation
+	lastRun := int64(0)
+	for {
+		sub, code := l.enter()
+		if sub == nil {
+			return code
 		}
 		if l.noWait {
 			fmt.Fprintf(l.stdout, "queue に出した: %s（結果: gh run list --workflow tbd-queue.yaml --commit %s）\n", sub.branch, sub.sha)
 			return core.ExitOK
 		}
 		fmt.Fprintf(l.stdout, "▶ CI の判定を待つ: %s\n", sub.branch)
-		code, stale := l.watch(sub)
-		if !stale {
+		runID := l.waitForQueueRun(*sub, lastRun)
+		if runID == 0 {
+			fmt.Fprintf(l.stderr, "✗ TBD: tbd-queue の実行が見つからない。%s は queue に残してあるので出し直さない\n", sub.branch)
+			return core.ExitNoResult
+		}
+		if code, stale := l.watch(*sub, runID); !stale {
 			return code
 		}
-		fmt.Fprintf(l.stdout, "… trunk が先に進んだので rebase して出し直す（%d/3）\n", attempt)
+		lastRun = runID
+		fmt.Fprintf(l.stdout, "… 先に別の変更が入った。番号 %d のまま、rebase して出し直す\n", sub.number)
 	}
-	fmt.Fprintln(l.stderr, "✗ TBD: 3 回続けて trunk に追い越された。少し待ってから再実行する")
-	return core.ExitViolation
+}
+
+// enter waits until it is the change's turn and pushes it to the queue. Without a submission the exit code says why.
+func (l lander) enter() (*submission, int) {
+	joined, told := submission{}, ""
+	for {
+		entry, err := l.join()
+		switch {
+		case err == nil:
+			joined = l.submission(entry)
+		case errors.Is(err, errLineMoved):
+			continue
+		case errors.Is(err, errNothingToLand):
+			fmt.Fprintln(l.stdout, "✓ "+err.Error())
+			joined.release(l.stderr)
+			return nil, core.ExitOK
+		case errors.Is(err, errRebaseConflict):
+			fmt.Fprintln(l.stderr, "✗ TBD: "+err.Error())
+			joined.release(l.stderr)
+			return nil, core.ExitViolation
+		case joined.number == 0:
+			fmt.Fprintf(l.stderr, "✗ TBD: queue に出せない: %v\n", err)
+			return nil, core.ExitConfigError
+		default:
+			fmt.Fprintf(l.stderr, "! TBD: 順番を確かめられない。もう一度試す: %v\n", err)
+			l.pause()
+			continue
+		}
+
+		switch entry.Outcome {
+		case core.JoinFoundRun:
+			return &joined, core.ExitOK
+		case core.JoinTaken:
+			fmt.Fprintf(l.stderr, "✗ TBD: 同じ変更（番号 %d）の別のコミットを検証中。その結果を待ってから実行する\n", entry.Number)
+			return nil, core.ExitViolation
+		case core.JoinTurn:
+			return l.push(joined)
+		case core.JoinWaiting:
+		}
+		ahead := core.JoinNumbers(entry.Ahead)
+		if l.noWait {
+			joined.release(l.stderr)
+			fmt.Fprintf(l.stderr, "✗ TBD: 先に入った変更 %s が列にいるので、queue に出さなかった。番号 %d は残る。--no-wait を付けずに実行すると、順番を待つ\n", ahead, entry.Number)
+			return nil, core.ExitViolation
+		}
+		if ahead != told {
+			fmt.Fprintf(l.stdout, "▶ 順番を待つ: 番号 %d（先に入った変更 %s が列にいる）\n", entry.Number, ahead)
+			told = ahead
+		}
+		l.pause()
+	}
+}
+
+// join reads the line before it fetches the trunk: a change that is gone from the line is then on the trunk that is fetched.
+func (l lander) join() (landingEntry, error) {
+	state, err := readLine(l.root, l.cfg.QueuePrefix)
+	if err != nil {
+		return landingEntry{}, err
+	}
+	head, err := l.rebase()
+	if err != nil {
+		return landingEntry{}, err
+	}
+	patch, err := gitPatchID(l.root, "origin/"+l.cfg.Trunk, head)
+	if err != nil {
+		return landingEntry{}, err
+	}
+	entry := state.line.Enter(patch, head, time.Now().Unix(), state.queued)
+	return landingEntry{Entry: entry, head: head}, pushLine(l.root, l.cfg.QueuePrefix, state, entry.Line)
+}
+
+// landingEntry is the change's entry in the line and the commit it was made for.
+type landingEntry struct {
+	core.Entry
+	head string
+}
+
+func (l lander) submission(e landingEntry) submission {
+	return submission{root: l.root, branch: l.cfg.QueuePrefix + core.SubmissionName(e.Number, e.head), sha: e.head, cfg: l.cfg, number: e.Number}
 }
 
 // rebase puts the commits on the newest trunk and returns their head.
@@ -81,24 +157,20 @@ func (l lander) rebase() (string, error) {
 	return shas[len(shas)-1], nil
 }
 
-func (l lander) push(sub submission) bool {
+func (l lander) push(sub submission) (*submission, int) {
 	ctx, cancel := context.WithTimeout(context.Background(), queuePushTimeout)
 	defer cancel()
-	output, err := gitPushQueueRef(ctx, l.root, sub.branch)
-	if err != nil {
+	if output, err := gitPushQueueRef(ctx, l.root, sub.branch); err != nil {
+		sub.abandon(l.stderr)
 		reportFailedPush(output, err, l.stderr)
+		return nil, core.ExitViolation
 	}
-	return err == nil
+	return &sub, core.ExitOK
 }
 
 // watch waits for the end of the run. stale means that the commit was overtaken and has to be submitted again.
-func (l lander) watch(sub submission) (code int, stale bool) {
-	runID := l.waitForQueueRun(sub)
-	if runID == 0 {
-		fmt.Fprintf(l.stderr, "✗ TBD: tbd-queue の実行が見つからない。%s は queue に残してあるので出し直さない\n", sub.branch)
-		return core.ExitNoResult, false
-	}
-	runInfo := l.waitForRunCompletion(runID)
+func (l lander) watch(sub submission, runID int64) (code int, stale bool) {
+	runInfo := l.waitForRunCompletion(sub, runID)
 	trunk := "origin/" + l.cfg.Trunk
 	_, _ = gitRun(gitFetchTimeout, l.root, "fetch", "--quiet", "origin", l.cfg.Trunk)
 	onTrunk := gitIsAncestor(l.root, sub.sha, trunk)
@@ -116,7 +188,11 @@ func (l lander) watch(sub submission) (code int, stale bool) {
 	lsRemote, _ := gitRun(defaultCmdTimeout, l.root, "ls-remote", "--exit-code", "origin", "refs/heads/"+sub.branch)
 	queueExists := lsRemote.exitCode != lsRemoteNoMatch
 
-	switch core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk) {
+	result := core.ClassifyLandFailure(failed, runInfo.Conclusion, queueExists, onTrunk)
+	if result != core.LandAwaiting && result != core.LandStale {
+		sub.release(l.stderr)
+	}
+	switch result {
 	case core.LandAwaiting:
 		printAwaitingSummary(failed.LogText(), sub.branch, l.stdout, l.stderr)
 		if !core.IsAwaitingOnly(failed.Jobs) {
@@ -146,13 +222,15 @@ func (l lander) watch(sub submission) (code int, stale bool) {
 	}
 }
 
-func (l lander) waitForQueueRun(sub submission) int64 {
+// waitForQueueRun returns the newest run that came after lastRun, or 0. A commit that is submitted again without a rebase
+// has the same branch and the same SHA, so the run that gave it up is still in the list.
+func (l lander) waitForQueueRun(sub submission, lastRun int64) int64 {
 	q := url.Values{}
 	q.Set("branch", sub.branch)
 	q.Set("head_sha", sub.sha)
 	q.Set("per_page", "1")
 	for range 60 {
-		if runs, err := l.gh.listWorkflowRuns(l.slug, "tbd-queue.yaml", q); err == nil && len(runs) > 0 {
+		if runs, err := l.gh.listWorkflowRuns(l.slug, "tbd-queue.yaml", q); err == nil && len(runs) > 0 && runs[0].ID > lastRun {
 			return runs[0].ID
 		}
 		l.pause()
@@ -160,11 +238,16 @@ func (l lander) waitForQueueRun(sub submission) int64 {
 	return 0
 }
 
-func (l lander) waitForRunCompletion(runID int64) ghWorkflowRun {
+func (l lander) waitForRunCompletion(sub submission, runID int64) ghWorkflowRun {
+	renewed := time.Now()
 	for {
 		r, err := l.gh.getWorkflowRun(l.slug, runID)
 		if err == nil && r.Status == "completed" {
 			return r
+		}
+		if err == nil && time.Since(renewed) >= l.renewEvery {
+			sub.record(l.stderr, func(line core.Line, now int64) core.Line { return line.Renew(sub.number, sub.sha, now) })
+			renewed = time.Now()
 		}
 		if l.poll == 0 {
 			return r
@@ -174,3 +257,24 @@ func (l lander) waitForRunCompletion(runID int64) ghWorkflowRun {
 }
 
 func (l lander) pause() { time.Sleep(l.poll) }
+
+// gitPatchID identifies the change that head makes to base. A rebase keeps it. The author's time tells apart two changes
+// that replace the same text in two places.
+func gitPatchID(root, base, head string) (string, error) {
+	diff, err := gitRun(defaultCmdTimeout, root, "diff-tree", "-p", "-U0", "--full-index", "--no-ext-diff", "--no-textconv", "--no-renames", base, head)
+	if err != nil {
+		return "", gitFailure("diff-tree", diff, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), defaultCmdTimeout)
+	defer cancel()
+	id, err := runExec(ctx, "", withoutGitEnv(os.Environ()), bytes.NewReader(diff.stdout), "git", "-C", root, "patch-id", "--verbatim")
+	if err != nil {
+		return "", gitFailure("patch-id", id, err)
+	}
+	written, err := gitRun(defaultCmdTimeout, root, "show", "-s", "--format=%at", head, "--")
+	if err != nil {
+		return "", gitFailure("show", written, err)
+	}
+	patch, _, _ := strings.Cut(string(id.stdout), " ")
+	return patch + "@" + strings.TrimSpace(string(written.stdout)), nil
+}

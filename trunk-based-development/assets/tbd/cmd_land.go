@@ -49,7 +49,7 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 	}
 	return lander{
 		root: root, slug: slug, cfg: cfg, gh: newGHClient(), poll: time.Duration(core.ParsePollSeconds(os.Getenv("TBD_POLL_SECONDS"))) * time.Second,
-		noWait: *noWait, stdout: stdout, stderr: stderr,
+		renewEvery: lineRenewEvery, noWait: *noWait, stdout: stdout, stderr: stderr,
 	}.land()
 }
 

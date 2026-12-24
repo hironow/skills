@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,7 +101,7 @@ func (q *fakeQueue) terminal(t *testing.T, name string) lander {
 	writeFile(t, filepath.Join(dir, name+".txt"), name+"\n", 0o644)
 	runGitOut(t, dir, "add", ".")
 	runGitOut(t, dir, "commit", "-m", "feat: "+name+" #2")
-	return lander{root: dir, slug: "owner/repo", cfg: q.cfg, gh: newGHClient(), poll: 100 * time.Millisecond, stdout: &lockedBuffer{}, stderr: q.stderr}
+	return lander{root: dir, slug: "owner/repo", cfg: q.cfg, gh: newGHClient(), poll: 100 * time.Millisecond, renewEvery: time.Hour, stdout: &lockedBuffer{}, stderr: q.stderr}
 }
 
 func (q *fakeQueue) line(t *testing.T) lineState {
@@ -121,7 +123,9 @@ func (q *fakeQueue) work(t *testing.T, stop <-chan struct{}) {
 			return
 		case <-time.After(50 * time.Millisecond):
 		}
-		for _, name := range q.line(t).queued {
+		queued := q.line(t).queued
+		maps.DeleteFunc(done, func(name string, _ bool) bool { return !slices.Contains(queued, name) })
+		for _, name := range queued {
 			if done[name] {
 				continue
 			}
@@ -183,12 +187,165 @@ func (q *fakeQueue) land(t *testing.T, terminals ...lander) []int {
 	return codes
 }
 
-func TestAChangeLandsThroughTheQueue(t *testing.T) {
+func TestTerminalsLandInTheOrderOfTheirNumbers(t *testing.T) {
 	q := newFakeQueue(t)
-	if codes := q.land(t, q.terminal(t, "a")); codes[0] != core.ExitOK {
+	terminals := []lander{q.terminal(t, "a"), q.terminal(t, "b"), q.terminal(t, "c")}
+	checking := 0
+	q.beforeLanding = func(submission) bool {
+		if n := len(q.line(t).queued); n != 1 {
+			t.Errorf("%d commits are checked at once, want 1", n)
+		}
+		checking++
+		return true
+	}
+	if codes := q.land(t, terminals...); !slices.Equal(codes, []int{0, 0, 0}) {
+		t.Fatalf("exit codes = %v\n%s", codes, q.stderr)
+	}
+	if want := []int{1, 2, 3}; !slices.Equal(q.landed, want) || checking != 3 {
+		t.Errorf("landed %v after %d checks, want %v after 3", q.landed, checking, want)
+	}
+	if left := q.line(t); len(left.line.Changes) != 0 || len(left.queued) != 0 {
+		t.Errorf("left behind: %+v", left)
+	}
+}
+
+func TestAnOvertakenChangeLandsWithItsNumber(t *testing.T) {
+	q := newFakeQueue(t)
+	first := q.terminal(t, "a")
+	checks := 0
+	q.beforeLanding = func(submission) bool {
+		if checks++; checks <= 3 {
+			tree := runGitOut(t, q.bare, "rev-parse", "main^{tree}")
+			revert := runGitOut(t, q.bare, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", "main", "-m", "a commit without a number")
+			runGitOut(t, q.bare, "update-ref", "refs/heads/main", revert)
+		}
+		return true
+	}
+	if codes := q.land(t, first); codes[0] != core.ExitOK {
 		t.Fatalf("exit code = %v\n%s", codes, q.stderr)
 	}
-	if got := runGitOut(t, q.bare, "show", "main:a.txt"); got != "a" {
-		t.Errorf("on the trunk: %q", got)
+	if !slices.Equal(q.landed, []int{1}) || checks != 4 {
+		t.Errorf("landed %v after %d checks, want 1 after 4", q.landed, checks)
+	}
+}
+
+func TestTheSameCommitIsSubmittedAgainAfterAnEarlierChangeLeft(t *testing.T) {
+	q := newFakeQueue(t)
+	setEarlier := func(change func(core.Line, int64) core.Line) {
+		if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line { return change(l, time.Now().Unix()) }); err != nil {
+			t.Error(err)
+		}
+	}
+	setEarlier(func(l core.Line, now int64) core.Line {
+		l, _, _ = l.Join("earlier", "", now, nil)
+		return l.Release(1, "", now)
+	})
+	checks := 0
+	q.beforeLanding = func(submission) bool {
+		if checks++; checks == 1 {
+			setEarlier(func(l core.Line, now int64) core.Line { l, _, _ = l.Join("earlier", "", now, nil); return l })
+			time.AfterFunc(2*time.Second, func() { setEarlier(func(l core.Line, _ int64) core.Line { return l.Leave(1, "") }) })
+		}
+		return true
+	}
+	terminal := q.terminal(t, "a")
+	if codes := q.land(t, terminal); codes[0] != core.ExitOK || checks != 2 || !slices.Equal(q.landed, []int{2}) {
+		t.Fatalf("exit code = %v after %d checks, landed %v\n%s", codes, checks, q.landed, q.stderr)
+	}
+	if out := fmt.Sprint(terminal.stdout); strings.Count(out, "出し直す") != 1 {
+		t.Errorf("want the old run read once:\n%s", out)
+	}
+}
+
+func TestPatchIDTellsChangesApart(t *testing.T) {
+	repo := initTestRepo(t)
+	file := filepath.Join(repo, "f")
+	commit := func(content, date string) string {
+		writeFile(t, file, content, 0o644)
+		runGitOut(t, repo, "add", ".")
+		runGitOut(t, repo, "commit", "--quiet", "--allow-empty", "--date", date, "-m", "x")
+		return runGitOut(t, repo, "rev-parse", "HEAD")
+	}
+	base := commit("old\na\nb\nc\nd\nold\n", "2026-01-01T00:00:00Z")
+	id := func(content, date string) string {
+		runGitOut(t, repo, "checkout", "--quiet", "--detach", base)
+		got, err := gitPatchID(repo, base, commit(content, date))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := id("new\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z")
+	if got := id("new\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"); got != first {
+		t.Errorf("the same change: %s and %s", first, got)
+	}
+	for name, got := range map[string]string{
+		"the same words in another place": id("old\na\nb\nc\nd\nnew\n", "2026-01-03T00:00:00Z"),
+		"other spaces":                    id("n ew\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"),
+		"no file":                         id("old\na\nb\nc\nd\nold\n", "2026-01-02T00:00:00Z"),
+	} {
+		if got == first {
+			t.Errorf("%s: got the same id", name)
+		}
+	}
+}
+
+func TestARejectedChangeLetsTheNextOneIn(t *testing.T) {
+	q := newFakeQueue(t)
+	q.beforeLanding = func(sub submission) bool { return sub.number != 1 }
+	codes := q.land(t, q.terminal(t, "a"), q.terminal(t, "b"))
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{core.ExitOK, core.ExitViolation}) || !slices.Equal(q.landed, []int{2}) {
+		t.Fatalf("exit codes = %v, landed %v\n%s", codes, q.landed, q.stderr)
+	}
+}
+
+func TestTheTerminalKeepsTheLineWhileTheRunGoesOn(t *testing.T) {
+	q := newFakeQueue(t)
+	terminal := q.terminal(t, "a")
+	terminal.renewEvery = 0
+	q.beforeLanding = func(sub submission) bool {
+		almostOver := time.Now().Add(time.Minute).Unix()
+		sub.record(q.stderr, func(l core.Line, _ int64) core.Line {
+			l.Changes = slices.Clone(l.Changes)
+			l.Changes[0].Until = almostOver
+			return l
+		})
+		for range 100 {
+			if q.line(t).line.Changes[0].Until > almostOver {
+				return true
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Error("nobody renewed the change's time in the line")
+		return true
+	}
+	if codes := q.land(t, terminal); codes[0] != core.ExitOK {
+		t.Fatalf("exit code = %v\n%s", codes, q.stderr)
+	}
+}
+
+func TestNoWaitDoesNotPassAnEarlierChange(t *testing.T) {
+	q := newFakeQueue(t)
+	if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line {
+		l, _, _ = l.Join("earlier", "", time.Now().Unix(), nil)
+		return l
+	}); err != nil {
+		t.Fatal(err)
+	}
+	terminal := q.terminal(t, "a")
+	terminal.noWait = true
+	if code := terminal.land(); code != core.ExitViolation || !strings.Contains(q.stderr.String(), "先に入った変更 1") {
+		t.Fatalf("exit code = %d\n%s", code, q.stderr)
+	}
+	state := q.line(t)
+	if len(state.queued) != 0 || len(state.line.Changes) != 2 || state.line.Ahead(3, time.Now().Unix(), nil)[0] != 1 {
+		t.Errorf("want nothing in the queue, and number 2 kept without holding the line: %+v", state)
+	}
+	if err := updateLine(q.seed, "queue/", func(l core.Line, _ []string) core.Line { return l.Leave(1, "") }); err != nil {
+		t.Fatal(err)
+	}
+	if code := terminal.land(); code != core.ExitOK || !strings.HasPrefix(strings.Join(q.line(t).queued, ","), "2-") {
+		t.Errorf("its turn: exit code = %d, queue %q", code, q.line(t).queued)
 	}
 }
