@@ -93,12 +93,17 @@ func (l Line) Stack(number int, s Submission) Line {
 	return l
 }
 
-// Report records how the run of a submission ended.
+// Report records how the run of a submission ended, or with an empty result that it starts again.
 func (l Line) Report(number int, sha string, result Result) Line {
 	return l.write(number, sha, func(c *LineChange) {
 		c.Result = result
-		c.Unwatched = c.Unwatched || result == ResultAsked
+		c.Unwatched = c.Unwatched || c.WaitsForPerson()
 	})
+}
+
+// WaitsForPerson reports whether the submission stays in the queue until somebody approves it or starts its run again.
+func (c LineChange) WaitsForPerson() bool {
+	return c.Alone && (c.Result == ResultNone || c.Result == ResultAsked)
 }
 
 // Settle returns the next move that clears the line. trunk is the commit of the trunk, and queued has the names of the
@@ -119,11 +124,16 @@ func (l Line) Settle(trunk string, queued []string, now int64) Move {
 	return Move{}
 }
 
+// Drop gives up a submission that may not land although Settle says so.
+func (l Line) Drop(c LineChange, queued []string, now int64) Move {
+	return l.move(MoveDrop, c, queued, now)
+}
+
 // nextMove says what is to be done with a submission that nothing is below. inTrain is the length of the train.
 func (l Line) nextMove(c LineChange, trunk string, inTrain int) MoveKind {
 	designated := l.Freeze != nil && l.WhyFrozen(c.SHA) == ""
 	switch {
-	case c.Alone && c.Result != ResultPassed && c.Result != ResultFailed:
+	case c.WaitsForPerson(), c.Alone && c.Result == "":
 		return ""
 	case c.Base != trunk:
 		return MoveDrop
@@ -165,7 +175,7 @@ func (m *Move) take(kind MoveKind, c LineChange, queued []string, now int64) {
 	}
 	switch kind {
 	case MoveSetAside:
-		c.Alone = true
+		c.Alone, c.Unwatched = true, true
 		m.Line.Changes = append(m.Line.Changes, c)
 		return
 	case MoveDrop:

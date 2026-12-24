@@ -56,8 +56,7 @@ func (w *trainWalk) play() {
 		w.settle()
 	}
 	for _, c := range w.line.Changes {
-		waitsForAPerson := c.Alone && (c.Result == ResultNone || c.Result == ResultAsked)
-		if c.SHA != "" && !waitsForAPerson {
+		if c.SHA != "" && !c.WaitsForPerson() {
 			w.t.Fatalf("nobody clears %+v on trunk %s", c, w.trunk)
 		}
 	}

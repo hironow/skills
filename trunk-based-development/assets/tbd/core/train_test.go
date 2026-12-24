@@ -107,6 +107,36 @@ func TestSettle(t *testing.T) {
 	}
 }
 
+func TestNobodyWatchesWhatWaitsForAPerson(t *testing.T) {
+	first := func(l Line) LineChange { return l.Changes[0] }
+	inTrain := trainOf(ResultNone)
+	for _, tc := range []struct {
+		name string
+		c    LineChange
+		want bool
+	}{
+		{"the run goes on", first(alone(NewLine(), "trunk", "")), false},
+		{"passed", first(alone(NewLine(), "trunk", ResultPassed)), false},
+		{"no result", first(alone(NewLine(), "trunk", ResultNone)), true},
+		{"asked", first(alone(NewLine(), "trunk", ResultAsked)), true},
+		{"approved after that", first(alone(NewLine(), "trunk", ResultAsked).Report(1, "alone", "")), true},
+		{"no result, on the train", first(inTrain), false},
+		{"no result, set aside", first(inTrain.Settle("trunk", queuedSubmissions(inTrain), start).Line), true},
+	} {
+		if tc.c.Unwatched != tc.want {
+			t.Errorf("%s: unwatched = %v, want %v", tc.name, tc.c.Unwatched, tc.want)
+		}
+	}
+}
+
+func TestDrop(t *testing.T) {
+	line := trainOf(ResultPassed, ResultPassed, "")
+	m := line.Drop(line.Changes[1], queuedSubmissions(line), start)
+	if got := placesOf(m.Line); m.Kind != MoveDrop || got != "c1 2 3" || len(m.Dropped) != 2 || len(m.Branches) != 2 {
+		t.Errorf("got %q and the line %q: %+v", m.Kind, got, m)
+	}
+}
+
 func TestJoinTrain(t *testing.T) {
 	line := trainOf("")
 	for _, tc := range []struct {
