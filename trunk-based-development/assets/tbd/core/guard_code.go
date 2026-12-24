@@ -156,6 +156,7 @@ func (s *evalState) noteUnread(code []Word) {
 
 func (s *evalState) judgeShell(args []Word) {
 	code, operands := shellCode(args)
+	before := s.otherCommands
 	if code != nil {
 		changes := len(s.journal)
 		if len(operands) > 0 {
@@ -179,7 +180,7 @@ func (s *evalState) judgeShell(args []Word) {
 			valueNext = true
 		case strings.HasPrefix(v, "--"):
 		case len(v) >= 2 && v[0] == '-' && strings.ContainsAny(v[1:], "cs"):
-			s.runsUnseenCode = true
+			s.runsUnseenCode = s.runsUnseenCode || code == nil || s.otherCommands > before
 			s.readsCode = s.readsCode || code == nil
 			return
 		case len(v) >= 2 && (v[0] == '-' || v[0] == '+') && (v[len(v)-1] == 'o' || v[len(v)-1] == 'O'):
@@ -187,6 +188,7 @@ func (s *evalState) judgeShell(args []Word) {
 		case len(v) >= 1 && (v[0] == '-' || v[0] == '+'):
 		default:
 			s.readsCode = s.readsCode || isProcessSubstitution(a)
+			s.otherCommands++
 			s.runFile(a, args[i+1:], false)
 			return
 		}
@@ -341,6 +343,17 @@ func isJudgedOperand(name string) bool {
 	switch name {
 	case "git", "gh", "sh", "bash", "zsh", "fish", "dash", "ksh", "sed", "perl",
 		"rm", "rmdir", "unlink", "shred", "truncate", "touch", "tee", "chmod", "mv", "cp":
+		return true
+	default:
+		return false
+	}
+}
+
+// handsOver reports whether a command does nothing itself: it runs a text or
+// other words, and these are judged as commands of their own.
+func handsOver(name string) bool {
+	switch name {
+	case "sh", "bash", "zsh", "fish", "dash", "ksh", "eval", "xargs":
 		return true
 	default:
 		return false

@@ -282,6 +282,7 @@ type evalState struct {
 	seenRemotes      map[RemoteBranchKey]bool
 	wantRemotes      []RemoteBranchKey
 	runsUnseenCode   bool
+	otherCommands    int
 	exceedsLimit     bool
 	targetUnresolved bool
 	visitsGuardrail  bool
@@ -406,6 +407,9 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.callFunctions(cmd.Value, args, ev.Redirects)
 	}
 	name := s.nameCommand(ev.Words[idx:])
+	if !isReadOnly(name, args) && !handsOver(name) {
+		s.otherCommands++
+	}
 	s.noteSetNames(name, args)
 	s.noteRead(name, args, ev.Redirects)
 	s.passFilesOn(name, args, ev.Redirects)
@@ -424,7 +428,6 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 	case "fd", "fdfind":
 		s.judgeFd(args)
 	case "xargs":
-		s.runsUnseenCode = true
 		s.judgeXargs(args)
 	case "cd", "pushd":
 		if movesShell(cmd, wrappers, ev.Words[:idx]) {
@@ -477,10 +480,11 @@ func (s *evalState) judgeFileCommand(name string, args []Word) bool {
 func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) bool {
 	switch name {
 	case "eval":
-		s.runsUnseenCode = true
+		before := s.otherCommands
 		s.noteUnread(args)
 		s.unknownNames[anyName] = s.unknownNames[anyName] || slices.ContainsFunc(args, func(w Word) bool { return w.HasExpansion })
 		s.judgeCode(joinWords(args, wordValue))
+		s.runsUnseenCode = s.runsUnseenCode || s.otherCommands > before
 	case "echo":
 		s.print(echoedText(args) + "\n")
 	case "printf":
@@ -1041,6 +1045,7 @@ func (s *evalState) judgeXargs(args []Word) {
 	return
 found:
 	seg := slices.Clone(args[i:])
+	s.runsUnseenCode = s.runsUnseenCode || !s.onlyReads(seg)
 	for i := range seg {
 		seg[i].Value = strings.ReplaceAll(seg[i].Value, placeholder, "{}")
 	}

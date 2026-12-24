@@ -156,24 +156,3 @@ func (s *evalState) judgeCommandOn(command []Word, file string) {
 	}
 	s.judgeRunCommand(filled)
 }
-
-// onlyReads reports whether a command that gets the names of files only reads them.
-func (s *evalState) onlyReads(command []Word) bool {
-	idx, _ := findCommand(s.goos, command)
-	if idx >= len(command) {
-		return true
-	}
-	name := commandName(s.goos, command[idx].Value)
-	return name != "tee" && name != "mkdir" && (isDataCommand(name) || isSearchCommand(name) || isReader(name))
-}
-
-// isReader reports whether a program only reads the files that it names.
-func isReader(name string) bool {
-	switch name {
-	case "test", "[", "stat", "file", "du", "diff", "cmp", "comm", "cut", "tr", "uniq", "nl", "tac", "od", "xxd", "strings", "jq",
-		"md5sum", "sha1sum", "sha256sum", "cksum", "basename", "dirname", "realpath", "readlink", "date", "sleep", "seq", "uname":
-		return true
-	default:
-		return false
-	}
-}
