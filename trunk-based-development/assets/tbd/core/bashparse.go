@@ -182,6 +182,8 @@ type astBuilder struct {
 	unknownNames  []string
 	isReadonly    map[string]bool
 	isInner       bool
+	namesOnly     bool
+	isPattern     bool
 	pipeline      int
 	pipelines     int
 	braceWords    int
@@ -757,7 +759,14 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 	}()
 	switch p := part.(type) {
 	case *syntax.Lit:
-		if !inDbl && strings.ContainsAny(p.Value, "$*?[{") {
+		switch {
+		case b.isPattern && inDbl:
+			buf.WriteString(quotePattern(unescapeLit(p.Value, inDbl)))
+			return
+		case b.isPattern:
+			buf.WriteString(p.Value)
+			return
+		case !inDbl && strings.ContainsAny(p.Value, "$*?[{"):
 			res.HasExpansion = true
 			res.HasOtherExpansion = true
 		}
@@ -766,6 +775,9 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		value := p.Value
 		if p.Dollar {
 			value, _, _ = strings.Cut(unescape(value), "\x00")
+		}
+		if b.isPattern {
+			value = quotePattern(value)
 		}
 		buf.WriteString(value)
 	case *syntax.DblQuoted:
@@ -810,16 +822,19 @@ func (b *astBuilder) appendParameter(p *syntax.ParamExp, inDbl bool, buf *string
 	if p.Param != nil {
 		buf.WriteString(p.Param.Value)
 		if isIndirect := p.Excl && p.Names == 0 && p.Index == nil; !p.Length && (!p.Excl || isIndirect) {
+			operator, isExact := b.convertOperator(p)
 			res.Expansions = append(res.Expansions, Expansion{
 				Start: start, End: buf.Len(), Name: p.Param.Value, Fallbacks: fallbackTexts(p), Quoted: inDbl,
-				EachField: p.Param.Value == "@" || indexText(p) == "@", IsPlain: isPlainExpansion(p),
-				isIndirect: isIndirect, key: b.expansionText(p),
+				EachField: p.Param.Value == "@" || indexText(p) == "@", IsPlain: isPlainExpansion(p, isExact),
+				isIndirect: isIndirect, operator: operator, key: b.expansionText(p),
 			})
 			if p.Exp != nil && (p.Exp.Op == syntax.AssignUnset || p.Exp.Op == syntax.AssignUnsetOrNull) {
 				b.unknownNames = append(b.unknownNames, p.Param.Value)
+				words := operator.operands
 				if values := fallbackTexts(p); values != nil {
-					b.fallbackAssigns = append(b.fallbackAssigns, Assignment{Name: p.Param.Value, Words: []Word{{Value: values[0][0]}}})
+					words = []Word{{Value: values[0][0]}}
 				}
+				b.fallbackAssigns = append(b.fallbackAssigns, Assignment{Name: p.Param.Value, Words: words})
 			}
 		} else {
 			res.unknown = append(res.unknown, [2]int{start, buf.Len()})
@@ -837,13 +852,13 @@ func (b *astBuilder) expansionText(p *syntax.ParamExp) string {
 	return b.src[start:end]
 }
 
-// isPlainExpansion reports whether an expansion gives the value of its variable
-// as it is: $x, ${x}, ${x:-word} and ${a[@]}.
-func isPlainExpansion(p *syntax.ParamExp) bool {
-	if p.Excl || p.Width || p.IsSet || p.Slice != nil || p.Repl != nil || p.Names != 0 || p.Index != nil && indexText(p) != "@" {
+// isPlainExpansion reports whether only the value of its variable decides what
+// an expansion gives: $x, ${x}, ${x:-word}, ${a[@]} and ${x%.md}.
+func isPlainExpansion(p *syntax.ParamExp, isExact bool) bool {
+	if p.Excl || p.Width || p.IsSet || p.Names != 0 || p.Index != nil && indexText(p) != "@" {
 		return false
 	}
-	return p.Exp == nil || fallbackTexts(p) != nil && (p.Exp.Op == syntax.DefaultUnset || p.Exp.Op == syntax.DefaultUnsetOrNull)
+	return isExact || p.Exp == nil && p.Slice == nil && p.Repl == nil || p.Exp != nil && fallbackTexts(p) != nil && (p.Exp.Op == syntax.DefaultUnset || p.Exp.Op == syntax.DefaultUnsetOrNull)
 }
 
 func indexText(p *syntax.ParamExp) string {
@@ -918,6 +933,9 @@ func unescapeLit(s string, inDbl bool) string {
 // under which the judge keeps what they print.
 func (b *astBuilder) recordStmts(stmts []*syntax.Stmt) string {
 	text := b.printStmts(stmts)
+	if b.namesOnly {
+		return outputName(text)
+	}
 	b.substText = append(b.substText, text)
 	name := outputName(text)
 	b.substitutions = append(b.substitutions, ScriptEvent{Kind: EventSubstitution, Words: []Word{{Value: name}}, Body: b.walkStmts(stmts)})
@@ -934,7 +952,7 @@ func (b *astBuilder) printStmts(stmts []*syntax.Stmt) string {
 func outputName(code string) string { return "$(" + code + ")" }
 
 func (b *astBuilder) scanNode(node syntax.Node) {
-	if node == nil {
+	if node == nil || b.namesOnly {
 		return
 	}
 	syntax.Walk(node, func(n syntax.Node) bool {

@@ -18,6 +18,7 @@ type Expansion struct {
 	IsPlain    bool
 	isOutput   bool
 	isIndirect bool
+	operator   valueOperator
 	key        string
 }
 
@@ -216,6 +217,9 @@ func (s *evalState) valuesOf(e Expansion) [][]string {
 	values := s.valuesOfName(e.Name)
 	if e.isIndirect {
 		values = s.valuesBehind(e.Name)
+	}
+	if e.operator.name != "" {
+		values = s.changeValues(e, values)
 	}
 	if len(e.Fallbacks) == 0 {
 		return values

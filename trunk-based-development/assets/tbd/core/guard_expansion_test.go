@@ -36,3 +36,44 @@ func TestDecideGuardFollowsANameThatIsComputed(t *testing.T) {
 		{`n=f; declare "$n=main"; git push origin "$f"`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardComputesParameterOperations(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f=xx--force; git push origin "x" ${f#xx}`, DecisionBlock},
+		{`f=a/b/--force; git push origin "x" ${f##*/}`, DecisionBlock},
+		{`f=--force.txt; git push origin "x" ${f%.txt}`, DecisionBlock},
+		{`f=--force/a/b; git push origin "x" ${f%%/*}`, DecisionBlock},
+		{`f=xx--force; git push origin "x" ${f:2}`, DecisionBlock},
+		{`f=xx--forcexx; git push origin "x" ${f:2:7}`, DecisionBlock},
+		{`f=xx--force; git push origin "x" ${f: -7}`, DecisionBlock},
+		{`f=xx--force; git push origin "x" ${f:(-7)}`, DecisionBlock},
+		{`f=xx--force; n=2; git push origin "x" ${f:n}`, DecisionBlock},
+		{`f=xx--force; n=2; git push origin "x" ${f:$n}`, DecisionBlock},
+		{`f=--xforce; git push origin "x" ${f/x/}`, DecisionBlock},
+		{`f=__force; git push origin "x" ${f//_/-}`, DecisionBlock},
+		{`f=//force; git push origin "x" ${f////-}`, DecisionBlock},
+		{`f=xxforce; git push origin "x" ${f/#xx/--}`, DecisionBlock},
+		{`f=--forxx; git push origin "x" ${f/%xx/ce}`, DecisionBlock},
+		{`f=--FORCE; git push origin "x" ${f,,}`, DecisionBlock},
+		{`f=--FORCE; git push origin "x" ${f@L}`, DecisionBlock},
+		{`f='\x2d-force'; git push origin "x" ${f@E}`, DecisionBlock},
+		{`p=xx; f=xx--force; git push origin "x" ${f#$p}`, DecisionBlock},
+		{`f=--xforce; a=x; b=; git push origin "x" ${f/$a/$b}`, DecisionBlock},
+		{`a=(xx--force xxy); git push origin "x" "${a[@]#xx}"`, DecisionBlock},
+		{`y=--force; git push origin "x" ${f:-$y}`, DecisionBlock},
+		{`y=--force; f=x; git push origin "x" ${f:+$y}`, DecisionBlock},
+		{`y=--force; : ${f:=$y}; git push origin "x" $f`, DecisionBlock},
+		{`git push origin "x" ${f:-$(echo --force)}`, DecisionBlock},
+		{`g() { git push "${@:2}"; }; g x origin "x" --force`, DecisionBlock},
+		{`f=.githooks/pre-push; rm "${f%/*}/a"`, DecisionAsk},
+		{`f=.githooks/pre-push; rm -r ${f%/*}`, DecisionAsk},
+		{`f=/tmp/.githooks; rm "${f#/tmp/}/a"`, DecisionAsk},
+
+		{`f=--force; git push origin "x" ${f#--}`, DecisionAllow},
+		{`f=--force; git push origin "x" ${f:2}`, DecisionAllow},
+		{`f=/tmp/a.txt; rm "${f%.txt}.md"; ls .githooks`, DecisionAllow},
+		{`f=/tmp/a.txt; rm "/tmp/${f##*/}"; ls .githooks`, DecisionAllow},
+		{`g() { git push "${@:2}"; }; g --force origin main`, DecisionAllow},
+		{`f=/tmp/a.txt; rm "${f%$x}"; ls .githooks`, DecisionAsk},
+	})
+}
