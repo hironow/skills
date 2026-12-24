@@ -17,9 +17,9 @@ type shellFunction struct {
 }
 
 type functionCall struct {
-	name    string
-	cdCount int
-	isLast  bool
+	name   string
+	dirs   workDirs
+	isLast bool
 }
 
 // callFunction judges the body of a function with the arguments of a call. A
@@ -32,7 +32,7 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 			continue
 		}
 		if outerCalls++; fn.isAlias || c.isLast || s.codeDepth == maxCodeDepth {
-			s.cwdUnresolved = s.cwdUnresolved || s.cdCount != c.cdCount
+			s.cwdUnresolved = s.cwdUnresolved || c.dirs.or(s.workDirs).size() != c.dirs.size()
 			return
 		}
 	}
@@ -41,7 +41,7 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 		s.runsUnseenCode = true
 		return
 	}
-	call := functionCall{name, s.cdCount, outerCalls == maxRecursion}
+	call := functionCall{name, s.workDirs, outerCalls == maxRecursion}
 	arguments := [][]string{wordValues(args)}
 	if call.isLast {
 		arguments = rotations(arguments[0])
@@ -57,7 +57,9 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 	s.inputs = s.inputs[:inputs]
 	s.joinChanges(changes)
 	s.setCurrent(argumentList, outer, false)
-	s.cwdUnresolved = s.cwdUnresolved || slices.ContainsFunc(s.returnDirs[returns:], func(dir string) bool { return dir != s.cwd })
+	for _, dirs := range s.returnDirs[returns:] {
+		s.workDirs = s.or(dirs)
+	}
 	s.returnDirs = s.returnDirs[:returns]
 }
 

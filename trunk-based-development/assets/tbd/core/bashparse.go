@@ -202,6 +202,45 @@ func (b *astBuilder) walkPipeline(cmd *syntax.BinaryCmd) []ScriptEvent {
 	return append(events, ScriptEvent{Kind: EventBranchExit})
 }
 
+// walkAndList walks a && b && c. Each command sees what the ones before it did.
+// Behind the list, any of them may have been the last.
+func (b *astBuilder) walkAndList(cmd *syntax.BinaryCmd) []ScriptEvent {
+	rest := []*syntax.Stmt{cmd.Y}
+	for {
+		inner, ok := cmd.X.Cmd.(*syntax.BinaryCmd)
+		if !ok || inner.Op != syntax.AndStmt || len(cmd.X.Redirs) > 0 {
+			break
+		}
+		cmd = inner
+		rest = append(rest, cmd.Y)
+	}
+	events := b.walkStmt(cmd.X)
+	for _, st := range slices.Backward(rest) {
+		events = append(events, ScriptEvent{Kind: EventBranchEnter})
+		events = append(events, b.maybe(func() []ScriptEvent { return b.walkStmt(st) })...)
+	}
+	for i := range rest {
+		events = append(events, ScriptEvent{Kind: EventBranchExit, isFinal: i == 0 && isFinal(rest[0])})
+	}
+	return events
+}
+
+// isFinal reports whether no command behind a statement runs after it.
+func isFinal(st *syntax.Stmt) bool {
+	switch cmd := st.Cmd.(type) {
+	case *syntax.CallExpr:
+		return !st.Background && len(cmd.Args) > 0 && (cmd.Args[0].Lit() == "exit" || cmd.Args[0].Lit() == "return")
+	case *syntax.Block:
+		return !st.Background && areFinal(cmd.Stmts)
+	default:
+		return false
+	}
+}
+
+func areFinal(stmts []*syntax.Stmt) bool {
+	return len(stmts) > 0 && isFinal(stmts[len(stmts)-1])
+}
+
 // walkApart walks a command that runs in a process of its own. Its cd and its
 // variables do not reach the commands behind it.
 func (b *astBuilder) walkApart(st *syntax.Stmt) []ScriptEvent {
@@ -293,10 +332,16 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 	case *syntax.Block:
 		out = append(out, b.walkStmts(cmd.Stmts)...)
 	case *syntax.BinaryCmd:
-		if cmd.Op == syntax.AndStmt || cmd.Op == syntax.OrStmt {
+		switch cmd.Op {
+		case syntax.AndStmt:
+			out = append(out, b.walkAndList(cmd)...)
+		case syntax.OrStmt:
+			out = append(out, ScriptEvent{Kind: EventBranchEnter})
 			out = append(out, b.walkStmt(cmd.X)...)
+			out = append(out, ScriptEvent{Kind: EventElse})
 			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmt(cmd.Y) })...)
-		} else {
+			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: isFinal(cmd.Y)})
+		default:
 			out = append(out, b.walkPipeline(cmd)...)
 		}
 	case *syntax.IfClause:
@@ -312,7 +357,7 @@ func (b *astBuilder) walkCommand(st *syntax.Stmt, redirs []Redirect) []ScriptEve
 		for _, item := range cmd.Items {
 			out = append(out, ScriptEvent{Kind: EventBranchEnter})
 			out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(item.Stmts) })...)
-			out = append(out, ScriptEvent{Kind: EventBranchExit})
+			out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: areFinal(item.Stmts)})
 		}
 	case *syntax.TimeClause:
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "time"}}})
@@ -483,7 +528,7 @@ func (b *astBuilder) walkIf(ic *syntax.IfClause) []ScriptEvent {
 	out = append(out, b.walkStmts(ic.Cond)...)
 	out = append(out, ScriptEvent{Kind: EventBranchEnter})
 	out = append(out, b.maybe(func() []ScriptEvent { return b.walkStmts(ic.Then) })...)
-	out = append(out, ScriptEvent{Kind: EventBranchExit})
+	out = append(out, ScriptEvent{Kind: EventBranchExit, isFinal: areFinal(ic.Then)})
 	if ic.Else != nil {
 		out = append(out, ScriptEvent{Kind: EventBranchEnter})
 		out = append(out, b.maybe(func() []ScriptEvent { return b.walkIf(ic.Else) })...)

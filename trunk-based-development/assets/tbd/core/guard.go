@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"slices"
@@ -58,6 +59,7 @@ const (
 	EventSubstitution
 	EventInput
 	EventInputEnd
+	EventElse
 )
 
 type ScriptEvent struct {
@@ -69,6 +71,7 @@ type ScriptEvent struct {
 	pipeline    int
 	isCertain   bool
 	isProgram   bool
+	isFinal     bool
 }
 
 type ScriptFacts struct {
@@ -285,7 +288,7 @@ type evalState struct {
 	isAnyMoment      bool
 	functions        map[string]shellFunction
 	activeCalls      []functionCall
-	returnDirs       []string
+	returnDirs       []workDirs
 	inputs           []string
 	runsOnOtherHost  bool
 	aliases          map[string]string
@@ -382,7 +385,6 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 	case "popd":
 		if movesShell(cmd, wrappers, ev.Words[:idx]) {
 			s.cwdUnresolved = true
-			s.cdCount++
 		}
 	default:
 		if !s.judgeFileCommand(name, args) && !s.judgeCodeCommand(name, args, ev.isCertain) {
@@ -446,7 +448,7 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 	case "shift":
 		s.shiftArguments(args, isCertain)
 	case "return":
-		s.returnDirs = append(s.returnDirs, s.cwd)
+		s.returnDirs = append(s.returnDirs, s.workDirs)
 	case "trap":
 		code := operands(args)[:min(1, len(operands(args)))]
 		s.judgeTrap(code)
@@ -671,12 +673,8 @@ func (s *evalState) writeInPlaceFiles(args []Word, scriptFlags string) {
 }
 
 func (s *evalState) judgeGit(args []Word, xargsAppends bool) {
-	outerCWD := s.cwd
-	outerUnresolved := s.cwdUnresolved
-	defer func() {
-		s.cwd = outerCWD
-		s.cwdUnresolved = outerUnresolved
-	}()
+	outer := s.workDirs
+	defer func() { s.workDirs = outer }()
 	for i := 0; i < len(args); i++ {
 		switch v := args[i].Value; {
 		case v == "-C":
@@ -939,21 +937,19 @@ func (s *evalState) checkRemoteOnlyName(name Word) {
 	if s.mayRunElsewhere || name.HasExpansion || hasExpansionText(name.Value) {
 		return
 	}
-	dir := s.cwd
-	if dir == "" {
-		dir = "."
-	}
-	key := RemoteBranchKey{Dir: dir, Name: name.Value}
-	if !s.seenRemotes[key] {
-		if len(s.seenRemotes) == maxRemoteLookups {
-			s.exceedsLimit = true
-			return
+	for _, dir := range s.all() {
+		key := RemoteBranchKey{Dir: cmp.Or(dir, "."), Name: name.Value}
+		if !s.seenRemotes[key] {
+			if len(s.seenRemotes) == maxRemoteLookups {
+				s.exceedsLimit = true
+				return
+			}
+			s.seenRemotes[key] = true
+			s.wantRemotes = append(s.wantRemotes, key)
 		}
-		s.seenRemotes[key] = true
-		s.wantRemotes = append(s.wantRemotes, key)
-	}
-	if ref := s.remoteBranches[key]; ref != "" {
-		s.remoteBranch = ref
+		if ref := s.remoteBranches[key]; ref != "" {
+			s.remoteBranch = ref
+		}
 	}
 }
 

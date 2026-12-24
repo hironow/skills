@@ -10,8 +10,7 @@ import (
 const anyName = "="
 
 // judgeKnownForms judges a command with each known value filled in. What is not
-// known stays an expansion. With more than one form the directory that a cd
-// leads to is not known. It reports whether no other value is possible.
+// known stays an expansion. It reports whether no other value is possible.
 func (s *evalState) judgeKnownForms(ev ScriptEvent, words []Word) bool {
 	forms := newValueForms(words, s.knownValuesOf)
 	if !forms.isAll {
@@ -32,10 +31,7 @@ func (s *evalState) judgeKnownForms(ev ScriptEvent, words []Word) bool {
 		s.judgeOnce(ev)
 		return isComplete
 	}
-	before := s.cdCount
-	if s.judgeForms(ev, forms); forms.rounds > 1 && s.cdCount != before {
-		s.cwdUnresolved = true
-	}
+	s.judgeForms(ev, forms)
 	return isComplete
 }
 

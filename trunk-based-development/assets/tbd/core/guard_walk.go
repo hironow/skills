@@ -1,9 +1,23 @@
 package core
 
+// openPart is a part of the script that the judge is in: a subshell, a branch
+// or a command with an input. It keeps what the shell had in front of it.
+type openPart struct {
+	dirs    workDirs
+	after   *workDirs
+	traps   int
+	changes int
+	inputs  int
+}
+
 func (s *evalState) walkEvents(events []ScriptEvent) {
-	var subshells []workDirs
-	var branches []workDirs
-	var traps, inputs, changes []int
+	var open []openPart
+	enter := func() { open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs)}) }
+	leave := func() openPart {
+		last := open[len(open)-1]
+		open = open[:len(open)-1]
+		return last
+	}
 	for _, ev := range events {
 		switch ev.Kind {
 		case EventCommand:
@@ -17,50 +31,49 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		case EventLoop:
 			s.walkLoop(ev.Body)
 		case EventSubstitution:
-			s.walkSubstitution(ev.Body)
+			enter()
+			s.walkEvents(ev.Body)
+			s.endProcess(leave())
+		case EventSubshellEnter:
+			enter()
+		case EventSubshellExit:
+			s.endProcess(leave())
 		case EventInput:
-			inputs = append(inputs, len(s.inputs))
+			enter()
 			s.judgeCommand(ev)
 		case EventInputEnd:
-			s.inputs = s.inputs[:inputs[len(inputs)-1]]
-			inputs = inputs[:len(inputs)-1]
-		case EventSubshellEnter:
-			subshells = append(subshells, s.workDirs)
-			traps = append(traps, len(s.traps))
-			changes = append(changes, len(s.journal))
-		case EventSubshellExit:
-			if len(subshells) > 0 {
-				s.judgeTraps(traps[len(traps)-1])
-				traps = traps[:len(traps)-1]
-				s.undoChanges(changes[len(changes)-1])
-				changes = changes[:len(changes)-1]
-				top := subshells[len(subshells)-1]
-				subshells = subshells[:len(subshells)-1]
-				s.cwd = top.cwd
-				s.cwdUnresolved = top.cwdUnresolved
-			}
+			s.inputs = s.inputs[:leave().inputs]
 		case EventBranchEnter:
-			branches = append(branches, s.workDirs)
-			changes = append(changes, len(s.journal))
+			enter()
+		case EventElse:
+			last := &open[len(open)-1]
+			after := s.workDirs
+			last.after, last.changes = &after, len(s.journal)
+			s.workDirs = after.or(last.dirs)
 		case EventBranchExit:
-			if len(branches) > 0 {
-				top := branches[len(branches)-1]
-				branches = branches[:len(branches)-1]
-				s.joinChanges(changes[len(changes)-1])
-				changes = changes[:len(changes)-1]
-				if s.cdCount != top.cdCount {
-					s.cwdUnresolved = true
-				}
-			}
+			s.endBranch(leave(), ev.isFinal)
 		}
 	}
 }
 
-// walkSubstitution judges code that runs in a copy of the shell.
-func (s *evalState) walkSubstitution(body []ScriptEvent) {
-	outer, traps, changes := s.workDirs, len(s.traps), len(s.journal)
-	s.walkEvents(body)
-	s.judgeTraps(traps)
-	s.undoChanges(changes)
-	s.workDirs = outer
+// endProcess gives the shell back what it had before a process of its own.
+func (s *evalState) endProcess(p openPart) {
+	s.judgeTraps(p.traps)
+	s.undoChanges(p.changes)
+	s.workDirs = p.dirs
+}
+
+// endBranch keeps what the shell has when the branch ran and when it did not.
+// A branch that is final ends with exit or return.
+func (s *evalState) endBranch(p openPart, isFinal bool) {
+	s.joinChanges(p.changes)
+	otherwise := p.dirs
+	if p.after != nil {
+		otherwise = *p.after
+	}
+	if isFinal {
+		s.workDirs = otherwise
+	} else {
+		s.workDirs = s.or(otherwise)
+	}
 }

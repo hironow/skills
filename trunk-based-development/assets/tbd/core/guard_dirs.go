@@ -1,10 +1,47 @@
 package core
 
-// workDirs tells the directory that the shell is in. cwdUnresolved: only the run knows it.
+import "slices"
+
+const maxWorkDirs = 16
+
+// workDirs holds the directories that the shell can be in at a point: cwd and
+// some others. When cwdUnresolved is set, it can also be one that only the run
+// knows. lastDirs are those that cd - goes back to.
 type workDirs struct {
 	cwd           string
+	otherDirs     []string
 	cwdUnresolved bool
-	cdCount       int
+	lastDirs      []string
+}
+
+func (d workDirs) all() []string {
+	return append([]string{d.cwd}, d.otherDirs...)
+}
+
+func (d workDirs) size() int {
+	if d.cwdUnresolved {
+		return 2 + len(d.otherDirs)
+	}
+	return 1 + len(d.otherDirs)
+}
+
+// or returns the directories of d and of e.
+func (d workDirs) or(e workDirs) workDirs {
+	d.cwdUnresolved = d.cwdUnresolved || e.cwdUnresolved
+	d.otherDirs = slices.Clip(d.otherDirs)
+	for _, dir := range e.all() {
+		switch {
+		case dir == d.cwd || slices.Contains(d.otherDirs, dir):
+		case len(d.otherDirs) == maxWorkDirs:
+			d.cwdUnresolved = true
+		default:
+			d.otherDirs = append(d.otherDirs, dir)
+		}
+	}
+	if !slices.Equal(d.lastDirs, e.lastDirs) {
+		d.lastDirs = nil
+	}
+	return d
 }
 
 func (s *evalState) initCWD(cwd string) {
@@ -12,11 +49,13 @@ func (s *evalState) initCWD(cwd string) {
 		return
 	}
 	s.cwd = resolvePath(s.goos, "", cwd)
+	s.noteVisit(s.cwd)
+}
+
+func (s *evalState) noteVisit(dir string) {
 	if s.collectOnly {
-		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
-		return
-	}
-	if s.isGuardPath(s.cwd + "/") {
+		addAncestorDirs(s.goos, s.seenDirs, dir+"/")
+	} else if s.isGuardPath(dir + "/") {
 		s.visitsGuardrail = true
 	}
 }
@@ -27,19 +66,16 @@ func (s *evalState) enterDirectory(w Word) {
 		return
 	}
 	target := slashPath(s.goos, w.Value)
+	dirs := s.all()
 	if isAbsOrTilde(s.goos, target) {
+		dirs = dirs[:1]
 		s.cwdUnresolved = false
-	} else if s.cwdUnresolved {
-		return
 	}
-	s.cwd = resolvePath(s.goos, s.cwd, target)
-	if s.collectOnly {
-		addAncestorDirs(s.goos, s.seenDirs, s.cwd+"/")
-		return
+	for i := range dirs {
+		dirs[i] = resolvePath(s.goos, dirs[i], target)
+		s.noteVisit(dirs[i])
 	}
-	if s.isGuardPath(s.cwd + "/") {
-		s.visitsGuardrail = true
-	}
+	s.cwd, s.otherDirs = dirs[0], dirs[1:]
 }
 
 func (s *evalState) changeDirectory(args []Word) {
@@ -48,12 +84,19 @@ func (s *evalState) changeDirectory(args []Word) {
 	if len(ops) > 0 {
 		target = ops[0]
 	}
-	if !target.HasExpansion && target.Value == "-" {
-		s.cwdUnresolved = true
-	} else {
-		s.enterDirectory(target)
+	before := s.all()
+	if s.cwdUnresolved {
+		before = nil
 	}
-	s.cdCount++
+	switch {
+	case target.HasExpansion || target.Value != "-":
+		s.enterDirectory(target)
+	case len(s.lastDirs) == 0:
+		s.cwdUnresolved = true
+	default:
+		s.cwd, s.otherDirs = s.lastDirs[0], s.lastDirs[1:]
+	}
+	s.lastDirs = before
 }
 
 func (s *evalState) writeTarget(w Word) {
@@ -65,19 +108,23 @@ func (s *evalState) writeTarget(w Word) {
 		return
 	}
 	target := slashPath(s.goos, w.Value)
-	if !isAbsOrTilde(s.goos, target) && s.cwdUnresolved {
+	dirs := s.all()
+	if isAbsOrTilde(s.goos, target) {
+		dirs = dirs[:1]
+	} else if s.cwdUnresolved {
 		s.targetUnresolved = true
-		return
 	}
-	resolved := resolvePath(s.goos, s.cwd, target)
-	if s.collectOnly {
-		addAncestorDirs(s.goos, s.seenDirs, resolved)
-		return
-	}
-	if s.isGuardPath(resolved) {
-		s.writesGuardrail = true
-	}
-	if isNonDataPath(s.goos, resolved) {
-		s.writesNonData = true
+	for _, dir := range dirs {
+		resolved := resolvePath(s.goos, dir, target)
+		if s.collectOnly {
+			addAncestorDirs(s.goos, s.seenDirs, resolved)
+			continue
+		}
+		if s.isGuardPath(resolved) {
+			s.writesGuardrail = true
+		}
+		if isNonDataPath(s.goos, resolved) {
+			s.writesNonData = true
+		}
 	}
 }

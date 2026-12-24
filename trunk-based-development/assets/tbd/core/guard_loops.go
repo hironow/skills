@@ -9,10 +9,11 @@ const maxLoopPasses = 3
 func (s *evalState) walkLoop(body []ScriptEvent) {
 	copies := copyingAssignments(body)
 	for range maxLoopPasses {
-		changes, cwd, unresolved := len(s.journal), s.cwd, s.cwdUnresolved
+		changes, before := len(s.journal), s.workDirs
 		s.walkEvents(body)
+		s.workDirs = s.or(before)
 		s.passValuesOn(copies)
-		if !s.hasNewValues(changes) && s.cwd == cwd && s.cwdUnresolved == unresolved {
+		if !s.hasNewValues(changes) && before.or(s.workDirs).size() == before.size() {
 			return
 		}
 	}

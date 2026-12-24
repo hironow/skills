@@ -376,6 +376,33 @@ func TestDecideGuardJudgesASubstitutionInItsPlace(t *testing.T) {
 	})
 }
 
+func TestDecideGuardKnowsEachDirectoryThatACommandMayRunIn(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`cd .githooks; [ -d y ] && cd /tmp; rm pre-push`, DecisionAsk},
+		{`cd .githooks; true || cd /tmp; rm pre-push`, DecisionAsk},
+		{`cd .githooks; { false && cd /tmp; }; rm pre-push`, DecisionAsk},
+		{`cd .githooks; if [ -d y ]; then cd /tmp; fi; rm pre-push`, DecisionAsk},
+		{`cd .githooks && cd /none || cd sub; rm pre-push`, DecisionAsk},
+		{`cd /none || cd .githooks; rm pre-push`, DecisionAsk},
+		{`cd "$X" || cd .githooks; rm pre-push`, DecisionAsk},
+		{`cd .githooks && g() { ls; } || { cd ..; } && rm x`, DecisionAsk},
+		{`cd .githooks; f() { ls; } || cd /tmp; rm x`, DecisionAsk},
+		{`cd .githooks; ls; cd /tmp; ls; cd -; rm pre-push`, DecisionAsk},
+		{`for d in a .githooks b; do cd "/repo/$d"; done; rm pre-push`, DecisionAsk},
+		{`cd .githooks; [ -d a ] && cd /tmp; cp /tmp/x pre-push`, DecisionAsk},
+
+		{`cd /tmp/a || exit 1; rm x; ls .githooks`, DecisionAllow},
+		{`cd /tmp/a || { echo no; exit 1; }; rm x; ls .githooks`, DecisionAllow},
+		{`mkdir -p /tmp/a && cd /tmp/a; rm x; ls .githooks`, DecisionAllow},
+		{`cd sub || cd other; rm x; ls .githooks`, DecisionAllow},
+		{`cd .githooks && ls; cd /repo && rm x`, DecisionAllow},
+		{`cd .githooks; [ -d a ] || exit; cd /repo; rm x`, DecisionAllow},
+		{`cd sub && make; cd - && rm x; ls .githooks`, DecisionAllow},
+		{`if [ -d a ]; then cd a; else cd b; fi; rm x; ls .githooks`, DecisionAllow},
+		{`for d in a b; do cd "$d" && rm x; cd ..; done; ls .githooks`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardKeepsTheDirectoryOfAProcess(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`cd /tmp & rm .githooks/pre-push`, DecisionAsk},
