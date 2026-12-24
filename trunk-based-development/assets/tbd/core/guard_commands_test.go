@@ -390,3 +390,42 @@ func TestDecideGuardAsksWhenItCannotReadToTheEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideGuardFollowsEveryWayToSetAVariable(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`: "${f:=--force}"; git push origin "x" $f`, DecisionBlock},
+		{`git push origin "x" ${f=--force}; git push origin "x" $f`, DecisionBlock},
+		{`read -r f <<< "--force"; git push origin "x" $f`, DecisionBlock},
+		{`read -r a f <<< "x --force"; git push origin "$a" $f`, DecisionBlock},
+		{"read -r f <<'EOF'\n--force\nEOF\ngit push origin \"x\" $f", DecisionBlock},
+		{`while read -r f; do git push origin "x" $f; done <<< "--force"`, DecisionBlock},
+		{`IFS=, read -r a f <<< "x,--force"; git push origin "$a" $f`, DecisionBlock},
+		{`mapfile -t a <<< "--force"; git push origin "x" "${a[@]}"`, DecisionBlock},
+		{`mapfile <<< "--force"; git push origin "x" ${MAPFILE[0]}`, DecisionBlock},
+		{`read -ra a <<< "x --force"; git push origin "${a[@]}"`, DecisionBlock},
+		{`read <<< "x --force"; git push origin $REPLY`, DecisionBlock},
+		{`printf -v f %s --force; git push origin "x" $f`, DecisionBlock},
+		{`f=$(printf '%s' "--force"); git push origin "x" "$f"`, DecisionBlock},
+		{`f=$(printf -- '--%s' force); git push origin "x" "$f"`, DecisionBlock},
+		{`printf 'git push origin "x" --%s' force | sh`, DecisionBlock},
+		{`printf 'git push origin "x" \x2d\055force' | sh`, DecisionBlock},
+		{`echo -e 'git push origin "x" \x2d-force' | sh`, DecisionBlock},
+		{`set origin "x" --force; git push "$@"`, DecisionBlock},
+		{`set -eo pipefail origin "x" --force; git push "$@"`, DecisionBlock},
+		{`env f=--force bash -c 'git push origin "x" $f'`, DecisionBlock},
+		{`alias gp='git push origin "x" --force'; gp`, DecisionBlock},
+		{`alias gp='git push'; gp origin "x" --force`, DecisionBlock},
+		{`alias d='rm -rf'; d .githooks`, DecisionAsk},
+
+		{`read -r f <<< "main"; git push origin $f`, DecisionAllow},
+		{`read -r a b <<< "--force main"; git push origin "$b"`, DecisionAllow},
+		{"while read -r c; do jq -n --arg c \"$c\" .x; done <<'EOF'\nrm .githooks/pre-push\nEOF", DecisionAllow},
+		{`set -euo pipefail; git push origin "$@"`, DecisionAllow},
+		{`printf '%s\n' "git push --all"; git push origin main`, DecisionAllow},
+		{`printf '100%%\n'; printf '%d %5.2f' 1 2; printf '%'; printf`, DecisionAllow},
+		{`alias ll='ls -l'; ll .githooks`, DecisionAllow},
+		{`alias; alias ll`, DecisionAllow},
+		{`ssh host rm .githooks/pre-push`, DecisionAllow},
+		{`ssh host cat x > .githooks/pre-push`, DecisionAsk},
+	})
+}

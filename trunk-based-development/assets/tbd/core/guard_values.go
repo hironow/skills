@@ -30,6 +30,9 @@ const (
 	maxVariableValues = 1024
 	maxRemoteLookups  = 20
 	judgeCost         = 64
+	patVariableName   = `^[A-Za-z_][A-Za-z0-9_]*$`
+	patReadArray      = `^-[a-zA-Z]*a$`
+	patEchoFlag       = `^-[neE]+$`
 	plainWordBytes    = "-+@%=:,./_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
 
@@ -153,12 +156,133 @@ func (s *evalState) valuesOf(e Expansion) [][]string {
 	return append(values, s.values[e.Name]...)
 }
 
-func (s *evalState) addArguments(words []Word) {
-	arguments := make([]string, len(words))
-	for i, w := range words {
-		arguments[i] = w.Value
+// assignWords gives a variable its value for each word such as f=x behind env.
+func (s *evalState) assignWords(words []Word) {
+	reAssignment := regexp.MustCompile(patAssignment)
+	for _, w := range words {
+		s.noteHooksSwitch(w.Value)
+		if name, value, _ := strings.Cut(w.Value, "="); !w.HasExpansion && reAssignment.MatchString(w.Value) {
+			s.addValue(strings.TrimSuffix(name, "+"), []string{value})
+		}
 	}
-	s.arguments = append(slices.Clip(s.arguments), arguments)
+}
+
+// noteRead gives the variables of read and mapfile the text that stands in the
+// script as their input. One variable takes a line, several take its words.
+func (s *evalState) noteRead(command string, args []Word, redirects []Redirect) {
+	if command != "read" && command != "mapfile" && command != "readarray" {
+		return
+	}
+	var names []string
+	reName := regexp.MustCompile(patVariableName)
+	for _, a := range args {
+		if reName.MatchString(a.Value) {
+			names = append(names, a.Value)
+		}
+	}
+	switch {
+	case len(names) > 0:
+	case command == "read":
+		names = []string{"REPLY"}
+	default:
+		names = []string{"MAPFILE"}
+	}
+	readsArray := command != "read" || slices.ContainsFunc(args, func(w Word) bool { return regexp.MustCompile(patReadArray).MatchString(w.Value) })
+	for _, text := range appendTexts(s.inputs, redirects) {
+		if !s.spend(judgeCost + len(text)) {
+			return
+		}
+		lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+		if command == "read" && readsArray {
+			lines = strings.Fields(text)
+		}
+		if readsArray {
+			s.addValue(names[len(names)-1], lines)
+			continue
+		}
+		for _, line := range lines {
+			s.readLine(names, line)
+		}
+	}
+}
+
+func (s *evalState) readLine(names []string, line string) {
+	separators := " \t"
+	if ifs := s.values["IFS"]; len(ifs) > 0 {
+		separators += strings.Join(ifs[len(ifs)-1], " ")
+	}
+	for i, name := range names {
+		line = strings.TrimLeft(line, separators)
+		end := strings.IndexAny(line, separators)
+		if i == len(names)-1 || end < 0 {
+			end = len(line)
+		}
+		s.addValue(name, []string{line[:end]})
+		line = line[end:]
+	}
+}
+
+func appendTexts(texts []string, redirects []Redirect) []string {
+	texts = slices.Clip(texts)
+	for _, r := range redirects {
+		if r.Text != "" {
+			texts = append(texts, r.Text)
+		}
+	}
+	return texts
+}
+
+func (s *evalState) defineShellAliases(args []Word) {
+	for _, a := range args {
+		if name, code, ok := strings.Cut(a.Value, "="); ok && s.spend(judgeCost+len(code)) {
+			s.functions[name] = ParseBashScript(code + ` "$@"`).Events
+		}
+	}
+}
+
+// setArguments reads the arguments that set gives to the script: all that
+// follow its flags.
+func (s *evalState) setArguments(args []Word) {
+	for i := 0; i < len(args); i++ {
+		switch v := args[i].Value; {
+		case v == "--":
+			s.addArguments(args[i+1:])
+			return
+		case strings.HasPrefix(v, "-") || strings.HasPrefix(v, "+"):
+			if strings.HasSuffix(v, "o") {
+				i++
+			}
+		default:
+			s.addArguments(args[i:])
+			return
+		}
+	}
+}
+
+func echoedText(args []Word) string {
+	reEchoFlag := regexp.MustCompile(patEchoFlag)
+	readsEscapes := false
+	for len(args) > 0 && reEchoFlag.MatchString(args[0].Value) {
+		readsEscapes = readsEscapes || strings.Contains(args[0].Value, "e")
+		args = args[1:]
+	}
+	text := joinWords(args, wordValue)
+	if readsEscapes {
+		return unescape(text)
+	}
+	return strings.ReplaceAll(text, `\n`, "\n")
+}
+
+func wordValues(words []Word) []string {
+	values := make([]string, len(words))
+	for i, w := range words {
+		values[i] = w.Value
+	}
+	return values
+}
+
+func (s *evalState) addArguments(words []Word) {
+	s.arguments = append(slices.Clip(s.arguments), wordValues(words))
 }
 
 // callFunction judges the body of a function with the arguments of a call.

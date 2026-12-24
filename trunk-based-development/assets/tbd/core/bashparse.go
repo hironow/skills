@@ -167,6 +167,8 @@ type astBuilder struct {
 	substText     []string
 	hasUnseenCode bool
 	insideLoop    bool
+
+	fallbackAssigns []Assignment
 }
 
 func (b *astBuilder) walkStmts(stmts []*syntax.Stmt) []ScriptEvent {
@@ -197,6 +199,8 @@ func (b *astBuilder) walkStmt(st *syntax.Stmt) []ScriptEvent {
 		for _, arg := range cmd.Args {
 			words = append(words, b.convertWord(arg))
 		}
+		assignments = append(assignments, b.fallbackAssigns...)
+		b.fallbackAssigns = nil
 		out = append(out, ScriptEvent{Kind: EventCommand, Words: words, Redirects: redirs, Assignments: assignments})
 	case *syntax.Subshell:
 		out = append(out, ScriptEvent{Kind: EventSubshellEnter})
@@ -515,6 +519,9 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 					Start: start, End: buf.Len(), Name: p.Param.Value, Fallbacks: fallbackTexts(p), Quoted: inDbl,
 					EachField: p.Param.Value == "@" || indexText(p) == "@",
 				})
+				if values := fallbackTexts(p); values != nil && (p.Exp.Op == syntax.AssignUnset || p.Exp.Op == syntax.AssignUnsetOrNull) {
+					b.fallbackAssigns = append(b.fallbackAssigns, Assignment{Name: p.Param.Value, Words: []Word{{Value: values[0][0]}}})
+				}
 			}
 		}
 		b.scanNode(p)
@@ -554,6 +561,9 @@ func printedTexts(cs *syntax.CmdSubst) (texts [][]string, isAll bool) {
 	syntax.Walk(cs, func(n syntax.Node) bool {
 		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 1 && (call.Args[0].Lit() == "echo" || call.Args[0].Lit() == "printf") {
 			if fields := literalFields(call.Args[1:]); fields != nil {
+				if call.Args[0].Lit() == "printf" {
+					fields = []string{strings.TrimRight(formatPrintf(fields), "\n")}
+				}
 				texts = append(texts, fields)
 				isAll = len(cs.Stmts) == 1 && cs.Stmts[0].Cmd == syntax.Command(call)
 			}

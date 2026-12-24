@@ -258,6 +258,8 @@ type evalState struct {
 	functions        map[string][]ScriptEvent
 	arguments        [][]string
 	activeCalls      []string
+	inputs           []string
+	runsOnOtherHost  bool
 	aliases          map[string]string
 }
 
@@ -350,6 +352,9 @@ func (s *evalState) walkSubstitutions(subs [][]ScriptEvent) {
 }
 
 func (s *evalState) writeTarget(w Word) {
+	if s.runsOnOtherHost {
+		return
+	}
 	if w.HasExpansion || hasExpansionText(w.Value) {
 		s.targetUnresolved = true
 		return
@@ -406,9 +411,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 	if code := prefixCode(s.goos, ev.Words, idx); code != nil {
 		s.judgeShellCode(code)
 	}
-	for _, w := range ev.Words[:min(idx, len(ev.Words))] {
-		s.noteHooksSwitch(w.Value)
-	}
+	s.assignWords(ev.Words[:min(idx, len(ev.Words))])
 	for _, w := range wrappers {
 		s.commands = append(s.commands, w.Value)
 		if w.HasCmdSubst {
@@ -416,6 +419,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		}
 	}
 	if idx >= len(ev.Words) {
+		s.inputs = appendTexts(s.inputs, ev.Redirects)
 		return
 	}
 	cmd := ev.Words[idx]
@@ -428,6 +432,7 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		s.callFunction(cmd.Value, body, args)
 	}
 	name := s.nameCommand(ev.Words[idx:])
+	s.noteRead(name, args, ev.Redirects)
 	switch name {
 	case "git":
 		s.judgeGit(args, false)
@@ -492,14 +497,20 @@ func (s *evalState) judgeCodeCommand(name string, args []Word) bool {
 		s.runsUnseenCode = true
 		s.noteUnread(args)
 		s.judgeCode(joinWords(args, wordValue))
-	case "echo", "printf":
-		s.texts = append(s.texts, strings.ReplaceAll(joinWords(args, wordValue), `\n`, "\n"))
+	case "echo":
+		s.texts = append(s.texts, echoedText(args))
+	case "printf":
+		if len(args) > 1 && args[0].Value == "-v" {
+			s.addValue(args[1].Value, []string{formatPrintf(wordValues(args[2:]))})
+		} else {
+			s.texts = append(s.texts, formatPrintf(wordValues(args)))
+		}
+	case "alias":
+		s.defineShellAliases(args)
 	case "source", ".":
 		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
 	case "set":
-		if i := slices.IndexFunc(args, func(w Word) bool { return w.Value == "--" }); i >= 0 {
-			s.addArguments(args[i+1:])
-		}
+		s.setArguments(args)
 	case "shift":
 		if n := len(s.arguments); n > 0 && len(s.arguments[n-1]) > 0 {
 			s.arguments = append(s.arguments, s.arguments[n-1][1:])
