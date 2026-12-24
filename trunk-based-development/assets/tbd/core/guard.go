@@ -412,6 +412,8 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.judgeShell(args)
 	case "find":
 		s.judgeFind(args)
+	case "fd", "fdfind":
+		s.judgeFd(args)
 	case "xargs":
 		s.runsUnseenCode = true
 		s.judgeXargs(args)

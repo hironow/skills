@@ -1,17 +1,102 @@
 package core
 
 import (
+	"path"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
 const (
+	patFdValue        = `^-([edEtcjSo]|-(extension|type|max-depth|min-depth|exact-depth|exclude|color|threads|size|owner|changed-within|changed-before|format|base-directory|search-path|max-results|path-separator|batch-size))$`
 	patLsFilesValue   = `^-(x|X|-exclude|-exclude-from|-exclude-per-directory|-with-tree|-format)$`
 	patLsFilesChanged = `^-[a-z]*[modku]|^--(modified|others|deleted|unmerged|killed)`
 	patSearchValue    = `^-([a-zA-Z]*[ABCm]|-(max-count|context|after-context|before-context|include|exclude|exclude-dir|glob|type))$`
 	patSearchesFor    = `^-([a-zA-Z]*[ef]|-(regexp|file)(=.*)?)$`
 	patSearchCounts   = `^-([a-zA-Z]*[cqlL]|-(count|quiet|silent|files-with.*))$`
 )
+
+// judgeFd judges the command that fd runs on the files it finds, or lists them.
+// fd skips hidden names unless it searches inside one.
+func (s *evalState) judgeFd(args []Word) {
+	var command []Word
+	runs := slices.IndexFunc(args, func(w Word) bool {
+		return w.Value == "-x" || w.Value == "-X" || w.Value == "--exec" || w.Value == "--exec-batch"
+	})
+	if runs >= 0 {
+		var size int
+		command, size = foundCommand(args[runs+1:])
+		s.judgeRunCommand(command)
+		args = slices.Concat(args[:runs], args[runs+1+size:])
+		if !slices.ContainsFunc(command, func(w Word) bool { return regexp.MustCompile(`\{[/.]*\}`).MatchString(w.Value) }) {
+			command = append(slices.Clip(command), Word{Value: "{}", Source: "{}"})
+		}
+	}
+	flags, operands := splitFlags(args, patFdValue)
+	starts := operands[min(1, len(operands)):]
+	if len(starts) == 0 {
+		starts = []Word{{Value: "."}}
+	}
+	seesHidden := anyLineMatches(flags, `^-[a-zA-Z]*[Hu]|^--(hidden|unrestricted)$`)
+	for _, start := range starts {
+		s.runsUnseenCode = s.runsUnseenCode || start.HasExpansion && !s.onlyReads(command)
+		for _, file := range s.railsBelow(start) {
+			below := strings.TrimPrefix(file.path, start.Value)
+			switch {
+			case !s.spend(judgeCost):
+				return
+			case !seesHidden && strings.Contains(below, "/."), !fdFinds(args, flags, operands, file):
+			case command == nil:
+				s.list(file.path)
+			default:
+				s.judgeCommandOn(command, file.path)
+			}
+		}
+	}
+}
+
+// fdFinds reports whether the pattern and the filters of fd let a file through.
+func fdFinds(args []Word, flags []string, operands []Word, file foundFile) bool {
+	name := path.Base(file.path)
+	for i, a := range args {
+		value := args[min(i+1, len(args)-1)].Value
+		switch a.Value {
+		case "-e", "--extension":
+			if path.Ext(name) != "."+strings.TrimPrefix(value, ".") {
+				return false
+			}
+		case "-t", "--type":
+			if (value == "d" || value == "directory") != file.isDir {
+				return false
+			}
+		case "-d", "--max-depth":
+			if depth, err := strconv.Atoi(value); err == nil && file.depth > depth {
+				return false
+			}
+		case "-E", "--exclude":
+			if slices.ContainsFunc(strings.Split(file.path, "/"), func(part string) bool {
+				matches, isExact := matchesPattern(value, part, false)
+				return matches && isExact
+			}) {
+				return false
+			}
+		}
+	}
+	if len(operands) == 0 || operands[0].HasExpansion {
+		return true
+	}
+	pattern, text := operands[0].Value, name
+	if slices.Contains(flags, "-p") || slices.Contains(flags, "--full-path") {
+		text = file.path
+	}
+	if slices.Contains(flags, "-g") || slices.Contains(flags, "--glob") {
+		matches, _ := matchesPattern(pattern, text, true)
+		return matches
+	}
+	re, err := regexp.Compile("(?i)" + pattern)
+	return err != nil || re.MatchString(text)
+}
 
 // listTrackedFiles lists the guard rails that git ls-files prints.
 func (s *evalState) listTrackedFiles(args []Word) {

@@ -69,3 +69,18 @@ func TestDecideGuardKnowsWhatAListOfFilesHolds(t *testing.T) {
 		{`find . -name '*.yaml' | grep -v '/\.' | xargs sed -i s/a/b/`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsWhatFdReaches(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`fd . .githooks -x rm`, DecisionAsk},
+		{`fd -H pre-push -X rm`, DecisionAsk},
+		{`fd --hidden -e yaml -x sed -i s/a/b/ {}`, DecisionAsk},
+		{`fd -uu pre-push | xargs rm`, DecisionAsk},
+
+		{`fd pre-push -X rm`, DecisionAllow},
+		{`fd -e yaml -x sed -i s/a/b/`, DecisionAllow},
+		{`fd -H -e md -x sed -i s/a/b/`, DecisionAllow},
+		{`fd . .githooks -x cat`, DecisionAllow},
+		{`fd -H pre-push`, DecisionAllow},
+	})
+}
