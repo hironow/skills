@@ -64,3 +64,60 @@ func TestDecideGuardReadsEscapesInQuotes(t *testing.T) {
 		{`git commit -m $'it\'s done\n\nRefs #1'`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsWhatAPatternCanName(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`rm .gith*/pre-push`, DecisionAsk},
+		{`rm .githook?/pre-push`, DecisionAsk},
+		{`rm .git[a-z]ooks/pre-push`, DecisionAsk},
+		{`rm -rf .g*`, DecisionAsk},
+		{`rm -rf .??*`, DecisionAsk},
+		{`rm -rf ./.*`, DecisionAsk},
+		{`rm -rf /repo/.*`, DecisionAsk},
+		{`rm .git/h*/pre-push`, DecisionAsk},
+		{`rm .git/hook[s]/pre-push`, DecisionAsk},
+		{`rm .gi?/conf*`, DecisionAsk},
+		{`rm .tbd/*`, DecisionAsk},
+		{`rm .tbd/*.lock`, DecisionAsk},
+		{`rm -rf .github/*`, DecisionAsk},
+		{`sed -i s/a/b/ .github/work*/ci.yaml`, DecisionAsk},
+		{`mv .gith* /tmp`, DecisionAsk},
+		{`cp /tmp/x .cl*/settings.json`, DecisionAsk},
+		{`cp -r /tmp/new/.g* .`, DecisionAsk},
+		{`echo x > .gith*/pre-push`, DecisionAsk},
+		{`cd .github; rm w*/ci.yaml`, DecisionAsk},
+		{`cd .gith*; rm pre-push`, DecisionAsk},
+		{`d='.gith*'; rm $d/pre-push`, DecisionAsk},
+		{`shopt -s extglob; rm @(.githooks|x)/pre-push`, DecisionAsk},
+		{`shopt -s extglob; rm .!(x)/pre-push`, DecisionAsk},
+		{`shopt -s extglob; rm -rf .github/!(x)`, DecisionAsk},
+		{`shopt -s dotglob; rm -rf *`, DecisionAsk},
+		{`setopt GLOB_DOTS; rm -rf *`, DecisionAsk},
+		{`rm .git$X/pre-push`, DecisionAsk},
+		{`rm ".tbd/$(cat name)"`, DecisionAsk},
+
+		{`rm docs/*.md; ls .githooks`, DecisionAllow},
+		{`rm -rf build/* dist/ *.log; ls .githooks`, DecisionAllow},
+		{`rm -rf *; cat .githooks/pre-push`, DecisionAllow},
+		{`rm -rf ./*; ls .githooks`, DecisionAllow},
+		{`rm */pre-push`, DecisionAllow},
+		{`shopt -s extglob; rm -rf !(docs); ls .githooks`, DecisionAllow},
+		{`rm .*.swp; ls .githooks`, DecisionAllow},
+		{`rm .tbd/x*; ls .githooks`, DecisionAllow},
+		{`rm .git/*.orig; ls .githooks`, DecisionAllow},
+		{`rm .github/ISSUE_TEMPLATE/*.yaml`, DecisionAllow},
+		{`git add .g*`, DecisionAllow},
+		{`cat .gith*/pre-push > /tmp/a.md`, DecisionAllow},
+		{`cp .gith*/pre-push /tmp/a`, DecisionAllow},
+		{`cp a "/tmp/.$X"`, DecisionAllow},
+		{`cp a "$X/b"`, DecisionAllow},
+		{`rm a$((1+1)); ls .githooks`, DecisionAsk},
+	})
+	for goos, want := range map[string]GuardDecisionKind{"windows": DecisionAsk, "darwin": DecisionAsk, "linux": DecisionAllow} {
+		command := `rm .GITH*/pre-push`
+		in := GuardInput{GOOS: goos, ToolName: "Bash", Command: command, Script: ParseBashScript(command)}
+		if got := DecideGuard(in).Kind; got != want {
+			t.Errorf("%s: DecideGuard(%s) = %s, want %s", goos, command, got, want)
+		}
+	}
+}

@@ -141,7 +141,7 @@ func (s *evalState) writeCopiedNames(target Word, files []Word) {
 			if s.collectOnly {
 				addAncestorDirs(s.goos, s.seenDirs, copied)
 			}
-			if s.repoRoot(copied) != "" && s.isGuardPath(copied) {
+			if s.repoRoot(copied) != "" && s.canBeGuardPath(copied) {
 				s.writesGuardrail = true
 			}
 		}

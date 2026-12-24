@@ -543,12 +543,12 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 		target := b.convertWord(r.Word)
 		switch r.Op {
 		case syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.RdrAll, syntax.AppAll, syntax.RdrInOut:
-			if !target.HasExpansion && !wordIsQuoted(r.Word) && target.Value == "!" {
+			if isOverwriteMark(r.Word) {
 				b.hasUnseenCode = true
 			}
 			out = append(out, Redirect{Target: target, IsWrite: true})
 		case syntax.DplOut:
-			if !target.HasExpansion && !wordIsQuoted(r.Word) && target.Value == "!" {
+			if isOverwriteMark(r.Word) {
 				b.hasUnseenCode = true
 			}
 			if target.HasExpansion || !regexp.MustCompile(patFdDup).MatchString(target.Value) {
@@ -577,6 +577,12 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 		}
 	}
 	return out
+}
+
+// isOverwriteMark reports whether another shell takes the word behind > as a
+// part of the operator: >! in zsh, >? in fish.
+func isOverwriteMark(target *syntax.Word) bool {
+	return target.Lit() == "!" || target.Lit() == "?"
 }
 
 func (b *astBuilder) heredocClosed(r *syntax.Redirect, delim string) bool {
@@ -751,6 +757,10 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 			res.HasOtherExpansion = true
 			res.unknown = append(res.unknown, [2]int{start, buf.Len()})
 		}
+	case *syntax.ExtGlob:
+		res.HasExpansion = true
+		res.HasOtherExpansion = true
+		buf.WriteString(p.Op.String() + p.Pattern.Value + ")")
 	case *syntax.ProcSubst:
 		res.HasExpansion = true
 		res.HasOtherExpansion = true
@@ -780,6 +790,8 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 	default:
 		res.HasExpansion = true
 		res.HasOtherExpansion = true
+		res.unknown = append(res.unknown, [2]int{buf.Len(), buf.Len() + 1})
+		buf.WriteByte('$')
 		b.scanNode(p)
 	}
 }

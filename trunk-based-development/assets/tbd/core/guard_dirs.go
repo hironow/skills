@@ -1,6 +1,9 @@
 package core
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 const maxWorkDirs = 16
 
@@ -55,18 +58,21 @@ func (s *evalState) initCWD(cwd string) {
 func (s *evalState) noteVisit(dir string) {
 	if s.collectOnly {
 		addAncestorDirs(s.goos, s.seenDirs, dir+"/")
-	} else if s.isGuardPath(dir + "/") {
+	} else if s.canBeGuardPath(dir + "/") {
 		s.visitsGuardrail = true
 	}
 }
 
 func (s *evalState) enterDirectory(w Word) {
+	target := slashPath(s.goos, w.Value)
+	dirs := s.all()
 	if w.HasExpansion || hasExpansionText(w.Value) {
+		for _, dir := range dirs {
+			s.noteVisit(resolvePath(s.goos, dir, target))
+		}
 		s.cwdUnresolved = true
 		return
 	}
-	target := slashPath(s.goos, w.Value)
-	dirs := s.all()
 	if isAbsOrTilde(s.goos, target) {
 		dirs = dirs[:1]
 		s.cwdUnresolved = false
@@ -103,10 +109,6 @@ func (s *evalState) writeTarget(w Word) {
 	if s.runsOnOtherHost {
 		return
 	}
-	if w.HasExpansion || hasExpansionText(w.Value) {
-		s.targetUnresolved = true
-		return
-	}
 	target := slashPath(s.goos, w.Value)
 	dirs := s.all()
 	if isAbsOrTilde(s.goos, target) {
@@ -114,13 +116,14 @@ func (s *evalState) writeTarget(w Word) {
 	} else if s.cwdUnresolved {
 		s.targetUnresolved = true
 	}
+	s.targetUnresolved = s.targetUnresolved || w.HasExpansion && !hasPattern(w.Value) || strings.ContainsAny(w.Value, "${")
 	for _, dir := range dirs {
 		resolved := resolvePath(s.goos, dir, target)
 		if s.collectOnly {
 			addAncestorDirs(s.goos, s.seenDirs, resolved)
 			continue
 		}
-		if s.isGuardPath(resolved) {
+		if s.canBeGuardPath(resolved) {
 			s.writesGuardrail = true
 		}
 		if isNonDataPath(s.goos, resolved) {

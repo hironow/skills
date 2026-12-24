@@ -448,6 +448,8 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 		s.unknownNames[anyName] = true
 	case "set":
 		s.setArguments(args, isCertain)
+	case "shopt", "setopt":
+		s.noteGlobOptions(args)
 	case "shift":
 		s.shiftArguments(args, isCertain)
 	case "return":

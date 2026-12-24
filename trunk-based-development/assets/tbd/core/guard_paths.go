@@ -19,6 +19,8 @@ type guardPaths struct {
 	dotGitDirs map[string]bool
 	guardPath  *regexp.Regexp
 	worktree   *regexp.Regexp
+
+	matchesDots bool
 }
 
 func newGuardPaths(goos string, dotGitDirs map[string]bool) guardPaths {
@@ -154,13 +156,17 @@ func (g guardPaths) repoRoot(p string) string {
 }
 
 func (g guardPaths) isGuardPath(p string) bool {
-	rel := p
+	return g.guardPath.MatchString(g.inRepo(p))
+}
+
+// inRepo returns a path as it stands in its repository.
+func (g guardPaths) inRepo(p string) string {
 	if isAbsPath(g.goos, p) {
 		if root := g.repoRoot(p); root != "" {
-			rel = strings.TrimPrefix(p, strings.TrimSuffix(root, "/")+"/")
+			return strings.TrimPrefix(p, strings.TrimSuffix(root, "/")+"/")
 		}
 	}
-	return g.guardPath.MatchString(rel)
+	return p
 }
 
 func isNonDataPath(goos, resolved string) bool {
