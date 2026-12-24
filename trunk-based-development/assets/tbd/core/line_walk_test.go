@@ -46,13 +46,14 @@ func (w *lineWalk) play() {
 	for i := range w.changes {
 		w.changes[i] = walkedChange{patch: "p" + strconv.Itoa(i), needsApproval: w.rng.IntN(4) == 0}
 	}
-	for range 2000 {
+	for step := 0; step < 2000 && w.landed < len(w.changes); step++ {
 		w.now += int64(w.rng.IntN(60))
+		queued := w.queued()
 		for i := range w.changes {
 			if c := &w.changes[i]; c.place == "waiting" {
-				w.line, c.number, _ = w.line.Join(c.patch, "", w.now, w.queued())
+				w.line, c.number, _ = w.line.Join(c.patch, "", w.now, queued)
 			} else {
-				w.line = w.line.Renew(c.number, c.sha, w.now, w.queued())
+				w.line = w.line.Renew(c.number, c.sha, w.now, queued)
 			}
 		}
 		w.command()
