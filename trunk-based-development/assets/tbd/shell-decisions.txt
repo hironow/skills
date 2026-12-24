@@ -626,3 +626,17 @@ terminal_follow.go	terminal.follow	if t.changedSince(sub)	nesting	compares two a
 terminal_follow.go	terminal.follow	stuck.SHA != "" && t.stopWaiting(sub)	branch	an empty commit means that nothing is stuck, and core tells what became of the submission
 terminal_follow.go	terminal.follow	t.changedSince(sub)	branch	compares two answers of core
 terminal_follow.go	terminal.stopWaiting	fate == core.FateWaits	branch	core tells what became of the submission
+upgrade_files.go	managedTree	len(status.stdout) > 0	branch	I/O guard: git can undo an upgrade only in a checkout without uncommitted work
+upgrade_files.go	mergeTexts	res.exitCode < 128	branch	process adapter: git merge-file exits with the number of conflicts, and with 128 or more when it failed
+upgrade_files.go	mergeTexts	res.exitCode > 0	branch	process adapter: git merge-file exits with the number of conflicts, and with 128 or more when it failed
+upgrade_files.go	mergeTexts	res.exitCode > 0 && res.exitCode < 128	branch	process adapter: git merge-file exits with the number of conflicts, and with 128 or more when it failed
+upgrade_files.go	settleUpgrade	!clean	branch	process adapter: the 3-way file merge left conflict markers, so the change becomes the conflict it is
+upgrade_files.go	settleUpgrade	c.Action == core.UpgradeMerge	branch	I/O order: runs the 3-way file merge only for the files that core.PlanUpgrade wants merged
+upgrade_files.go	settleUpgrade	c.Action == core.UpgradeWrite	branch	filesystem adapter: looks for an untracked file only where core.PlanUpgrade wants to write a new one
+upgrade_files.go	settleUpgrade	c.Action == core.UpgradeWrite && !tracked	branch	filesystem adapter: looks for an untracked file only where core.PlanUpgrade wants to write a new one
+upgrade_files.go	settleUpgrade	if !clean	nesting	process adapter: the 3-way file merge left conflict markers, so the change becomes the conflict it is
+upgrade_files.go	settleUpgrade	switch	nesting	filesystem adapter: goes through the changes that core.PlanUpgrade decided
+upgrade_files.go	writeUpgrade	c.Action == core.UpgradeDelete	branch	filesystem adapter: writes or removes a file as core.PlanUpgrade decided
+upgrade_files.go	writeUpgrade	c.Action == core.UpgradeWrite	branch	filesystem adapter: writes or removes a file as core.PlanUpgrade decided
+upgrade_files.go	writeUpgrade	c.Merged != nil	branch	filesystem adapter: writes or removes a file as core.PlanUpgrade decided
+upgrade_files.go	writeUpgrade	switch	nesting	filesystem adapter: writes or removes a file as core.PlanUpgrade decided

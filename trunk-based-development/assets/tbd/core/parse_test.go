@@ -646,3 +646,28 @@ func TestParsersRefuseHalfAnAnswer(t *testing.T) {
 		t.Errorf("a short sha: got %q", got)
 	}
 }
+
+func TestParseGitTreeZ(t *testing.T) {
+	raw := "100755 blob aa\t.tbd/bin/tbd\x00160000 commit bb\tsub\x00120000 blob cc\ta b\tc\x00"
+	want := []GitBlob{{Path: ".tbd/bin/tbd", Mode: "100755", Object: "aa"}, {Path: "a b\tc", Mode: "120000", Object: "cc"}}
+	if got := ParseGitTreeZ([]byte(raw)); !slices.Equal(got, want) {
+		t.Errorf("ParseGitTreeZ = %+v", got)
+	}
+	if got := ParseGitTreeZ(nil); got != nil {
+		t.Errorf("ParseGitTreeZ of an empty tree = %+v", got)
+	}
+}
+
+func TestParseGitBatch(t *testing.T) {
+	blobs := []GitBlob{{Path: "a", Mode: "100644", Object: "aa"}, {Path: "empty", Mode: "100644", Object: "bb"}, {Path: "c", Mode: "100755", Object: "cc"}}
+	raw := "aa blob 6\none\n2\n\nbb blob 0\n\ncc blob 1\nx\n"
+	got, err := ParseGitBatch([]byte(raw), blobs)
+	if err != nil || len(got) != 3 || string(got["a"].Data) != "one\n2\n" || len(got["empty"].Data) != 0 || string(got["c"].Data) != "x" || got["c"].Mode != "100755" {
+		t.Errorf("ParseGitBatch = %q, %v", got, err)
+	}
+	for name, raw := range map[string]string{"cut off": raw[:len(raw)-2], "missing": "aa missing\n", "another object": "ff blob 1\nx\n", "nothing": "", "a bad size": "aa blob -1\nx\n"} {
+		if _, err := ParseGitBatch([]byte(raw), blobs); err == nil {
+			t.Errorf("accepted an answer that is %s", name)
+		}
+	}
+}

@@ -235,6 +235,36 @@ func ParseGitNumstatZ(raw []byte) []NumstatEntry {
 	return out
 }
 
+// GitBlob is a file in a commit; a submodule is none.
+type GitBlob struct{ Path, Mode, Object string }
+
+// ParseGitTreeZ reads the output of `git ls-tree -z`.
+func ParseGitTreeZ(raw []byte) []GitBlob {
+	var blobs []GitBlob
+	for _, record := range ParseNULStrings(raw) {
+		info, path, _ := strings.Cut(record, "\t")
+		if fields := strings.Fields(info); len(fields) == 3 && fields[1] == "blob" {
+			blobs = append(blobs, GitBlob{Path: path, Mode: fields[0], Object: fields[2]})
+		}
+	}
+	return blobs
+}
+
+// ParseGitBatch reads what `git cat-file --batch` answers when it is asked for blobs in turn.
+func ParseGitBatch(raw []byte, blobs []GitBlob) (map[string]TreeFile, error) {
+	files := make(map[string]TreeFile, len(blobs))
+	for _, blob := range blobs {
+		header, rest, _ := bytes.Cut(raw, []byte("\n"))
+		size, err := strconv.Atoi(strings.TrimPrefix(string(header), blob.Object+" blob "))
+		if err != nil || size < 0 || size >= len(rest) {
+			return nil, fmt.Errorf("git cat-file --batch: %s を読み切れない", blob.Path)
+		}
+		files[blob.Path] = TreeFile{Data: rest[:size:size], Mode: blob.Mode}
+		raw = rest[size+1:]
+	}
+	return files, nil
+}
+
 func ParseGitChangedFilesZ(raw []byte) (all, deleted []string) {
 	tokens := bytes.Split(raw, []byte{0})
 	for i := 0; i+1 < len(tokens); i += 2 {
