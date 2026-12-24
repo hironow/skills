@@ -559,7 +559,7 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 			if isOverwriteMark(r.Word) {
 				b.hasUnseenCode = true
 			}
-			out = append(out, Redirect{Target: target, IsWrite: true})
+			out = append(out, Redirect{Target: target, IsWrite: true, appends: r.Op == syntax.AppOut || r.Op == syntax.AppAll, isErrorOutput: r.N != nil && r.N.Value != "1"})
 		case syntax.DplOut:
 			if isOverwriteMark(r.Word) {
 				b.hasUnseenCode = true
@@ -580,6 +580,10 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 			if r.Hdoc != nil {
 				at := byteRange{r.Hdoc.Pos().Offset(), min(r.Hdoc.End().Offset(), uint(len(b.src)))}
 				text := Redirect{Text: b.src[at.start:at.end]}
+				if !wordIsQuoted(r.Word) {
+					text.Text = unescapeHeredoc(text.Text)
+					text.heredoc = b.convertHeredoc(r.Hdoc)
+				}
 				if !b.isInner {
 					text.at = at
 				}
@@ -589,12 +593,35 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 			if code, ok := inputCode(r.Word); ok {
 				output := Expansion{End: len("$()"), Name: outputName(b.printStmts(code)), Quoted: true, isOutput: true}
 				out = append(out, Redirect{Target: Word{Value: "$()", HasExpansion: true, Expansions: []Expansion{output}}, IsHereString: true})
+			} else {
+				out = append(out, Redirect{Target: target, isInputFile: true})
 			}
 		case syntax.WordHdoc:
 			out = append(out, Redirect{Target: target, Text: target.Value, IsHereString: true, at: target.at})
 		}
 	}
 	return out
+}
+
+// convertHeredoc reads the text that a here-document has when the shell fills in
+// its variables.
+func (b *astBuilder) convertHeredoc(text *syntax.Word) Word {
+	inner := &astBuilder{src: b.src, printer: b.printer, isInner: true, namesOnly: true}
+	var buf strings.Builder
+	var res Word
+	for _, part := range text.Parts {
+		if lit, ok := part.(*syntax.Lit); ok {
+			buf.WriteString(unescapeHeredoc(lit.Value))
+			continue
+		}
+		inner.appendWordPart(part, true, &buf, &res)
+	}
+	res.Value = buf.String()
+	return res
+}
+
+func unescapeHeredoc(text string) string {
+	return strings.NewReplacer(`\\`, `\`, `\$`, "$", "\\`", "`", "\\\n", "").Replace(text)
 }
 
 // inputCode returns the commands of < <(commands).

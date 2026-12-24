@@ -1,0 +1,145 @@
+package core
+
+import (
+	"path"
+	"slices"
+	"strings"
+)
+
+// writtenFiles keeps the texts that the script writes into files, by path.
+type writtenFiles struct {
+	texts     map[string][]string
+	isRunning map[string]bool
+}
+
+func newWrittenFiles() writtenFiles {
+	return writtenFiles{map[string][]string{}, map[string]bool{}}
+}
+
+// filePaths returns the paths that a word can name. One with an unknown part
+// stands for itself, so that the same word finds the file again.
+func (s *evalState) filePaths(w Word) []string {
+	var paths []string
+	for _, dir := range s.all() {
+		file := resolvePath(s.goos, dir, slashPath(s.goos, w.Value))
+		if len(file) > 2 && s.goos == "windows" && file[0] == '/' && file[2] == '/' {
+			file = file[1:2] + ":" + file[2:]
+		}
+		if ignoresCase(s.goos) {
+			file = strings.ToLower(file)
+		}
+		if !slices.Contains(paths, file) {
+			paths = append(paths, file)
+		}
+	}
+	return paths
+}
+
+// keepWritten moves what was printed since then into the files that the
+// redirects name. A command that prints nothing itself passes its input on.
+func (s *evalState) keepWritten(redirects []Redirect, since int, isCertain bool) {
+	files := outputFiles(redirects)
+	if len(files) == 0 {
+		return
+	}
+	texts := slices.Clone(s.printed[since:])
+	if len(texts) == 0 {
+		texts = slices.Clone(s.inputs)
+	}
+	s.printed = s.printed[:since]
+	for _, r := range files {
+		s.writeTexts(r.Target, texts, isCertain && !r.appends)
+	}
+}
+
+func outputFiles(redirects []Redirect) []Redirect {
+	var files []Redirect
+	for _, r := range redirects {
+		if r.IsWrite && !r.isErrorOutput && r.Target.Value != "/dev/stdout" {
+			files = append(files, r)
+		}
+	}
+	return files
+}
+
+func (s *evalState) writeTexts(file Word, texts []string, replaces bool) {
+	for _, name := range s.filePaths(file) {
+		old := s.written.texts[name]
+		if replaces && s.codeDepth == 0 {
+			old = nil
+		}
+		if s.spend(len(old) + len(texts)) {
+			s.written.texts[name] = slices.Concat(old, texts)
+		}
+	}
+}
+
+// textsIn returns what a file can hold: each text that went into it, and all
+// of them in a row.
+func (s *evalState) textsIn(file Word) []string {
+	var texts []string
+	for _, name := range s.filePaths(file) {
+		parts := s.written.texts[name]
+		if len(parts) > 1 {
+			parts = append(slices.Clip(parts), strings.Join(parts, ""))
+		}
+		for _, text := range parts {
+			if text != "" && s.spend(len(text)) {
+				texts = append(texts, text)
+			}
+		}
+	}
+	return texts
+}
+
+// runFile judges a script that the command itself wrote before it runs it.
+func (s *evalState) runFile(file Word, args []Word, isSameShell bool) {
+	name := s.filePaths(file)[0]
+	if s.written.isRunning[name] {
+		return
+	}
+	s.written.isRunning[name] = true
+	for _, text := range s.textsIn(file) {
+		first, _, _ := strings.Cut(text, "\n")
+		switch {
+		case strings.HasPrefix(first, "#!") && !strings.Contains(first, "sh"):
+		case !isSameShell:
+			s.judgeShellCode([]Word{{Value: text}}, args...)
+		case len(args) == 0:
+			s.judgeCode(text)
+		default:
+			outer := s.current[argumentList]
+			s.replaceArguments([][]string{wordValues(args)}, true)
+			s.judgeCode(text)
+			s.setCurrent(argumentList, outer, false)
+		}
+	}
+	s.written.isRunning[name] = false
+}
+
+// passFilesOn follows the texts of written files through a command: one that
+// prints its files, copies them, or writes its input.
+func (s *evalState) passFilesOn(name string, args []Word, redirects []Redirect) {
+	switch name {
+	case "cat", "head", "tail", "tac", "nl", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "sort", "uniq", "cut", "envsubst":
+		for _, f := range operands(args) {
+			for _, text := range s.textsIn(f) {
+				s.print(text)
+			}
+		}
+	case "tee":
+		appends := slices.ContainsFunc(args, func(w Word) bool { return w.Value == "-a" || w.Value == "--append" })
+		for _, f := range operands(args) {
+			s.writeTexts(f, appendTexts(s.inputs, redirects), !appends)
+		}
+	case "cp", "mv", "ln", "install":
+		files := operands(args)
+		for _, f := range files[:max(0, len(files)-1)] {
+			target := files[len(files)-1]
+			texts := s.textsIn(f)
+			s.writeTexts(target, texts, false)
+			target.Value += "/" + path.Base(slashPath(s.goos, f.Value))
+			s.writeTexts(target, texts, false)
+		}
+	}
+}

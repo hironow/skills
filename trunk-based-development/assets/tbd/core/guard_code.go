@@ -55,6 +55,7 @@ func (s *evalState) judgeTrap(code []Word) {
 
 // fillXargs returns the command that xargs runs when it reads text.
 func fillXargs(command []Word, text string) []Word {
+	text = strings.TrimRight(text, "\n")
 	if i := slices.IndexFunc(command, func(w Word) bool { return strings.Contains(w.Value, "{}") }); i >= 0 {
 		filled := slices.Clone(command)
 		filled[i].Value = strings.ReplaceAll(filled[i].Value, "{}", text)
@@ -159,7 +160,7 @@ func (s *evalState) judgeShell(args []Word) {
 		s.judgeShellCode(code, operands[min(1, len(operands)):]...)
 	}
 	valueNext := false
-	for _, a := range args {
+	for i, a := range args {
 		if valueNext {
 			valueNext = false
 			continue
@@ -181,6 +182,7 @@ func (s *evalState) judgeShell(args []Word) {
 		case len(v) >= 1 && (v[0] == '-' || v[0] == '+'):
 		default:
 			s.readsCode = s.readsCode || isProcessSubstitution(a)
+			s.runFile(a, args[i+1:], false)
 			return
 		}
 	}

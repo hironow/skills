@@ -14,12 +14,13 @@ type openPart struct {
 	changes int
 	inputs  int
 	printed int
+	outputs []Redirect
 }
 
 func (s *evalState) walkEvents(events []ScriptEvent) {
 	var open []openPart
 	enter := func() {
-		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed)})
+		open = append(open, openPart{s.workDirs, nil, len(s.traps), len(s.journal), len(s.inputs), len(s.printed), nil})
 	}
 	leave := func() openPart {
 		last := open[len(open)-1]
@@ -58,8 +59,11 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		case EventInput:
 			enter()
 			s.judgeCommand(ev)
+			open[len(open)-1].outputs = s.knownOutputs(ev.Redirects)
 		case EventInputEnd:
-			s.inputs = s.inputs[:leave().inputs]
+			part := leave()
+			s.inputs = s.inputs[:part.inputs]
+			s.keepWritten(part.outputs, part.printed, false)
 		case EventBranchEnter:
 			enter()
 		case EventElse:
@@ -71,6 +75,18 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.endBranch(leave(), ev.isFinal)
 		}
 	}
+}
+
+// knownOutputs returns the redirects of a group of commands that write files,
+// with the values that their targets have in front of it.
+func (s *evalState) knownOutputs(redirects []Redirect) []Redirect {
+	files := outputFiles(redirects)
+	for i, r := range files {
+		if filled := newValueForms([]Word{r.Target}, s.valuesOf).fill([]Word{r.Target}, 0); len(filled) > 0 {
+			files[i].Target = filled[0]
+		}
+	}
+	return files
 }
 
 // print keeps a text that a command prints, or gets as its input.
@@ -86,7 +102,7 @@ func (s *evalState) keepOutput(name string, texts []string) {
 		return
 	}
 	s.setCurrent(name, nil, false)
-	for _, text := range append(slices.Clip(texts), strings.Join(texts, "\n")) {
+	for _, text := range append(slices.Clip(texts), strings.Join(texts, "")) {
 		if text = strings.TrimRight(text, "\n"); text != "" {
 			s.keepValue(name, []string{text})
 		}

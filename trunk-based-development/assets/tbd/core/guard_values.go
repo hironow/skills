@@ -68,6 +68,7 @@ func (s *evalState) judgeCommand(ev ScriptEvent) {
 	for _, a := range ev.Assignments {
 		s.assign(a)
 	}
+	ev.Redirects = s.fillHeredocs(ev.Redirects)
 	words := slices.Clone(ev.Words)
 	for _, r := range ev.Redirects {
 		words = append(words, r.Target)
@@ -96,7 +97,8 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 				if r.IsHereString {
 					text = target.Value
 				}
-				filled.Redirects = append(filled.Redirects, Redirect{Target: target, IsWrite: r.IsWrite, Text: text})
+				r.Target, r.Text = target, text
+				filled.Redirects = append(filled.Redirects, r)
 			}
 		}
 		s.workDirs = start
@@ -108,6 +110,24 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 		end = end.or(s.workDirs)
 	}
 	s.workDirs = end
+}
+
+// fillHeredocs adds the texts that here-documents have with the values of their
+// variables. Not all combinations are read, but each value is.
+func (s *evalState) fillHeredocs(redirects []Redirect) []Redirect {
+	for _, r := range slices.Clip(redirects) {
+		forms := newValueForms([]Word{r.heredoc}, s.valuesOf)
+		forms.isAll = false
+		for round := range forms.most {
+			if !s.spend(judgeCost + forms.sizeOf([]Word{r.heredoc}, round)) {
+				return redirects
+			}
+			for _, w := range forms.fill([]Word{r.heredoc}, round) {
+				redirects = append(slices.Clip(redirects), Redirect{Text: w.Value})
+			}
+		}
+	}
+	return redirects
 }
 
 // noteFilledText hands to the line rules the words that only they judge.
@@ -331,6 +351,7 @@ type valueForms struct {
 	counts map[string]int
 	names  []string
 	rounds int
+	most   int
 	isAll  bool
 }
 
@@ -353,13 +374,12 @@ func newValueForms(words []Word, valuesOf func(Expansion) [][]string) valueForms
 	}
 	f.names = slices.Sorted(maps.Keys(f.counts))
 	f.rounds = 1
-	most := 0
 	for _, n := range f.counts {
-		most = max(most, n)
+		f.most = max(f.most, n)
 		f.rounds = min(f.rounds*n, maxCombinations+1)
 	}
 	if f.rounds > maxCombinations {
-		f.rounds, f.isAll = most, false
+		f.rounds, f.isAll = f.most, false
 	}
 	return f
 }

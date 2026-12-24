@@ -40,11 +40,15 @@ type Word struct {
 }
 
 type Redirect struct {
-	Target       Word
-	IsWrite      bool
-	Text         string
-	IsHereString bool
-	at           byteRange
+	Target        Word
+	appends       bool
+	isErrorOutput bool
+	isInputFile   bool
+	heredoc       Word
+	IsWrite       bool
+	Text          string
+	IsHereString  bool
+	at            byteRange
 }
 
 type EventKind int
@@ -285,6 +289,7 @@ type evalState struct {
 	readsPatch       bool
 	texts            []string
 	printed          []string
+	written          writtenFiles
 	codeDepth        int
 	codeBytes        int
 	xargsCommands    [][]Word
@@ -309,6 +314,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 	return &evalState{
 		guardPaths:     newGuardPaths(in.GOOS, in.DotGitDirs),
 		variableNames:  newVariableNames(),
+		written:        newWrittenFiles(),
 		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
 		remoteBranches: in.RemoteBranches,
 		collectOnly:    collectOnly,
@@ -336,7 +342,23 @@ func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
 	return true
 }
 
+// judgeOnce judges a command whose values are filled in, and keeps what it
+// prints into a file.
 func (s *evalState) judgeOnce(ev ScriptEvent) {
+	printed := len(s.printed)
+	ev.Redirects = slices.Clone(ev.Redirects)
+	for i, r := range ev.Redirects {
+		if r.isInputFile {
+			ev.Redirects[i].Text = strings.Join(s.textsIn(r.Target), "\n")
+		}
+	}
+	s.judgeFilled(ev)
+	if ev.Kind != EventInput {
+		s.keepWritten(ev.Redirects, printed, ev.isCertain)
+	}
+}
+
+func (s *evalState) judgeFilled(ev ScriptEvent) {
 	for _, r := range ev.Redirects {
 		if r.IsWrite {
 			s.writeTarget(r.Target)
@@ -374,6 +396,10 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 	name := s.nameCommand(ev.Words[idx:])
 	s.noteSetNames(name, args)
 	s.noteRead(name, args, ev.Redirects)
+	s.passFilesOn(name, args, ev.Redirects)
+	if strings.Contains(cmd.Value, "/") {
+		s.runFile(cmd, args, false)
+	}
 	switch name {
 	case "git":
 		s.judgeGit(args, false)
@@ -439,7 +465,7 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 		s.unknownNames[anyName] = s.unknownNames[anyName] || slices.ContainsFunc(args, func(w Word) bool { return w.HasExpansion })
 		s.judgeCode(joinWords(args, wordValue))
 	case "echo":
-		s.print(echoedText(args))
+		s.print(echoedText(args) + "\n")
 	case "printf":
 		if len(args) > 1 && args[0].Value == "-v" {
 			s.addValue(args[1].Value, []string{formatPrintf(wordValues(args[2:]))})
@@ -450,6 +476,9 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 		s.defineShellAliases(args)
 	case "source", ".":
 		s.readsCode = s.readsCode || len(args) > 0 && isProcessSubstitution(args[0])
+		if len(args) > 0 {
+			s.runFile(args[0], args[1:], true)
+		}
 		s.unknownNames[anyName] = true
 	case "set":
 		s.setArguments(args, isCertain)
