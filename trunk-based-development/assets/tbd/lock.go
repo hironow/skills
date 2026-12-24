@@ -8,7 +8,7 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-const lockRelPath = ".tbd/tbd.lock"
+const lockRelPath = core.LockPath
 
 func loadLock(repoRoot string) (core.Lock, error) {
 	data, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(lockRelPath))) //nolint:gosec // G304: fixed repo-relative lock path

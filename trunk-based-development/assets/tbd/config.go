@@ -10,7 +10,7 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-const configRelPath = ".tbd/config.yaml"
+const configRelPath = core.ConfigPath
 
 func parseConfigYAML(data []byte) (*core.Config, error) {
 	var raw core.RawConfig

@@ -12,6 +12,9 @@ const (
 	BotUserEmail       = "41898282+github-actions[bot]@users.noreply.github.com"
 	LastGreenRef       = "refs/tbd/last-green"
 	DefaultRunsOn      = "ubuntu-latest"
+	ConfigPath         = ".tbd/config.yaml"
+	LockPath           = ".tbd/tbd.lock"
+	WorkflowsDir       = ".github/workflows/"
 )
 
 type LabelSpec struct {

@@ -19,7 +19,7 @@ inductive Ctx where
 open Term
 open Glossary.Tbd (tbd)
 
-def plan (text : String) : String := s!"tools/tbd-upgrade/upgrade/plan.go#{text}"
+def plan : String → String := tbd "core/upgrade_plan.go"
 
 def terms : List (Entry Term Ctx) := [
   { id := release, label := "リリース", context := .version,
@@ -36,16 +36,16 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [release], assoc := [shim], anchors := [tbd "templates.go" "var managedTemplates"] },
   { id := ownChange, label := "リポジトリ自身の変更", context := .version,
     gloss := "リポジトリのファイルが、使っているリリースの雛形と違うこと。",
-    defDeps := [template], anchors := [plan "case same(ours, base):"] },
+    defDeps := [template], anchors := [plan "case sameFile(ours, base):"] },
   { id := drift, label := "drift", context := .version,
     gloss := "リポジトリの部品が、lock が示すリリースと合わないこと。リポジトリに合わせて直してよい部品の違いは、数えるだけで不合格にしない。",
     defDeps := [lock, template], assoc := [ownChange], anchors := [tbd "core/drift.go" "func EvalDrift("] },
   { id := conflict, label := "競合", context := .version,
     gloss := "リポジトリ自身の変更と新しい雛形を、道具だけでは合わせられないこと。人が決める。",
-    defDeps := [template, ownChange], anchors := [plan "func Conflicts("] },
+    defDeps := [template, ownChange], anchors := [plan "func UpgradeConflicts("] },
   { id := upgrade, label := "版上げ", context := .version,
     gloss := "雛形と lock を、1 つの変更で別のリリースのものに替えること。リポジトリ自身の変更は残す。",
-    defDeps := [release, lock, template, ownChange], assoc := [conflict, drift], anchors := [plan "func Plan("] }
+    defDeps := [release, lock, template, ownChange], assoc := [conflict, drift], anchors := [plan "func PlanUpgrade("] }
 ]
 
 theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)

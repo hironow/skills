@@ -42,8 +42,8 @@
 | lock | `lock` | `trunk-based-development/assets/tbd/core/lock.go` | `type Lock struct {` |
 | 入口の script | `shim` | `trunk-based-development/assets/tbd/templates/shim/tbd` | `missing $lock` |
 | 雛形 | `template` | `trunk-based-development/assets/tbd/templates.go` | `var managedTemplates` |
-| リポジトリ自身の変更 | `ownChange` | `tools/tbd-upgrade/upgrade/plan.go` | `case same(ours, base):` |
+| リポジトリ自身の変更 | `ownChange` | `trunk-based-development/assets/tbd/core/upgrade_plan.go` | `case sameFile(ours, base):` |
 | drift | `drift` | `trunk-based-development/assets/tbd/core/drift.go` | `func EvalDrift(` |
-| 競合 | `conflict` | `tools/tbd-upgrade/upgrade/plan.go` | `func Conflicts(` |
-| 版上げ | `upgrade` | `tools/tbd-upgrade/upgrade/plan.go` | `func Plan(` |
+| 競合 | `conflict` | `trunk-based-development/assets/tbd/core/upgrade_plan.go` | `func UpgradeConflicts(` |
+| 版上げ | `upgrade` | `trunk-based-development/assets/tbd/core/upgrade_plan.go` | `func PlanUpgrade(` |
 

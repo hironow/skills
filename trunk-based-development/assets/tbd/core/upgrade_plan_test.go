@@ -1,0 +1,150 @@
+package core
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestDecide(t *testing.T) {
+	file := func(text string) *TreeFile { return &TreeFile{Data: []byte(text), Mode: "100644"} }
+	tests := []struct {
+		name               string
+		base, ours, theirs *TreeFile
+		want               UpgradeAction
+	}{
+		{"the template did not change and the target did not either", file("a"), file("a"), file("a"), UpgradeKeep},
+		{"the template did not change, so the target's own version stays", file("a"), file("mine"), file("a"), UpgradeKeep},
+		{"the template did not change and the target removed it", file("a"), nil, file("a"), UpgradeKeep},
+		{"the target already has the new version", file("a"), file("b"), file("b"), UpgradeKeep},
+		{"another file that already equals the new template", nil, file("b"), file("b"), UpgradeKeep},
+		{"removed from both", file("a"), nil, nil, UpgradeKeep},
+		{"the target still has the old template", file("a"), file("a"), file("b"), UpgradeWrite},
+		{"a new template", nil, nil, file("b"), UpgradeWrite},
+		{"the new version dropped the template", file("a"), file("a"), nil, UpgradeDelete},
+		{"both changed", file("a"), file("mine"), file("b"), UpgradeMerge},
+		{"the target removed what the new version changed", file("a"), nil, file("b"), UpgradeConflict},
+		{"the new version dropped what the target changed", file("a"), file("mine"), nil, UpgradeConflict},
+		{"another file is where a new template goes", nil, file("mine"), file("b"), UpgradeConflict},
+		{"a symbolic link", file("a"), &TreeFile{Data: []byte("a"), Mode: "120000"}, file("b"), UpgradeConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, reason := decideUpgrade(tt.base, tt.ours, tt.theirs)
+			if got != tt.want {
+				t.Errorf("decideUpgrade = %v, want %v", got, tt.want)
+			}
+			if (reason != "") != (got == UpgradeConflict) {
+				t.Errorf("reason %q with action %v", reason, got)
+			}
+		})
+	}
+}
+
+func TestPlanCoversEveryTemplateOnce(t *testing.T) {
+	files := func(pairs ...string) map[string]TreeFile {
+		m := map[string]TreeFile{}
+		for i := 0; i < len(pairs); i += 2 {
+			m[pairs[i]] = TreeFile{Data: []byte(pairs[i+1]), Mode: "100644"}
+		}
+		return m
+	}
+	changes := PlanUpgrade(
+		files("dropped", "x", "kept", "x", "merged", "x"),
+		files("dropped", "x", "kept", "x", "merged", "mine", "unrelated", "x"),
+		files("added", "new", "kept", "x", "merged", "new"),
+	)
+	var got []string
+	for _, c := range changes {
+		got = append(got, c.Path+":"+c.Action.String())
+	}
+	want := []string{"added:write", "dropped:delete", "kept:keep", "merged:merge"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Plan = %v, want %v", got, want)
+	}
+	if string(changes[0].New.Data) != "new" {
+		t.Errorf("the change carries %q", changes[0].New.Data)
+	}
+}
+
+func TestPlanRemovesWhatV1Left(t *testing.T) {
+	file := func(text string) TreeFile { return TreeFile{Data: []byte(text), Mode: "100644"} }
+	config := file("mode: queue # see .tbd/config.yaml\nrepo_files: ['.tbd/bin/guard.sh', .tbd/bin/lib.sh]\npaths:\n  - .tbd/bin/audit.sh # mine\ncmd: ./.tbd/bin/build.sh\n")
+	templates := map[string]TreeFile{ConfigPath: file("mode: queue\n")}
+	ours := map[string]TreeFile{
+		ConfigPath: config, ".tbd/config": file("v1"), ".tbd/bin/land.sh": file("v1"),
+		".tbd/bin/guard.sh": file("registered"), ".tbd/bin/lib.sh": file("registered"), ".tbd/bin/audit.sh": file("registered"),
+		".tbd/bin/build.sh": file("used"),
+		".tbd/bin/mine.sh":  file("mine"),
+	}
+	var got []string
+	for _, c := range PlanUpgrade(templates, ours, templates) {
+		got = append(got, c.Path+":"+c.Action.String())
+	}
+	want := []string{".tbd/bin/land.sh:delete", ".tbd/config:delete", ".tbd/config.yaml:keep"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Plan = %v, want %v", got, want)
+	}
+}
+
+func TestWhatAPlanLeaves(t *testing.T) {
+	tracked := map[string]TreeFile{".githooks/old": {}}
+	changes := []UpgradeChange{
+		{Path: ".githooks/old", Action: UpgradeWrite},
+		{Path: ".githooks/new", Action: UpgradeWrite},
+		{Path: ".githooks/kept", Action: UpgradeKeep},
+		{Path: ".tbd/flags", Action: UpgradeWrite},
+		{Path: ".tbd/bin/clash", Action: UpgradeConflict},
+	}
+	if got := UpgradeConflicts(changes); !slices.Equal(got, []string{".tbd/bin/clash"}) {
+		t.Errorf("Conflicts = %v", got)
+	}
+	if got := UpgradeNeedsChmod(changes, tracked, "windows"); !slices.Equal(got, []string{".githooks/new"}) {
+		t.Errorf("NeedChmod on Windows = %v", got)
+	}
+	if got := UpgradeNeedsChmod(changes, tracked, "linux"); got != nil {
+		t.Errorf("NeedChmod on Linux = %v", got)
+	}
+	if !UpgradeChanges(changes) || UpgradeChanges([]UpgradeChange{{Action: UpgradeKeep}}) {
+		t.Error("Changes must tell a plan that keeps everything from one that does not")
+	}
+}
+
+func TestExecutable(t *testing.T) {
+	for path, want := range map[string]bool{
+		".tbd/bin/tbd":                     true,
+		".githooks/pre-push":               true,
+		".tbd/config.yaml":                 false,
+		".github/workflows/tbd-queue.yaml": false,
+	} {
+		if got := Executable(path); got != want {
+			t.Errorf("Executable(%q) = %v", path, got)
+		}
+	}
+}
+
+func TestSettings(t *testing.T) {
+	workflow := func(text string) TreeFile { return TreeFile{Data: []byte(text)} }
+	files := map[string]TreeFile{
+		".tbd/config.yaml":                   workflow("version: 2\nmode: direct # no rulesets\n"),
+		".github/workflows/check.yaml":       workflow("jobs:\n  a:\n    runs-on: windows\n"),
+		".github/workflows/tbd-approve.yaml": workflow("jobs:\n  a:\n    runs-on: ubuntu-slim\n"),
+		".github/workflows/tbd-audit.yaml":   workflow("jobs:\n  a:\n    runs-on: [self-hosted, Linux]\n"),
+		".github/workflows/tbd-queue.yaml":   workflow("jobs:\n  a:\n    runs-on: other\n"),
+	}
+	got, err := ReadInitSettings(files)
+	if err != nil || got != (InitSettings{Mode: "direct", RunsOn: "[self-hosted, Linux]", LightRunsOn: "ubuntu-slim"}) {
+		t.Errorf("ReadInitSettings = %+v, %v", got, err)
+	}
+	files[".tbd/config.yaml"] = workflow("version: 2\nmode: queue\n")
+	delete(files, ".github/workflows/tbd-audit.yaml")
+	delete(files, ".github/workflows/tbd-queue.yaml")
+	delete(files, ".github/workflows/tbd-approve.yaml")
+	got, err = ReadInitSettings(files)
+	if err != nil || got != (InitSettings{Mode: "queue", RunsOn: "ubuntu-latest", LightRunsOn: "ubuntu-latest"}) {
+		t.Errorf("ReadInitSettings without tbd workflows = %+v, %v", got, err)
+	}
+	files[".tbd/config.yaml"] = workflow("version: 2\n")
+	if _, err := ReadInitSettings(files); err == nil {
+		t.Error("a config without a mode must be refused")
+	}
+}

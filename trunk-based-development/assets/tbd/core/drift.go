@@ -52,14 +52,14 @@ func EvalDrift(in DriftInput) DriftResult {
 		}
 	}
 	if !in.LockValid {
-		add("MISSING", ".tbd/tbd.lock", true)
+		add("MISSING", LockPath, true)
 	} else if in.BinaryVersion != "" && in.BinaryVersion != "dev" && in.LockVersion != in.BinaryVersion {
 		add("OUTDATED", in.LockVersion+" "+in.BinaryVersion, true)
 	}
 	if in.ConfigMissing {
-		add("MISSING", ".tbd/config.yaml", true)
+		add("MISSING", ConfigPath, true)
 	} else if in.ConfigInvalid {
-		add("CHANGED", ".tbd/config.yaml", true)
+		add("CHANGED", ConfigPath, true)
 	}
 	for _, mf := range in.Managed {
 		if !mf.Exists {
