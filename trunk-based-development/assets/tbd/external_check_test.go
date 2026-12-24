@@ -96,11 +96,13 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 	gh := newSubmissionGH(t)
 	for _, tc := range []struct {
 		name, config, checkRuns, run string
+		withdrawn                    bool
 		status                       string // the commit of a commit status. Without it, the event is the end of the run.
 		wantCode                     int
 		wantRerun                    bool
 	}{
 		{name: "passed before the run ended", checkRuns: checkRun("completed", "success"), wantRerun: true},
+		{name: "passed, and the change was withdrawn", checkRuns: checkRun("completed", "success"), withdrawn: true},
 		{name: "running when the run ended", checkRuns: checkRun("in_progress", "")},
 		{name: "passed after the run ended", checkRuns: checkRun("completed", "success"), status: "SHA", wantRerun: true},
 		{name: "failed after the run ended", checkRuns: checkRun("completed", "failure"), status: "SHA", wantRerun: true},
@@ -119,6 +121,9 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			r.verified = runGitOut(t, r.dir, "rev-parse", "HEAD")
 			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
 			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", main)
+			if tc.withdrawn {
+				runGitOut(t, r.dir, "push", "--quiet", "origin", "--delete", "refs/heads/"+r.branch)
+			}
 			r.setRun(t, core.FirstNonEmpty(tc.run, "completed"), "failure")
 			writeFile(t, r.jobs, landJobs(rejectWaits), 0o600)
 			if tc.checkRuns != "" {

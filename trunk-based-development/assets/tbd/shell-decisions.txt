@@ -47,6 +47,8 @@ cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "s
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "status"	branch	env/event: routes a commit status to requeueAnnounced
 cmd_approve_requeue.go	externalCheckAt	cfg == nil	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
 cmd_approve_requeue.go	requeueIfExternalCheckEnded	check.AppID == 0	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
+cmd_approve_requeue.go	requeueIfReady	err != nil || head != sub.sha	branch	I/O guard: the queue branch is gone or has another commit, so the change was withdrawn
+cmd_approve_requeue.go	requeueIfReady	head != sub.sha	branch	I/O guard: the queue branch is gone or has another commit, so the change was withdrawn
 cmd_ask_approval.go	runAskApproval	commentID != 0	branch	GitHub API guard: runs the post-create approval race check only when GitHub returned a non-zero comment ID
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	core.FormatApprovalNextHint(os.Getenv("JUDGED"), runID)	pingpong	pingpong: os.Getenv("JUDGED") runs between core.FirstNonEmpty(GITHUB_SERVER_URL) and FormatApprovalNextHint

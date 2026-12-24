@@ -181,8 +181,9 @@ func requeueIfReady(sub submission, gh *ghClient, slug string, runID int64, atte
 		fmt.Fprintf(stdout, "::notice::run %d は何かを待っているのではなく落ちた。自動ではやり直さない\n", runID)
 		return core.ExitOK
 	}
-	if _, err := gitRevParse(sub.root, sub.sha+"^{commit}"); err != nil {
-		fmt.Fprintf(stdout, "::notice::queue の head %s が無い（取り下げ済み）\n", sub.sha)
+	// The branch tells, not the commit: a partial clone fetches a commit that it lacks, also one that was withdrawn.
+	if head, err := gitRevParse(sub.root, "refs/remotes/origin/"+sub.branch); err != nil || head != sub.sha {
+		fmt.Fprintf(stdout, "::notice::%s の %s は queue に無い（取り下げ済み）\n", sub.branch, sub.sha)
 		return core.ExitOK
 	}
 	if reason == core.WaitsForResult {
