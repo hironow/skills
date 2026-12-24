@@ -183,7 +183,7 @@ It prints one `TBD-START` line followed by `TBD-ADOPT-CHECK <id> <detail>` lines
 
 ### Installing (A and B)
 
-Prerequisites: `gh auth status` shows admin access on the target repository, default branch is `main` (otherwise update `trunk` in `.tbd/config.yaml` and every workflow), and Issues are enabled.
+Prerequisites: `gh auth status` shows admin access on the target repository, default branch is `main` (otherwise update `trunk` in `.tbd/config.yaml` and every workflow), and Issues are enabled. Every machine that runs `tbd land` has git 2.40 or newer.
 
 1. **Resolve `TBD-ADOPT-CHECK` findings.** Ask the user before deleting any branch or closing any open PR. Delete approved branches with full refs (`git push origin --delete refs/heads/<branch>`). Bots that create branches or PRs (Dependabot, Renovate, cloud PR agents) stop working; delete `.github/dependabot.y(a)ml` in the adoption commit if disabling Dependabot version updates.
 2. **Open the adoption issue.** Create an issue and note its number `N`.
