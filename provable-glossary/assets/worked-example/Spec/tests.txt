@@ -31,3 +31,4 @@ Spec/tbd_withdraw.qnt with_entry
 Spec/tbd_red.qnt unread_is_no_result
 Spec/tbd_merge_train.qnt merge_train
 Spec/tbd_merge_train.qnt runner_dies
+Spec/tbd_sticky_approval.qnt sticky
