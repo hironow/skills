@@ -24,6 +24,16 @@ func (r *trainRepo) queueBranch(number int) string {
 	return "queue/" + core.SubmissionName(number, r.shas[number-1])
 }
 
+// pushUnnumberedCommit puts a commit on main into the queue the way tbd on-red does.
+func (r *trainRepo) pushUnnumberedCommit(t *testing.T) (branch, sha string) {
+	t.Helper()
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
+	runGitOut(t, r.dir, "commit", "--allow-empty", "-m", "revert: a change #2")
+	sha = runGitOut(t, r.dir, "rev-parse", "HEAD")
+	runGitOut(t, r.dir, "push", "--quiet", "origin", sha+":refs/heads/queue/"+sha[:12])
+	return "queue/" + sha[:12], sha
+}
+
 func TestLandNumbered(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
@@ -118,11 +128,7 @@ func TestLandUnnumbered(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := newTrainRepo(t, gh, "")
-			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
-			runGitOut(t, r.dir, "commit", "--allow-empty", "-m", "revert: a change #2")
-			sha := runGitOut(t, r.dir, "rev-parse", "HEAD")
-			branch := "queue/" + sha[:12]
-			runGitOut(t, r.dir, "push", "--quiet", "origin", sha+":refs/heads/"+branch)
+			branch, sha := r.pushUnnumberedCommit(t)
 			if tc.arrange != nil {
 				tc.arrange(t, r, sha)
 			}
@@ -144,6 +150,56 @@ func TestLandUnnumbered(t *testing.T) {
 			got := [2]int{r.callsTo(t, "/issues/9/comments\n"), r.callsTo(t, "/deploy.yaml/dispatches\n")}
 			if want := [2]int{tc.notices, map[bool]int{true: 1}[tc.landed]}; got != want {
 				t.Errorf("comments on the incident, and starts of the workflows after a landing: got %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	reject, stop := settler.reject, settler.stopWithoutResult
+	for _, tc := range []struct {
+		name    string
+		results []core.Result
+		// number is the change whose run ended, or 0 for a commit without a number.
+		number int
+		do     func(s settler, branch, sha string) error
+		// left are the changes that keep their submission, and queued is the number of queue branches.
+		left             []int
+		queued, comments int
+		// result is the one of the first change that is left.
+		result core.Result
+	}{
+		{name: "the first one failed", results: []core.Result{"", ""}, number: 1, do: reject, comments: 1},
+		{name: "the second one failed", results: []core.Result{"", ""}, number: 2, do: reject, left: []int{1, 2}, queued: 2},
+		{name: "a commit without a number failed", results: []core.Result{""}, do: reject, left: []int{1}, queued: 1, comments: 1},
+		{name: "the first one has no result", results: []core.Result{"", ""}, number: 1, do: stop, left: []int{1}, queued: 1, comments: 1, result: core.ResultNone},
+		{name: "a commit without a number has no result", results: []core.Result{""}, do: stop, left: []int{1}, queued: 2, comments: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, tc.results...)
+			var branch, sha string
+			if tc.number == 0 {
+				branch, sha = r.pushUnnumberedCommit(t)
+			} else {
+				branch, sha = r.queueBranch(tc.number), r.shas[tc.number-1]
+			}
+			if err := tc.do(r.settler, branch, sha); err != nil {
+				t.Fatal(err)
+			}
+			state := r.state(t)
+			submitted := slices.DeleteFunc(state.line.Changes, func(c core.LineChange) bool { return c.SHA == "" })
+			var left []int
+			for _, c := range submitted {
+				left = append(left, c.Number)
+			}
+			if !slices.Equal(left, tc.left) || len(state.Queued) != tc.queued || len(left) > 0 && submitted[0].Result != tc.result {
+				t.Errorf("left in the line %+v, want %v with the result %q; queue branches %q, want %d", submitted, tc.left, tc.result, state.Queued, tc.queued)
+			}
+			if got := r.callsTo(t, "/commits/"+sha+"/comments\n"); got != tc.comments {
+				t.Errorf("%d comments on the commit, want %d", got, tc.comments)
 			}
 		})
 	}

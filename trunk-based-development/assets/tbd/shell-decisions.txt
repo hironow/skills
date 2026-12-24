@@ -577,17 +577,16 @@ settle.go	settler.settle	switch	nesting	orchestration: turns the ways a try to j
 settle.go	settler.tell	d.Unwatched	branch	orchestration: core decided that no terminal waits, so a comment tells the author
 settle.go	settler.tell	if d.Unwatched	nesting	orchestration: core decided that no terminal waits, so a comment tells the author
 settle.go	settler.tell	switch m.Kind	switch	presentation: one message for each kind of core.Move
-settle.go	settler.read	err != nil || s.job == 0	branch	only a job of CI reads the comments; a terminal leaves the freeze to it
-settle.go	settler.read	s.job == 0	branch	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
 settle.go	settler.settle	if move.Kind == core.MoveLand	nesting	orchestration: only a landing needs the red gate and the ref of the trunk
 settle.go	settler.settle	landed.SHA != ""	branch	the workflows after a landing start only when something landed
-settle_job.go	settler.land	number == 0	branch	core.ChangeNumber says whether the commit has a place in the line
 settle_job.go	settler.land	onTrunk	branch	git says that the commit landed before; only the workflows after it are left
 settle_job.go	settler.landNumbered	err == nil && !landed	branch	git says whether the commit is on the trunk; an error is passed on
 settle_job.go	settler.landNumbered	state.line.CanBeDesignated(c, state.Heads[s.cfg.Trunk])	pingpong	the core decides; the shell posts the notice
 settle_job.go	settler.landUnnumbered	!landed	branch	core.MoveUnnumbered decided that the commit stays in the queue
 settle_job.go	settler.landUnnumbered	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
 settle_job.go	settler.pushUnnumbered	state.Heads[branch] == sha	branch	compares what git read; core.MoveUnnumbered decides
+settle_job.go	settler.land	c.Number == 0	branch	core.ChangeNumber says whether the commit has a place in the line
+settle_job.go	settler.reject	c.Number != 0	branch	core.ChangeNumber says whether the commit has a place in the line
 stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
 stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error

@@ -65,13 +65,13 @@ func (s settler) step() (core.Move, error) {
 }
 
 // read returns the line as it is on the remote, and the line after the newest commands about a freeze: the job that writes them
-// can still wait for a runner. Only a job needs them.
+// can still wait for a runner.
 func (s settler) read() (state lineState, line core.Line, now int64, err error) {
 	state, err = readLine(s.root, s.cfg.QueuePrefix)
-	at := time.Now()
-	if err != nil || s.job == 0 {
-		return state, state.line, at.Unix(), err
+	if err != nil {
+		return state, line, 0, err
 	}
+	at := time.Now()
 	commands, err := s.gh.freezeCommands(s.slug, at.Add(-commandMemory), s.cfg.Policy.AgentLogins)
 	return state, state.line.Obey(commands, at.Unix(), state.Queued), at.Unix(), err
 }

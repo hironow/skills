@@ -51,20 +51,46 @@ func (s settler) report(c core.LineChange, result core.Result) error {
 	return s.settle()
 }
 
+// changeOf reads the number of a queue branch. It is 0 for a commit without a place in the line: an automatic revert, or a commit
+// from a tbd without the line.
+func (s settler) changeOf(branch, sha string) core.LineChange {
+	return core.LineChange{Number: core.ChangeNumber(strings.TrimPrefix(branch, s.cfg.QueuePrefix)), SHA: sha}
+}
+
 // land lands a commit whose checks have passed, or leaves it in the line until it can land.
 func (s settler) land(branch, sha string) error {
 	onTrunk, err := s.isOnTrunk(sha)
-	switch number := core.ChangeNumber(strings.TrimPrefix(branch, s.cfg.QueuePrefix)); {
+	switch c := s.changeOf(branch, sha); {
 	case err != nil:
 		return err
 	case onTrunk:
 		// This job runs again because the workflows after the landing did not start.
-		return s.startPostLand(core.LineChange{SHA: sha})
-	case number == 0:
+		return s.startPostLand(c)
+	case c.Number == 0:
 		return s.landUnnumbered(branch, sha)
 	default:
-		return s.landNumbered(core.LineChange{Number: number, SHA: sha})
+		return s.landNumbered(c)
 	}
+}
+
+// reject takes a commit that failed its checks out of the queue, as soon as nothing is below it that can fail too.
+func (s settler) reject(branch, sha string) error {
+	c := s.changeOf(branch, sha)
+	if c.Number != 0 {
+		return s.report(c, core.ResultFailed)
+	}
+	s.comment(c, "✗ queue で不合格のため trunk に入れなかった: "+currentRunURL(s.slug))
+	if res, err := gitRun(gitFetchTimeout, s.root, "push", "--quiet", "origin", "--delete", "refs/heads/"+branch); err != nil {
+		return gitFailure("push --delete "+branch, res, err)
+	}
+	return nil
+}
+
+// stopWithoutResult tells the author that the checks stopped before they could tell, and lets the other changes go on.
+func (s settler) stopWithoutResult(branch, sha string) error {
+	c := s.changeOf(branch, sha)
+	s.comment(c, fmt.Sprintf("⚠ queue（`%s`）の検証が結果を出す前に止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %s --failed` で検証をやり直す: %s", branch, os.Getenv("GITHUB_RUN_ID"), currentRunURL(s.slug)))
+	return s.report(c, core.ResultNone)
 }
 
 func (s settler) isOnTrunk(sha string) (bool, error) {
@@ -112,8 +138,7 @@ func (s settler) askForDesignation(line core.Line, branch, sha string) {
 	}
 }
 
-// landUnnumbered lands a commit that has no place in the line, before all that have one: an automatic revert, or a commit from
-// a tbd without the line.
+// landUnnumbered lands a commit that has no place in the line, before all that have one.
 func (s settler) landUnnumbered(branch, sha string) error {
 	for range lineWriteTries {
 		landed, err := s.pushUnnumbered(branch, sha)
