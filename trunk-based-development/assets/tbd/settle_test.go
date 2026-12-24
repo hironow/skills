@@ -51,7 +51,9 @@ func newTrainRepo(t *testing.T, gh submissionGH, results ...core.Result) *trainR
 		}
 		return l
 	})
-	runGitOut(t, r.dir, refs...)
+	if len(results) > 0 {
+		runGitOut(t, r.dir, refs...)
+	}
 	return r
 }
 
