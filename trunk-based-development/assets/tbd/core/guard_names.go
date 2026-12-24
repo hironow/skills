@@ -99,7 +99,10 @@ func (s *evalState) valuesBehind(name string) [][]string {
 	var values [][]string
 	if name == "#" {
 		for _, list := range s.possibleValues(argumentList) {
-			values = append(values, slices.Concat([]string{""}, list)[len(list):])
+			if len(list) == 0 {
+				list = []string{""}
+			}
+			values = append(values, list[len(list)-1:])
 		}
 		return values
 	}

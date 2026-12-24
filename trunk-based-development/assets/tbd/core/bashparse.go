@@ -40,13 +40,12 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	file, err := parser.Parse(strings.NewReader(src), "")
 	if err != nil || file == nil {
 		facts.HasUnseenCode, facts.IsUnparsed = true, true
-		for _, part := range readableParts(src, file, err) {
-			readable := parseBash(part, true)
-			facts.Events = append(facts.Events, readable.Events...)
-			facts.UnknownNames = append(facts.UnknownNames, readable.UnknownNames...)
-			facts.sharesFunctions = facts.sharesFunctions || readable.sharesFunctions
-			facts.TooLarge = facts.TooLarge || readable.TooLarge
+		b := &astBuilder{printer: syntax.NewPrinter(), isInner: true, isReadonly: map[string]bool{}}
+		for _, part := range readableParts(parser, src, file, err) {
+			b.src = part.src
+			facts.Events = append(facts.Events, b.walkStmts(part.file.Stmts)...)
 		}
+		facts.UnknownNames, facts.sharesFunctions, facts.TooLarge = b.unknownNames, b.sharesFunctions, b.exceedsBraces || b.nestsTooDeep
 		return facts
 	}
 	starts, code := commandStarts(file), blankComments(src)
@@ -66,10 +65,15 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	return facts
 }
 
+type readablePart struct {
+	src  string
+	file *syntax.File
+}
+
 // readableParts returns what stands in front of an error in a script, and behind
 // it. A shell runs the commands in front of an error, and another shell than bash
 // can know what looks like an error here.
-func readableParts(src string, file *syntax.File, err error) []string {
+func readableParts(parser *syntax.Parser, src string, file *syntax.File, err error) []readablePart {
 	at := min(errorOffset(err), len(src))
 	ends := []int{at}
 	if file != nil {
@@ -77,10 +81,16 @@ func readableParts(src string, file *syntax.File, err error) []string {
 			ends = append(ends, min(int(stmt.End().Offset()), at), min(int(stmt.Pos().Offset()), at))
 		}
 	}
-	var parts []string
+	var parts []readablePart
+	isPart := func(part string) bool {
+		file, err := parser.Parse(strings.NewReader(part), "")
+		if err == nil {
+			parts = append(parts, readablePart{part, file})
+		}
+		return err == nil
+	}
 	for _, end := range ends {
-		if isBetweenCommands(src, end) && isReadable(src[:end]) {
-			parts = append(parts, src[:end])
+		if isBetweenCommands(src, end) && isPart(src[:end]) {
 			break
 		}
 	}
@@ -90,8 +100,8 @@ func readableParts(src string, file *syntax.File, err error) []string {
 		if _, rest, isMore = strings.Cut(rest, "\n"); !isMore {
 			break
 		}
-		if isReadable(rest) {
-			return append(parts, rest)
+		if isPart(rest) {
+			break
 		}
 	}
 	return parts
@@ -102,11 +112,6 @@ func readableParts(src string, file *syntax.File, err error) []string {
 func isBetweenCommands(src string, at int) bool {
 	before, after := strings.TrimRight(src[:at], " \t"), strings.TrimLeft(src[at:], " \t")
 	return before == "" || strings.ContainsAny(before[len(before)-1:], "\n;&") || after != "" && strings.ContainsAny(after[:1], "\n;&")
-}
-
-func isReadable(src string) bool {
-	_, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
-	return err == nil
 }
 
 func errorOffset(err error) int {

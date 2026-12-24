@@ -1,7 +1,6 @@
 package core
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,8 +11,6 @@ const (
 	maxRotations = 64
 
 	maxFunctionBodies = 16
-
-	patOnlyVariable = `^\$\{?(\w+)\}?$`
 )
 
 type shellFunction struct {
@@ -133,8 +130,7 @@ func (s *evalState) mayVanish(w Word) bool {
 	if !w.wasSplit || !w.HasExpansion || knownText(w) != "" || s.openBodies > 0 {
 		return false
 	}
-	m := regexp.MustCompile(patOnlyVariable).FindStringSubmatch(w.Value)
-	return m == nil || !s.isLoopWord[m[1]]
+	return !s.isLoopWord[strings.Trim(w.Value, "${}")]
 }
 
 // orCurrentDirectory adds the current directory to the places where a search
@@ -166,7 +162,7 @@ func (s *evalState) argumentsAt(position int) [][]string {
 	var values [][]string
 	for _, list := range s.possibleValues(argumentList) {
 		at := min(position-1, len(list))
-		for i := indexOfPattern(list); i < at; i++ {
+		for i := s.indexOfPattern(list); i < at; i++ {
 			values = append(values, list[i:i+1])
 		}
 		if at == len(list) {
@@ -180,9 +176,11 @@ func (s *evalState) argumentsAt(position int) [][]string {
 
 // indexOfPattern returns where the first pattern stands in a list. It can be
 // several words, so that the words behind it stand further back.
-func indexOfPattern(list []string) int {
-	if at := slices.IndexFunc(list, hasPattern); at >= 0 {
-		return at
+func (s *evalState) indexOfPattern(list []string) int {
+	if s.spend(1 + len(list)/8) {
+		if at := slices.IndexFunc(list, hasPattern); at >= 0 {
+			return at
+		}
 	}
 	return len(list)
 }
@@ -238,7 +236,7 @@ func (s *evalState) shiftArguments(args []Word, isCertain bool) {
 		default:
 			lists = append(lists, list)
 		}
-		for i := indexOfPattern(list); isCertain && i < min(count, len(list)); i++ {
+		for i := s.indexOfPattern(list); isCertain && i < min(count, len(list)); i++ {
 			lists = append(lists, list[i:])
 		}
 	}

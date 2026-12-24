@@ -311,6 +311,10 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"nested conditions":       strings.Repeat("if a; then\n", 4000) + "b\n" + strings.Repeat("fi\n", 4000),
 		"directories in loops":    strings.Repeat("for a in 1 2; do cd x\n", 30) + ":\n" + strings.Repeat("done\n", 30),
 		"many branches":           "if a; then b\n" + strings.Repeat("elif c; then d\n", 4000) + "fi",
+		"many shifted patterns":   "set -- .g*/* " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("shift\n", 6000) + "rm \"$1\"",
+		"many last arguments":     "set -- .g*/* " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("rm \"${!#}\"\n", 2500),
+		"many broken scripts":     strings.Repeat("eval 'rm a\nfi'\n", 2500),
+		"many searches":           strings.Repeat("grep -r a $D | xargs rm\n", 2600),
 		"ordinary commands":       ordinaryScript(60),
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {

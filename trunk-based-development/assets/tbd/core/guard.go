@@ -380,6 +380,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		unknownNames:   make(map[string]bool),
 		isLoopWord:     make(map[string]bool),
 		runsUnseenCode: in.Script.HasUnseenCode,
+		hasOwnInput:    true,
 		hidesGit:       in.Script.IsUnparsed && mentionsGit(in.Command),
 	}
 	for name, values := range environment() {
