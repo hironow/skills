@@ -254,7 +254,7 @@ func TestDatesOfFlagsAndQuarantine(t *testing.T) {
 			t.Errorf("%s: got %d, %v, want %d", date, got, err, want)
 		}
 	}
-	for _, date := range []string{"2026-02-29", "2100-02-29", "2026-13-01", "2026-00-01", "2026-01-00", "2026-04-31", "2026/01/01", "2026-1-1", "soon"} {
+	for _, date := range []string{"2026-02-29", "2100-02-29", "2026-13-01", "2026-00-01", "2026-01-00", "2026-04-31", "2026/01/01", "2026-1-1", "2026-+1-01", "soon"} {
 		if got, err := ParseDateDays(date); err == nil {
 			t.Errorf("%s is accepted as %d", date, got)
 		}

@@ -2,8 +2,8 @@ package core
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
+	"time"
 )
 
 const MaxQuarantineDays = 3
@@ -140,56 +140,11 @@ func QuarantineAuditIssues(entries []QuarantineEntry, todayDays int) []string {
 	return issues
 }
 
+// ParseDateDays returns how many days after 1970-01-01 a date such as 2026-12-31 is.
 func ParseDateDays(s string) (int, error) {
-	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
-		return 0, fmt.Errorf("invalid date %q", s)
-	}
-	y, err := strconv.Atoi(s[0:4])
+	day, err := time.Parse(time.DateOnly, s)
 	if err != nil {
 		return 0, err
 	}
-	m, err := strconv.Atoi(s[5:7])
-	if err != nil {
-		return 0, err
-	}
-	d, err := strconv.Atoi(s[8:10])
-	if err != nil {
-		return 0, err
-	}
-	if m < 1 || m > 12 || d < 1 || d > daysInMonth(y, m) {
-		return 0, fmt.Errorf("invalid date %q", s)
-	}
-	return civilToDays(y, m, d), nil
-}
-
-func daysInMonth(y, m int) int {
-	switch m {
-	case 4, 6, 9, 11:
-		return 30
-	case 2:
-		if (y%4 == 0 && y%100 != 0) || y%400 == 0 {
-			return 29
-		}
-		return 28
-	default:
-		return 31
-	}
-}
-
-func civilToDays(y, m, d int) int {
-	if m <= 2 {
-		y--
-	}
-	era := y / 400
-	if y < 0 && y%400 != 0 {
-		era--
-	}
-	yoe := y - era*400
-	mp := m - 3
-	if m <= 2 {
-		mp = m + 9
-	}
-	doy := (153*mp+2)/5 + d - 1
-	doe := yoe*365 + yoe/4 - yoe/100 + doy
-	return era*146097 + doe - 719468
+	return int(day.Unix() / (24 * 60 * 60)), nil
 }
