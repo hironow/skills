@@ -77,57 +77,52 @@ def test_render_index_links_each_skill_and_marks_flags(tmp_path: Path) -> None:
     assert "| [`beta`](beta/SKILL.md) | Does B. | fork of owner/repo |" in table
 
 
-def test_render_credits_lists_the_three_provenance_states(tmp_path: Path) -> None:
+def test_render_credits_gives_each_derived_skill_its_own_row(tmp_path: Path) -> None:
     _skill(tmp_path, "beta", "name: beta\ndescription: Does B.\n" + DERIVED_MIT)
-    _skill(
-        tmp_path,
-        "gamma",
-        "name: gamma\ndescription: Does G.\nmetadata:\n  provenance: original\n",
-    )
+    assert render_credits(collect(tmp_path)).splitlines()[:3] == [
+        "| skill | based on | license | what changed here |",
+        "|---|---|---|---|",
+        "| [`beta`](beta/SKILL.md) | [owner/repo@abc1234]"
+        "(https://github.com/owner/repo/tree/abc1234/skills/beta) | MIT | trimmed |",
+    ]
+
+
+def test_render_credits_sorts_rows_by_upstream_then_skill(tmp_path: Path) -> None:
+    """Skills from one upstream stay together; an unknown upstream comes last."""
+    for name, upstream in {
+        "alpha": "unknown",
+        "beta": "owner/repo@abc1234:skills/beta",
+        "gamma": "other/repo@0123456:gamma",
+        "zeta": "other/repo@0123456:zeta",
+    }.items():
+        _skill(
+            tmp_path,
+            name,
+            f"name: {name}\ndescription: Does it.\nmetadata:\n"
+            f"  provenance: derived\n  upstream: {upstream}\n"
+            "  upstream-license: MIT\n  changes: none\n",
+        )
+    out = render_credits(collect(tmp_path))
+    rows = [line.split("|")[1] for line in out.splitlines() if "SKILL.md" in line]
+    assert rows == [
+        f" [`{n}`]({n}/SKILL.md) " for n in ("gamma", "zeta", "beta", "alpha")
+    ]
+
+
+def test_render_credits_counts_originals_and_names_unconfirmed(tmp_path: Path) -> None:
+    for name in ("gamma", "omega"):
+        _skill(
+            tmp_path,
+            name,
+            f"name: {name}\ndescription: Does it.\nmetadata:\n  provenance: original\n",
+        )
+    out = render_credits(collect(tmp_path))
+    assert "Skills that are original work: 2." in out
+    assert "Origin not confirmed yet" not in out
     _skill(tmp_path, "delta", "name: delta\ndescription: Does D.\n")
     out = render_credits(collect(tmp_path))
-    assert (
-        "| [owner/repo](https://github.com/owner/repo) | MIT | "
-        "[`beta`](beta/SKILL.md) from [`skills/beta`@abc1234]"
-        "(https://github.com/owner/repo/tree/abc1234/skills/beta): trimmed |"
-    ) in out
-    assert (
-        "Origin not yet confirmed (no upstream found; confirm before publishing): `delta`"
-        in out
-    )
-    assert "Original (confirmed): `gamma`" in out
-
-
-def test_render_credits_groups_skills_by_upstream_repo(tmp_path: Path) -> None:
-    """One row per upstream repository; each skill keeps its own path@sha link."""
-    _skill(tmp_path, "beta", "name: beta\ndescription: Does B.\n" + DERIVED_MIT)
-    _skill(
-        tmp_path,
-        "alpha",
-        "name: alpha\ndescription: Does A.\nlicense: MIT\nmetadata:\n"
-        "  provenance: derived\n  upstream: owner/repo@def5678:skills/alpha\n"
-        "  upstream-license: MIT\n  changes: renamed\n",
-    )
-    _skill(
-        tmp_path,
-        "zeta",
-        "name: zeta\ndescription: Does Z.\nlicense: Apache-2.0\nmetadata:\n"
-        "  provenance: derived\n  upstream: other/repo@0123456:zeta\n"
-        "  upstream-license: Apache-2.0\n  changes: none\n",
-    )
-    out = render_credits(collect(tmp_path))
-    rows = [line for line in out.splitlines() if line.startswith("| [")]
-    assert len(rows) == len({"other/repo", "owner/repo"}), rows
-    assert rows[0].startswith(
-        "| [other/repo](https://github.com/other/repo) | Apache-2.0 | "
-    )
-    assert rows[1].startswith("| [owner/repo](https://github.com/owner/repo) | MIT | ")
-    assert (
-        "[`alpha`](alpha/SKILL.md) from [`skills/alpha`@def5678]"
-        "(https://github.com/owner/repo/tree/def5678/skills/alpha): renamed<br>"
-        "[`beta`](beta/SKILL.md) from [`skills/beta`@abc1234]"
-        "(https://github.com/owner/repo/tree/abc1234/skills/beta): trimmed |"
-    ) in rows[1]
+    assert "Skills that are original work: 2." in out
+    assert "Origin not confirmed yet: `delta`." in out
 
 
 def test_unknown_upstream_is_rendered_as_unknown(tmp_path: Path) -> None:
@@ -138,7 +133,7 @@ def test_unknown_upstream_is_rendered_as_unknown(tmp_path: Path) -> None:
         "  upstream: unknown\n  upstream-license: Apache-2.0\n  changes: origin not found\n",
     )
     assert (
-        "| unknown | Apache-2.0 | [`delta`](delta/SKILL.md): origin not found |"
+        "| [`delta`](delta/SKILL.md) | unknown | Apache-2.0 | origin not found |"
         in render_credits(collect(tmp_path))
     )
 
@@ -152,13 +147,11 @@ def test_gist_upstreams_link_to_the_gist_revision(tmp_path: Path) -> None:
         "  upstream: gist:k16shikano/fd287c3133457c4fd8f5601d34aa817d@5ed08e447536:SKILL.md\n"
         "  upstream-license: none\n  changes: frontmatter added\n",
     )
-    entries = collect(tmp_path)
-    assert "| fork of k16shikano (gist) |" in render_index(entries)
     assert (
-        "| [k16shikano (gist fd287c3)](https://gist.github.com/k16shikano/fd287c3133457c4fd8f5601d34aa817d)"
-        " | none | [`jtw`](jtw/SKILL.md) from [`SKILL.md`@5ed08e447536]"
-        "(https://gist.github.com/k16shikano/fd287c3133457c4fd8f5601d34aa817d/5ed08e447536): frontmatter added |"
-    ) in render_credits(entries)
+        "| [`jtw`](jtw/SKILL.md) | [k16shikano (gist fd287c3@5ed08e447536)]"
+        "(https://gist.github.com/k16shikano/fd287c3133457c4fd8f5601d34aa817d/5ed08e447536)"
+        " | none | frontmatter added |"
+    ) in render_credits(collect(tmp_path))
 
 
 def test_gist_comment_upstreams_link_to_the_comment(tmp_path: Path) -> None:
@@ -171,7 +164,7 @@ def test_gist_comment_upstreams_link_to_the_comment(tmp_path: Path) -> None:
         "  upstream-license: Unlicense\n  changes: none\n",
     )
     assert (
-        "[`comment-5678`@5ed08e447536]"
+        "[k16shikano (gist fd287c3@5ed08e447536)]"
         "(https://gist.github.com/k16shikano/fd287c3133457c4fd8f5601d34aa817d#gistcomment-5678)"
     ) in render_credits(collect(tmp_path))
 
@@ -189,12 +182,10 @@ def test_inspired_by_sources_are_credited_for_original_skills(tmp_path: Path) ->
     assert (
         entries[0].inspired_by == "https://example.com/post; https://example.org/review"
     )
-    out = render_credits(entries)
-    assert "Original (confirmed): `loop`" in out
     assert (
-        "Inspired by (idea credit; the text here is original):\n\n"
-        "- `loop`: <https://example.com/post>, <https://example.org/review>"
-    ) in out
+        "Original skills whose idea came from a public post or article:\n\n"
+        "- [`loop`](loop/SKILL.md): <https://example.com/post>, <https://example.org/review>"
+    ) in render_credits(entries)
 
 
 def test_derived_skill_without_contract_is_an_error(tmp_path: Path) -> None:

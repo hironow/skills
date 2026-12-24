@@ -9,12 +9,11 @@ generated so they cannot drift from the skills:
 
 The index lists every skill with the first sentence of its description and
 flags (`user-invoked`, `fork of <repo>`). The credits block has one row per
-upstream repository; each derived skill in the row links to the upstream path
-at the compared revision and states what changed here, followed by the skills
-whose origin is not yet confirmed and the confirmed originals — all read from the
-provenance contract in frontmatter (`metadata.provenance`,
-`metadata.upstream`, `metadata.upstream-license`, `metadata.changes`). A
-derived skill missing part of the contract is an error, never a blank cell.
+derived skill: a link to the upstream path at the compared revision, its
+license, and what changed here. All of it comes from the provenance contract in
+frontmatter (`metadata.provenance`, `metadata.upstream`,
+`metadata.upstream-license`, `metadata.changes`). A derived skill missing part
+of the contract is an error, never a blank cell.
 
 `--check` compares the regenerated README with the file and exits 1 on drift.
 """
@@ -107,98 +106,77 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
+def _skill_link(name: str) -> str:
+    return f"[`{name}`]({name}/SKILL.md)"
+
+
 def render_index(entries: list[SkillEntry]) -> str:
     rows = [
-        f"| [`{e.name}`]({e.name}/SKILL.md) | {_cell(e.summary)} | {_flags(e)} |"
-        for e in entries
+        f"| {_skill_link(e.name)} | {_cell(e.summary)} | {_flags(e)} |" for e in entries
     ]
     return "| skill | what it does | notes |\n|---|---|---|\n" + "\n".join(rows)
 
 
-def _repo_of(upstream: str) -> str:
-    """Grouping key: `owner/repo`, `gist:owner/id`, or `unknown`."""
-    m = UPSTREAM_RE.match(upstream)
-    if not m:
-        return "unknown"
-    return f"gist:{m.group('repo')}" if m.group("gist") else m.group("repo")
-
-
-def _repo_head(repo: str) -> str:
-    """The first cell of a credits row for a grouping key."""
-    if repo == "unknown":
-        return "unknown"
-    if repo.startswith("gist:"):
-        owner, gist_id = repo[len("gist:") :].split("/", 1)
-        return (
-            f"[{owner} (gist {gist_id[:7]})](https://gist.github.com/{owner}/{gist_id})"
-        )
-    return f"[{repo}](https://github.com/{repo})"
-
-
 def _upstream_link(upstream: str) -> str:
-    """`[path@sha](url)` for one skill's compared upstream revision, or ''."""
+    """`[owner/repo@sha](url of the compared path)`, or `unknown`."""
     m = UPSTREAM_RE.match(upstream)
     if not m:
-        return ""
+        return "unknown"
     repo, sha, path = m.group("repo"), m.group("sha"), m.group("path")
-    if m.group("gist"):
-        if path.startswith("comment-"):
-            anchor = f"#gistcomment-{path[len('comment-') :]}"
-            return f"[`{path}`@{sha}](https://gist.github.com/{repo}{anchor})"
-        return f"[`{path}`@{sha}](https://gist.github.com/{repo}/{sha})"
-    return f"[`{path}`@{sha}](https://github.com/{repo}/tree/{sha}/{path})"
+    if not m.group("gist"):
+        return f"[{repo}@{sha}](https://github.com/{repo}/tree/{sha}/{path})"
+    owner, gist_id = repo.split("/", 1)
+    page = (
+        f"#gistcomment-{path.removeprefix('comment-')}"
+        if path.startswith("comment-")
+        else f"/{sha}"
+    )
+    return f"[{owner} (gist {gist_id[:7]}@{sha})](https://gist.github.com/{repo}{page})"
+
+
+def _upstream_order(entry: SkillEntry) -> tuple[bool, str, str]:
+    """Skills from one upstream stay together; unknown upstreams come last."""
+    m = UPSTREAM_RE.match(entry.upstream or "")
+    return (m is None, m.group("repo").lower() if m else "", entry.name)
+
+
+def _credits_row(entry: SkillEntry) -> str:
+    if not (entry.upstream and entry.upstream_license and entry.changes):
+        raise MissingProvenanceError(
+            f"{entry.name}: a derived skill needs metadata.upstream, "
+            "metadata.upstream-license, and metadata.changes"
+        )
+    return (
+        f"| {_skill_link(entry.name)} | {_upstream_link(entry.upstream)} "
+        f"| {_cell(entry.upstream_license)} | {_cell(entry.changes)} |"
+    )
 
 
 def render_credits(entries: list[SkillEntry]) -> str:
-    """One row per upstream repository (unknown origins last); each skill in
-    the row links to the exact upstream path and revision it was compared
-    against, followed by what changed here."""
-    groups: dict[str, list[SkillEntry]] = {}
-    for e in entries:
-        if e.provenance != "derived":
-            continue
-        if not (e.upstream and e.upstream_license and e.changes):
-            raise MissingProvenanceError(
-                f"{e.name}: a derived skill needs metadata.upstream, "
-                "metadata.upstream-license, and metadata.changes"
-            )
-        groups.setdefault(_repo_of(e.upstream), []).append(e)
-    rows: list[str] = []
-    for repo in sorted(groups, key=lambda r: (r == "unknown", r)):
-        skills = sorted(groups[repo], key=lambda e: e.name)
-        head = _repo_head(repo)
-        licenses = " / ".join(sorted({str(e.upstream_license) for e in skills}))
-        cells: list[str] = []
-        for e in skills:
-            link = _upstream_link(e.upstream or "")
-            origin = f" from {link}" if link else ""
-            cells.append(
-                f"[`{e.name}`]({e.name}/SKILL.md){origin}: {_cell(e.changes or '')}"
-            )
-        rows.append(f"| {head} | {licenses} | {'<br>'.join(cells)} |")
-    table = (
-        "| upstream | upstream license | skills (what changed here) |\n"
-        "|---|---|---|\n" + "\n".join(rows)
-    )
-    unknown = ", ".join(f"`{e.name}`" for e in entries if e.provenance == "unknown")
-    original = ", ".join(f"`{e.name}`" for e in entries if e.provenance == "original")
+    """One row per derived skill, then the originals and where their ideas came from."""
+    derived = [e for e in entries if e.provenance == "derived"]
+    unconfirmed = [f"`{e.name}`" for e in entries if e.provenance == "unknown"]
+    originals = sum(e.provenance == "original" for e in entries)
     inspired = [
-        f"- `{e.name}`: "
+        f"- {_skill_link(e.name)}: "
         + ", ".join(f"<{url.strip()}>" for url in e.inspired_by.split(";"))
         for e in entries
         if e.inspired_by
     ]
-    out = (
-        f"{table}\n\n"
-        f"Origin not yet confirmed (no upstream found; confirm before publishing): {unknown or 'none'}\n\n"
-        f"Original (confirmed): {original or 'none'}"
-    )
-    if inspired:
-        out += (
-            "\n\nInspired by (idea credit; the text here is original):\n\n"
-            + "\n".join(inspired)
+    blocks: list[str] = []
+    if derived:
+        rows = [_credits_row(e) for e in sorted(derived, key=_upstream_order)]
+        header = (
+            "| skill | based on | license | what changed here |\n|---|---|---|---|\n"
         )
-    return out
+        blocks.append(header + "\n".join(rows))
+    if unconfirmed:
+        blocks.append(f"Origin not confirmed yet: {', '.join(unconfirmed)}.")
+    blocks.append(f"Skills that are original work: {originals}.")
+    if inspired:
+        blocks.append("Original skills whose idea came from a public post or article:")
+        blocks.append("\n".join(inspired))
+    return "\n\n".join(blocks)
 
 
 def replace_between_markers(doc: str, marker: str, content: str) -> str:
