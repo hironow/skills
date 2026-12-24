@@ -118,6 +118,11 @@ func TestSubmit(t *testing.T) {
 		{name: "a conflict with main", arrange: func(t *testing.T, tt *trainTerminal) {
 			runGitOut(t, tt.bare, "update-ref", "refs/heads/main", tt.conflictOnQueue(t))
 		}, wantErr: errRebaseConflict},
+		{name: "a conflict with main that comes during the build", arrange: func(t *testing.T, tt *trainTerminal) {
+			theirs := tt.conflictOnQueue(t)
+			tt.updateLine(t, func(core.Line) core.Line { return core.NewLine() })
+			*tt.localBuild += "; git --git-dir='" + filepath.ToSlash(tt.bare) + "' update-ref refs/heads/main " + theirs
+		}, builds: 1, wantErr: errRebaseConflict},
 		{name: "main has the change", arrange: func(t *testing.T, tt *trainTerminal) {
 			runGitOut(t, tt.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
 		}, wantErr: errNothingToLand},
@@ -164,6 +169,89 @@ func TestSubmit(t *testing.T) {
 			}
 			if got := runGitOut(t, tt.dir, "rev-parse", "HEAD"); got != head {
 				t.Errorf("the working tree moved from %s to %s", head, got)
+			}
+		})
+	}
+}
+
+func TestSubmittingTheSameChangeAgain(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name    string
+		file    string
+		between func(*testing.T, *trainTerminal, core.LineChange)
+		// number is the one of the second submission, or 0 when the first one counts.
+		number  int
+		builds  int
+		wantErr error
+	}{
+		{name: "it is being checked", between: func(*testing.T, *trainTerminal, core.LineChange) {}, builds: 1},
+		{name: "main moved", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			runGitOut(t, tt.bare, "update-ref", "refs/heads/main", tt.other)
+		}, builds: 1},
+		{name: "with another message", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
+			runGitOut(t, tt.dir, "commit", "--amend", "-m", "feat: other words #2")
+		}, builds: 1, wantErr: errOtherWording},
+		{name: "with another message after CI asked for an approval", file: "guarded/x", between: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.updateLine(t, func(l core.Line) core.Line { return l.Report(sub.Number, sub.SHA, core.ResultAsked) })
+			runGitOut(t, tt.dir, "commit", "--amend", "-m", "feat: other words #2")
+		}, number: 1, builds: 2},
+		{name: "somebody withdrew it", between: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
+		}, number: 2, builds: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tt := newTrainTerminal(t, gh, core.FirstNonEmpty(tc.file, "mine.txt"))
+			first, err := tt.enterOnce(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.between(t, &tt, first)
+			second, err := tt.enterOnce(t)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v\n%s", err, tc.wantErr, tt.errOut)
+			}
+			if want := tc.number; want == 0 && second.SHA != first.SHA || want != 0 && second.Number != want {
+				t.Errorf("first %+v, then %+v, want number %d", first, second, want)
+			}
+			if got := tt.countBuilds(t); got != tc.builds {
+				t.Errorf("%d local builds, want %d", got, tc.builds)
+			}
+			if left := tt.submitted(t); len(left) != 1 {
+				t.Errorf("submissions %v, want one", left)
+			}
+		})
+	}
+}
+
+func TestSubmitWaits(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for name, unreadable := range map[string]bool{"until the freeze ends": false, "until the line cannot be read": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tt := newTrainTerminal(t, gh, "mine.txt")
+			tt.updateLine(t, freezeLine)
+			out, said := tt.out, 0
+			tt.stdout = writerFunc(func(text string) {
+				_, _ = out.Write([]byte(text))
+				if !strings.Contains(text, "出せるまで待つ") {
+					return
+				}
+				said++
+				if unreadable {
+					if err := os.Rename(tt.bare, tt.bare+".gone"); err != nil {
+						t.Error(err)
+					}
+					return
+				}
+				tt.updateLine(t, func(l core.Line) core.Line { l.Freeze = nil; return l })
+			})
+			sub, err := tt.enterOnce(t)
+			if triedAgain := strings.Contains(tt.errOut.String(), "もう一度試す"); (err != nil) != unreadable || triedAgain != unreadable || sub.Alone || said != 1 {
+				t.Errorf("err = %v, submission %+v, told %d times to wait\n%s", err, sub, said, tt.errOut)
 			}
 		})
 	}

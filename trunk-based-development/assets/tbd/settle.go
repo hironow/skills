@@ -107,6 +107,13 @@ func (s settler) withoutBranches(move core.Move) []string {
 	return refs
 }
 
+// replace takes a submission that waits for a person out of the queue, because its change comes again with other messages.
+func (s settler) replace(state lineState, c core.LineChange) error {
+	move := state.line.Drop(c, state.Queued, time.Now().Unix())
+	_, err := pushMove(s.root, s.cfg.QueuePrefix, state, move.Line, s.withoutBranches(move)...)
+	return err
+}
+
 // isTooRedFor reports whether the trunk is red and sha does not repair it. The trunk can have turned red after the checks.
 func (s settler) isTooRedFor(trunk, sha string) (bool, error) {
 	for _, commit := range []string{trunk, sha} {

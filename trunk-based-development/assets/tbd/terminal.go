@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"time"
 
@@ -104,10 +105,20 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 			return entry, "", err
 		}
 		return entry, "", errLineMoved
+	case !slices.Contains(state.Queued, core.SubmissionName(entry.Number, entry.SHA)):
+		if err := t.settler().settle(); err != nil {
+			return entry, "", err
+		}
+		return entry, "", errLineMoved
 	case outcome == core.JoinFoundRun:
 		return entry, "", nil
-	default:
+	case !entry.WaitsForPerson():
 		return entry, "", errOtherWording
+	default:
+		if err := t.settler().replace(state, entry); err != nil {
+			return entry, "", err
+		}
+		return entry, "", errLineMoved
 	}
 
 	if err := gitFetchCommit(t.root, place.Onto); err != nil {
@@ -192,6 +203,10 @@ func (t terminal) readLine(tries int) (lineState, error) {
 		fmt.Fprintf(t.stderr, "! TBD: 列を読めない。もう一度試す: %v\n", err)
 		t.pause()
 	}
+}
+
+func (t terminal) settler() settler {
+	return settler{root: t.root, slug: t.slug, cfg: t.cfg, gh: t.gh, stdout: t.stdout, stderr: t.stderr}
 }
 
 func (t terminal) branchOf(c core.LineChange) string {
