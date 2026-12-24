@@ -28,6 +28,7 @@ type Assignment struct {
 
 const (
 	maxVariableValues = 1024
+	maxRemoteLookups  = 20
 	judgeCost         = 64
 	plainWordBytes    = "-+@%=:,./_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )

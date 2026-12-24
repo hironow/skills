@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -228,6 +229,14 @@ func TestGuardNestedDotGit(t *testing.T) {
 	}
 }
 
+func manyNames(n int) []string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = "n" + strconv.Itoa(i)
+	}
+	return names
+}
+
 func TestGuardRemoteOnlyBranch(t *testing.T) {
 	root, dev := setupGuardRepo(t)
 	runGit(t, dev, "update-ref", "refs/remotes/origin/feat", "HEAD")
@@ -259,6 +268,11 @@ func TestGuardRemoteOnlyBranch(t *testing.T) {
 		{dev, "allow", "cd " + filepath.ToSlash(plain) + " && git checkout feat"},
 		{plain, "block", "git checkout feat; git branch x"},
 		{dev, "block", "cd /no/such/dir && git checkout feat; git branch x"},
+		{dev, "block", `cd \"$d\"; git checkout feat`},
+		{dev, "block", `eval \"cd $d\"; git switch feat`},
+		{dev, "block", `git -C \"$d\" switch feat`},
+		{dev, "allow", `cd \"$d\"; git switch main`},
+		{dev, "ask", "for b in " + strings.Join(manyNames(40), " ") + "; do git checkout $b; done"},
 	}
 	for _, tc := range cases {
 		got, out, errOut := evalDecision(t, makeHookInput(tc.dir, "Bash", tc.body))

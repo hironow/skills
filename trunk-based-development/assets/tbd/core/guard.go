@@ -989,8 +989,9 @@ done:
 	}
 }
 
+// checkRemoteOnlyName looks a name up in the directory that is known last.
 func (s *evalState) checkRemoteOnlyName(name Word) {
-	if s.mayRunElsewhere || s.cwdUnresolved || name.HasExpansion || hasExpansionText(name.Value) {
+	if s.mayRunElsewhere || name.HasExpansion || hasExpansionText(name.Value) {
 		return
 	}
 	dir := s.cwd
@@ -998,12 +999,13 @@ func (s *evalState) checkRemoteOnlyName(name Word) {
 		dir = "."
 	}
 	key := RemoteBranchKey{Dir: dir, Name: name.Value}
-	if s.collectOnly {
-		if !s.seenRemotes[key] {
-			s.seenRemotes[key] = true
-			s.wantRemotes = append(s.wantRemotes, key)
+	if !s.seenRemotes[key] {
+		if len(s.seenRemotes) == maxRemoteLookups {
+			s.exceedsLimit = true
+			return
 		}
-		return
+		s.seenRemotes[key] = true
+		s.wantRemotes = append(s.wantRemotes, key)
 	}
 	if ref := s.remoteBranches[key]; ref != "" {
 		s.remoteBranch = ref
