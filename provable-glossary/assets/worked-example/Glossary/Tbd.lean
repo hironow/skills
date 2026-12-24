@@ -169,7 +169,7 @@ def claims : List (Claim Term) := [
     verdict := .proved, evidence := .holds (mergeTrainSpec "merge_train" "mergeTrainHolds") },
 
   { about := [mergeTrain, landing],
-    statement := "runner が落ちても、止まった job を人がやり直し、結果なしの変更を、待っている端末が、上に積んだ変更ごと列から外すなら、同じことが成り立つ",
+    statement := "runner が落ちても、落ちた run の終わりに動く job が、結果なしと書いて残りを片付け、人の操作で動いた job が落ちた時は人がやり直すなら、同じことが成り立つ",
     verdict := .proved, evidence := .holds (mergeTrainSpec "runner_dies" "mergeTrainHolds") },
 
   { about := [mergeTrain, stale],

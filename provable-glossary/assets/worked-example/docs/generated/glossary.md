@@ -176,7 +176,7 @@
 | 反例あり | 凍結を解いた job が列を見なくても、検査に通った変更が列に取り残されることはない | merge train, 凍結 | Quint 反例: `Spec/tbd_merge_train.qnt` `unfreeze_only.nobodyIsLeft` |
 | 反例あり | 凍結中に、ほかの変更の上に積んだコミットを指定してそのまま反映しても、取り下げた変更は反映されない | merge train, 凍結, 指定, 取り下げ | Quint 反例: `Spec/tbd_merge_train.qnt` `designated_on_top.withdrawnNeverLands` |
 | 証明済み | 検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は上に積んだ変更ごと外すなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い | merge train, 反映, 取り下げ, 凍結 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
-| 証明済み | runner が落ちても、止まった job を人がやり直し、結果なしの変更を、待っている端末が、上に積んだ変更ごと列から外すなら、同じことが成り立つ | merge train, 反映 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `runner_dies.mergeTrainHolds` |
+| 証明済み | runner が落ちても、落ちた run の終わりに動く job が、結果なしと書いて残りを片付け、人の操作で動いた job が落ちた時は人がやり直すなら、同じことが成り立つ | merge train, 反映 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `runner_dies.mergeTrainHolds` |
 | 証明済み | 同じ規則なら、変更を出し直す回数は、不合格、取り下げ、結果なしで列から外れたほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである | merge train, 追い越し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
 | 反例あり | コミットの題名だけを見て承認を引き継いでも、反映されるのは、承認した人が見た中身だけである | sticky approval | Quint 反例: `Spec/tbd_sticky_approval.qnt` `title_only.onlyApprovedContentLands` |
 | 反例あり | 承認されたコミットの親から後に同じ中身が入ったかを見なくても、1 つの承認で反映されるのは 1 回だけである | sticky approval, 反映 | Quint 反例: `Spec/tbd_sticky_approval.qnt` `used_again.oneLandingPerApproval` |

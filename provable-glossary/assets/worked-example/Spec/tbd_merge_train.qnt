@@ -8,7 +8,8 @@
 // 凍結中は、指定したコミットだけを反映する。
 // 列から外れた変更は、待っている端末が、列の最後に積み直す。
 // 列を通らない反映 (特急、自動の revert) が 1 回だけ起き、trunk を進める。
-// runner も 1 回だけ落ちる。検査中なら、その検査は結果なしになる。片付けの途中なら、その job は、人がやり直すまで止まる。
+// runner も 1 回だけ落ちる。検査中なら、その検査は結果なしになる。落ちた run の終わりには別の job が動き、残りを片付ける。
+// 人の操作 (凍結、指定、取り下げ) で動いた job が落ちると、人がやり直すまで止まる。
 //
 // スイッチ:
 //   KEEP_SETTLING   run は、1 つ片付けた後も、次を続けて片付ける
@@ -36,8 +37,8 @@ module tbd_merge_train {
     place: int -> Place, chain: int -> List[int], line: List[int], trunk: List[int], frozen: bool,
     // entry は、queue に枝がある変更。gone は、取り下げられた変更。checked は、最後に出したコミットが検査に通った変更。
     entry: Set[int], gone: Set[int], checked: Set[int],
-    // settling は、列を片付けている job。0 は、凍結、指定、取り下げで動く job。stopped は、その途中で runner が落ちた job。
-    settling: Set[int], stopped: Set[int], lost: bool,
+    // settling は、列を片付けている job。0 は、人の操作と、落ちた run の終わりで動く job。stopped は、その 0 が落ちたこと。
+    settling: Set[int], stopped: bool, lost: bool,
     outside: bool, submissions: int -> int, designated: Set[int],
   }
 
@@ -50,7 +51,7 @@ module tbd_merge_train {
 
   action init = s' = {
     place: Changes.mapBy(_ => Away), chain: Changes.mapBy(_ => []), line: [], trunk: [], frozen: false,
-    entry: Set(), gone: Set(), checked: Set(), settling: Set(), stopped: Set(), lost: false,
+    entry: Set(), gone: Set(), checked: Set(), settling: Set(), stopped: false, lost: false,
     outside: false, submissions: Changes.mapBy(_ => 0), designated: Set(),
   }
 
@@ -70,11 +71,10 @@ module tbd_merge_train {
       checked: if (bad) s.checked else s.checked.union(Set(i)), settling: s.settling.union(Set(i)) } }
   }
 
-  // 検査中に runner が落ちた。それを片付ける job が動くこともあれば、それも動かないこともある。
+  // 検査中に runner が落ちた。run の終わりに動く job が、結果なしと書く。
   action loseCheck(i: int): bool = all {
     RUNNER_DIES, not(s.lost), at(i, Checking),
-    nondet reported = Set(true, false).oneOf()
-    s' = { ...s, lost: true, place: s.place.set(i, NoResult), settling: if (reported) s.settling.union(Set(i)) else s.settling },
+    s' = { ...s, lost: true, place: s.place.set(i, NoResult), settling: s.settling.union(Set(0)) },
   }
 
   // 列にいる間なら、人は検査をやり直せる。
@@ -82,10 +82,11 @@ module tbd_merge_train {
 
   action loseJob(job: int): bool = all {
     RUNNER_DIES, not(s.lost), s.settling.contains(job),
-    s' = { ...s, lost: true, stopped: Set(job), settling: s.settling.exclude(Set(job)) },
+    val others = s.settling.exclude(Set(job))
+    s' = { ...s, lost: true, stopped: job == 0, settling: if (job == 0) others else others.union(Set(0)) },
   }
 
-  action runJobAgain = all { s.stopped != Set(), s' = { ...s, stopped: Set(), settling: s.settling.union(s.stopped) } }
+  action runJobAgain = all { s.stopped, s' = { ...s, stopped: false, settling: s.settling.union(Set(0)) } }
 
   // 人は、反映の前ならいつでも取り下げられる。その run を止めることもある。
   action withdraw(i: int): bool = all {
@@ -146,10 +147,6 @@ module tbd_merge_train {
   // 下の変更を待たずに不合格にする。
   action failAtOnce(i: int): bool = all { not(FAIL_IN_TURN), at(i, Failed), s' = without(i, Rejected) }
 
-  // 先頭が結果なしで、それを片付ける job も無いことがある。待っている端末が外す。
-  def headIsDead: bool = s.line.length() > 0 and at(s.line[0], NoResult)
-  action terminalDrops = all { headIsDead, s' = without(s.line[0], if (s.entry.contains(s.line[0])) Left else Withdrawn) }
-
   action freeze = all { not(s.frozen), s' = { ...s, frozen: true } }
   action unfreeze = all { s.frozen, s' = { ...s, frozen: false, designated: Set(), settling: if (ON_UNFREEZE) s.settling.union(Set(0)) else s.settling } }
 
@@ -163,7 +160,7 @@ module tbd_merge_train {
     any { arrive(i), submitAgain(i), check(i), loseCheck(i), checkAgain(i), withdraw(i), cancel(i), failAtOnce(i), designate(i) },
     nondet job = 0.to(N).oneOf()
     any { settle(job), loseJob(job) },
-    runJobAgain, terminalDrops, freeze, unfreeze, landOutside, s' = s,
+    runJobAgain, freeze, unfreeze, landOutside, s' = s,
   }
 
   val withdrawnNeverLands = s.gone.forall(i => not(member(s.trunk, i)))
@@ -175,9 +172,9 @@ module tbd_merge_train {
   val fewSubmissions = Changes.forall(i => s.submissions.get(i) <= 1 + (if (s.outside) 1 else 0)
     + Changes.filter(j => j != i and Set(Rejected, Withdrawn, Left).contains(s.place.get(j))).size())
 
-  // 動いている run も、列を片付けている job も、止まった job も無く、凍結もしておらず、端末が外せる先頭も無いなら、列は空である。
-  val nobodyIsLeft = (Changes.forall(i => not(at(i, Checking))) and s.settling == Set() and s.stopped == Set() and not(s.frozen)
-    and not(headIsDead)) implies s.line.length() == 0
+  // 動いている run も、列を片付けている job も、止まった job も無く、凍結もしていないなら、列は空である。
+  val nobodyIsLeft = (Changes.forall(i => not(at(i, Checking))) and s.settling == Set() and not(s.stopped) and not(s.frozen))
+    implies s.line.length() == 0
 
   val mergeTrainHolds = and { withdrawnNeverLands, badNeverLands, onlyCheckedLands, onlyBadIsRejected, fewSubmissions, nobodyIsLeft }
 }
@@ -194,9 +191,10 @@ module merge_train {
 // runner が落ちる。
 module runner_dies {
   import tbd_merge_train(N = 2, BAD = Set(2), KEEP_SETTLING = true, FAIL_IN_TURN = true, DROP_WITHDRAWN = true, ON_UNFREEZE = true, ON_THE_TRUNK = true, LAND_TOGETHER = false, RUNNER_DIES = true).*
-  run stoppedJobRunsAgainTest = init.then(arrive(1)).then(check(1)).then(loseJob(1)).then(arrive(2)).then(check(2)).then(settle(2))
-    .expect(s.trunk == [1]).then(settle(2)).then(runJobAgain).then(settle(1)).expect(s.trunk == [1] and at(2, Rejected))
-  run lostCheckLetsTheNextGoOnTest = init.then(arrive(1)).then(arrive(2)).then(loseCheck(1)).then(terminalDrops)
+  run anotherJobLandsForTheDeadOneTest = init.then(arrive(1)).then(check(1)).then(loseJob(1)).then(settle(0)).expect(s.trunk == [1])
+  run stoppedJobRunsAgainTest = init.then(arrive(1)).then(freeze).then(check(1)).then(settle(1)).then(unfreeze).then(loseJob(0))
+    .expect(s.trunk == [] and s.settling == Set()).then(runJobAgain).then(settle(0)).expect(s.trunk == [1])
+  run lostCheckLetsTheNextGoOnTest = init.then(arrive(1)).then(arrive(2)).then(loseCheck(1)).then(settle(0))
     .expect(at(1, Left) and at(2, Dropped)).then(submitAgain(2)).then(check(2)).expect(at(2, Failed))
 }
 
