@@ -18,7 +18,7 @@ const lsRemoteNoMatch = 2
 func runLand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("land", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	noWait := fs.Bool("no-wait", false, "push to queue and return without waiting for CI")
+	noWait := fs.Bool("no-wait", false, "push to queue and return without waiting for CI; fails when an earlier change is in the line")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		fmt.Fprintln(stderr, "usage: tbd land [--no-wait]")
 		return core.ExitConfigError

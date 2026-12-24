@@ -17,7 +17,7 @@ metadata:
 
 # Trunk-Based Development (commit queue, no pull requests)
 
-This skill enforces trunk-based development on GitHub with one trunk (`main`) and no pull requests. A single-binary Go CLI (`tbd`) replaces the legacy Bash scripts, delegating all GitHub authentication and REST API calls to `gh api` (no GraphQL, no embedded credentials, no direct HTTP client). A commit queue is the only path onto the trunk: each change is pushed to a short-lived `queue/<sha>` ref, CI verifies that exact commit, and a bot fast-forwards `main` to it. A ruleset on `main` requires the `tbd-verify` check, so an unverified commit cannot reach the trunk even with `--no-verify`. Batches stay small, integration is frequent (every few hours; 24 hours is the backstop), and the trunk stays releasable.
+This skill enforces trunk-based development on GitHub with one trunk (`main`) and no pull requests. A single-binary Go CLI (`tbd`) replaces the legacy Bash scripts, delegating all GitHub authentication and REST API calls to `gh api` (no GraphQL, no embedded credentials, no direct HTTP client). A commit queue is the only path onto the trunk: each change is pushed to a short-lived `queue/*` ref, CI verifies that exact commit, and a bot fast-forwards `main` to it. A ruleset on `main` requires the `tbd-verify` check, so an unverified commit cannot reach the trunk even with `--no-verify`. Batches stay small, integration is frequent (every few hours; 24 hours is the backstop), and the trunk stays releasable.
 
 Two modes:
 
@@ -85,7 +85,8 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
    - Ask it to read tests first, skip style, and return `pass`, `fix: <items>`, or `needs-human: <why>`.
    - Reviewing your own change does not count. If you cannot start an independent reviewer, land anyway only when no sensitive path changed, and state clearly in your report that it had no independent review.
 8. **Land.** `bash .tbd/bin/tbd land` (or `git land`).
-   - Rebases onto `origin/main`, runs the `pre-push` hook (policy, red gate, local build), pushes to `queue/<sha>` (the push, local build included, may take up to 30 minutes), and waits for `tbd-queue`. If the trunk moves meanwhile, it rebases and resubmits up to 3 times.
+   - Rebases onto `origin/main`, runs the `pre-push` hook (policy, red gate, local build), pushes to `queue/<number>-<sha>` (the push, local build included, may take up to 30 minutes), and waits for `tbd-queue`.
+   - **The line.** A change gets a number when it first comes and lands in the order of the numbers. `tbd land` waits while an earlier change is in the line, and prints which one. If the trunk moves anyway, it rebases and resubmits under the same number, as often as needed. A rejected change leaves the line; land the fix and it gets a new number. `--no-wait` fails with exit 1 when an earlier change is in the line. The line is kept in the ref `refs/tbd/line`: never write or delete it by hand.
    - On a rebase conflict, understand both changes, resolve, re-run the build, and re-review the combined diff.
    - Exit codes:
      - `0` — landed (or OK).
@@ -94,7 +95,7 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
      - `3` — waiting in the queue for human approval. Stop and tell the user which issue to approve on, the exact `/tbd approve <sha>` line, and each `TBD-APPROVAL-REASON <sha> <id>` printed.
      - `4` — no result (lost runner, timeout, or cancelled job); prints `TBD-NO-RESULT <run>`. Do not resubmit and do not re-run it yourself: the queue entry stays, and a person checks the cause and runs `gh run rerun <run> --failed`.
    - If no `tbd-queue` run appears after 5 minutes, GitHub Actions is delayed. The change is already queued: do not resubmit; run `tbd land` once more to keep waiting.
-   - If a queued check stays stuck during an outage, remake the commit with `git commit --amend --no-edit`, land again, and delete the old ref (`git push origin --delete refs/heads/queue/<old sha>`). The SHA changes, so any prior approval must be re-issued. Never amend a commit carrying `Reviewed-by:` or `TBD-Large-Change:`.
+   - If a queued check stays stuck during an outage, remake the commit with `git commit --amend --no-edit`, delete the old ref that `tbd land` printed (`git push origin --delete refs/heads/queue/<number>-<old sha>`), and land again. The SHA changes, so any prior approval must be re-issued. Never amend a commit carrying `Reviewed-by:` or `TBD-Large-Change:`.
 
 Also:
 
@@ -113,7 +114,7 @@ Name a single issue in a commit that needs approval so the bot asks in one place
 
 A person approves in one of two ways:
 
-- **On GitHub (queue mode).** Land as usual. When every check has passed, CI keeps the queue entry and posts on the referenced issue; a commit whose check fails is rejected without asking. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs `tbd-verify` (immediately or when a running check ends), not the build, and the commit lands. Bots and logins listed in `policy.agent_logins` never count.
+- **On GitHub (queue mode).** Land as usual. When every check has passed, CI keeps the queue entry and posts on the referenced issue; a commit whose check fails is rejected without asking. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs `tbd-verify` (immediately or when a running check ends), not the build, and the commit lands. Bots and logins listed in `policy.agent_logins` never count. While it waits for its first approval, other changes pass it. If one of them makes the approval worthless, the next request holds the line for 15 minutes so that the answer counts; after two such holds ran out, it holds until the answer comes.
 - **In their own terminal.** `git commit --amend --no-edit --trailer "Reviewed-by: Name <email>"` (plus `--trailer "TBD-Large-Change: <reason>"` for size), then land. This is the only way in `direct` mode.
 
 **Test changes.** Deleting test files (`policy.test_paths`) or adding skip markers (`policy.skip_patterns`) requires `TBD-Test-Change: <reason>`. The daily audit lists those commits for human review.
