@@ -493,9 +493,11 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 		start := buf.Len()
 		b.recordCmdSubst(p)
 		buf.WriteString("$()")
-		if text, ok := printedText(p); ok {
-			res.Expansions = append(res.Expansions, Expansion{Start: start, End: buf.Len(), Fallback: text, Quoted: inDbl})
-		} else {
+		texts, isAll := printedTexts(p)
+		if len(texts) > 0 {
+			res.Expansions = append(res.Expansions, Expansion{Start: start, End: buf.Len(), Fallbacks: texts, Quoted: inDbl})
+		}
+		if !isAll {
 			res.HasOtherExpansion = true
 		}
 	case *syntax.ProcSubst:
@@ -510,7 +512,7 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 			buf.WriteString(p.Param.Value)
 			if !p.Length && !p.Excl {
 				res.Expansions = append(res.Expansions, Expansion{
-					Start: start, End: buf.Len(), Name: p.Param.Value, Fallback: fallbackText(p), Quoted: inDbl,
+					Start: start, End: buf.Len(), Name: p.Param.Value, Fallbacks: fallbackTexts(p), Quoted: inDbl,
 					EachField: p.Param.Value == "@" || indexText(p) == "@",
 				})
 			}
@@ -530,31 +532,40 @@ func indexText(p *syntax.ParamExp) string {
 	return ""
 }
 
-// fallbackText returns the word of ${name:-word}, ${name:=word} and ${name:+word}.
-func fallbackText(p *syntax.ParamExp) []string {
+// fallbackTexts returns the word of ${name:-word}, ${name:=word} and ${name:+word}.
+func fallbackTexts(p *syntax.ParamExp) [][]string {
 	if p.Exp == nil || p.Exp.Word == nil {
 		return nil
 	}
 	switch p.Exp.Op {
 	case syntax.AlternateUnset, syntax.AlternateUnsetOrNull, syntax.DefaultUnset, syntax.DefaultUnsetOrNull,
 		syntax.AssignUnset, syntax.AssignUnsetOrNull:
-		return literalFields([]*syntax.Word{p.Exp.Word})
-	default:
-		return nil
+		if fields := literalFields([]*syntax.Word{p.Exp.Word}); fields != nil {
+			return [][]string{fields}
+		}
 	}
+	return nil
 }
 
-// printedText returns what $(echo ...) or $(printf ...) prints when all of its words are literal.
-func printedText(cs *syntax.CmdSubst) ([]string, bool) {
-	if len(cs.Stmts) != 1 {
-		return nil, false
-	}
-	call, ok := cs.Stmts[0].Cmd.(*syntax.CallExpr)
-	if !ok || len(call.Args) < 2 || call.Args[0].Lit() != "echo" && call.Args[0].Lit() != "printf" {
-		return nil, false
-	}
-	fields := literalFields(call.Args[1:])
-	return fields, fields != nil
+// printedTexts returns the literal words of each echo and printf in a command
+// substitution. isAll reports that the substitution prints one of them and
+// nothing else.
+func printedTexts(cs *syntax.CmdSubst) (texts [][]string, isAll bool) {
+	syntax.Walk(cs, func(n syntax.Node) bool {
+		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 1 && (call.Args[0].Lit() == "echo" || call.Args[0].Lit() == "printf") {
+			if fields := literalFields(call.Args[1:]); fields != nil {
+				texts = append(texts, fields)
+				isAll = len(cs.Stmts) == 1 && cs.Stmts[0].Cmd == syntax.Command(call)
+			}
+		}
+		return n == nil || n == syntax.Node(cs) || !isCmdSubst(n)
+	})
+	return texts, isAll && len(texts) == 1
+}
+
+func isCmdSubst(n syntax.Node) bool {
+	_, ok := n.(*syntax.CmdSubst)
+	return ok
 }
 
 func literalFields(words []*syntax.Word) []string {

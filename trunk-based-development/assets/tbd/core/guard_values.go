@@ -12,7 +12,7 @@ import (
 type Expansion struct {
 	Start, End int
 	Name       string
-	Fallback   []string
+	Fallbacks  [][]string
 	Quoted     bool
 	EachField  bool
 }
@@ -137,10 +137,7 @@ func (s *evalState) addValue(name string, fields []string) {
 }
 
 func (s *evalState) valuesOf(e Expansion) [][]string {
-	var values [][]string
-	if e.Fallback != nil {
-		values = append(values, e.Fallback)
-	}
+	values := slices.Clone(e.Fallbacks)
 	if e.Name == "@" || e.Name == "*" {
 		return append(values, s.arguments...)
 	}
