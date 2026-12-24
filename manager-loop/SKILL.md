@@ -133,7 +133,11 @@ check-in as a supervision tick and run:
 
 ```sh
 python3 <skill-dir>/scripts/manager_loop_dashboard.py status     # threshold comes from the page
+uptime; df -h                                                    # load and free disk
 ```
+
+Look at the machine every time: an implementer that fills the disk ticks no
+box and sends no message.
 
 If `stalled` is true, send the stall nudge: move on, leave the item open with
 a one-line note, keep the phase's finish line. If `ListAgents` shows no
@@ -171,6 +175,8 @@ project continues later.
 
 - Never do implementer work yourself, even a small fix. Your value is a
   clean context that can still judge progress at hour six.
+- While the implementer runs something heavy, leave the machine to it. Two long
+  runs on one machine slow each other and spoil both results.
 - Read reports and status JSON, not transcripts. If you need detail, ask the
   implementer for a paragraph.
 - Everything that matters is on disk: `dashboard.html` (state and timeline),
@@ -209,6 +215,7 @@ every phase resolves to the right one.
 | --- | --- |
 | Implementer returns early asking a question | Answer with a decision in one message, restate the finish line, resend the phase |
 | Ticks stop but the agent is busy | Stall nudge: move on, note the blocker, finish the phase |
+| The machine is overloaded or the disk is filling | List the files that the implementer's processes hold open (`lsof -p <pid>`), then stop those processes. If they come back, stop the implementer itself, then its processes. Delete only temporary files from that list. Respawn once you know the cause, with the heavy-run rule restated |
 | Phase report claims done but the gate fails | Send a narrowed re-run listing only the failing items; do not fix it yourself |
 | Implementer keeps expanding scope | Remind it phases are closed; add its ideas as items in a later phase |
 | Phase accepted but `status` still reports it incomplete | `skip` the accepted-open items with the reason; open items keep the phase (and the stall clock) alive |

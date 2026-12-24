@@ -87,6 +87,14 @@ Rules:
 - Parallelise: when items in the phase are independent, spawn sub-agents
   (Agent tool) for them and integrate their results. Prefer several small
   focused sub-agents over one large one.
+- Heavy-run rule: a full test suite, a model check, a simulation, a benchmark,
+  or an experiment that makes a command fail on purpose runs one at a time,
+  counting your sub-agents' runs. Give each one a time limit and a file-size
+  limit (`ulimit -f` in a subshell, so the limit ends with the run). Hand items
+  that need a heavy run to sub-agents one after another, not in parallel, and
+  copy this rule into every sub-agent's prompt. When someone stops a run of
+  yours, leave it stopped and the item open, write in the report what you were
+  testing, and move to the next item.
 
 Report format (write the file, then end your turn with a 5-line summary):
 # Phase <N>: <title>
@@ -112,8 +120,9 @@ Phase <N>: <title>
 
 Finish line: <one sentence a stranger could verify>.
 Tick each box as you verify it. Stall rule: <stall-minutes> minutes without a
-tick means move on and note why. Do not stop until every item is ticked or
-noted, then write reports/phase-<N>.md and end your turn.
+tick means move on and note why. Heavy-run rule: one at a time, with a time
+limit and a file-size limit. Do not stop until every item is ticked or noted,
+then write reports/phase-<N>.md and end your turn.
 ```
 
 ## 5. Stall nudge (manager -> implementer)
@@ -129,7 +138,9 @@ The finish line is unchanged: <finish line>.
 ```
 Manager Loop supervision tick. Run
   python3 <skill-dir>/scripts/manager_loop_dashboard.py --dir <abs path>/manager-loop status
-(the stall threshold is stored in the page). If `stalled` is true and the
+(the stall threshold is stored in the page), then `uptime` and `df -h`. If the
+machine is overloaded or the disk is filling, follow that row of "Failure
+modes" in SKILL.md first. If `stalled` is true and the
 implementer is still running, send the stall nudge (TEMPLATES.md section 5)
 via SendMessage to "implementer". If ListAgents shows no implementer and
 `all_done` is false, respawn one with the handoff briefing (section 7). If
