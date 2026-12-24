@@ -99,7 +99,7 @@ func (l Line) AnswerTo(c FreezeCommand) string {
 // FreezeStatus says what may land now.
 func (l Line) FreezeStatus() string {
 	if l.Freeze == nil {
-		return "▶ 凍結していない。待っている変更は、出した順に進む。"
+		return "▶ 凍結していない。待っていた変更は、自動で進む。入る順番は、出した順と変わることがある。"
 	}
 	lands := "まだ何も指定していないので、何も入らない"
 	if l.Freeze.Designated != nil {

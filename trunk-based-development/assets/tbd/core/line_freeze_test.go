@@ -94,7 +94,7 @@ func TestWhatPeopleReadAboutAFreeze(t *testing.T) {
 		line Line
 		want string
 	}{
-		{NewLine(), "凍結していない"},
+		{NewLine(), "凍結していない。待っていた変更は、自動で進む。入る順番は、出した順と変わることがある"},
 		{frozen, "issue #9）。まだ何も指定していない"},
 		{designated, urgentSHA + ", " + otherSHA + " だけ"},
 	} {
