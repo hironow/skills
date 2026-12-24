@@ -26,6 +26,7 @@ const (
 	patHTTPCLI        = `(^|[^a-zA-Z0-9_-])(gh|curl|wget)[[:space:]]`
 	patTrailerCmd     = `git[^"]*[[:space:]](commit|interpret-trailers)|--trailer`
 	patHumanTrailer   = `Reviewed-by|TBD-Large-Change`
+	patSubscriptCode  = "[A-Za-z_][A-Za-z0-9_]*\\[[^]{]*(\\$\\([^)]*\\)|`[^`]*`)"
 )
 
 func stripLineContinuations(s string) string {

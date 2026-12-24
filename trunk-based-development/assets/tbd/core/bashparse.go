@@ -50,11 +50,33 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	b := &astBuilder{src: src, printer: syntax.NewPrinter(), isInner: isInner, isReadonly: map[string]bool{}}
 	facts.Events = b.walkStmts(file.Stmts)
 	facts.Substitutions = b.substText
-	facts.HasUnseenCode = b.hasUnseenCode
+	facts.HasUnseenCode = b.hasUnseenCode || hasSubscriptCode(src, file)
 	facts.UnknownNames = b.unknownNames
 	facts.sharesFunctions = b.sharesFunctions
 	facts.TooLarge = b.exceedsBraces || b.nestsTooDeep
 	return facts
+}
+
+// hasSubscriptCode reports whether a quoted text has a command inside the
+// subscript of a variable. A shell runs it when it calculates with the text.
+func hasSubscriptCode(src string, file *syntax.File) bool {
+	reCode := regexp.MustCompile(patSubscriptCode)
+	if !strings.Contains(src, "[") || !reCode.MatchString(src) {
+		return false
+	}
+	found := false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.SglQuoted:
+			found = found || regexp.MustCompile(`^[^{]*`+patSubscriptCode).MatchString(n.Value)
+		case *syntax.Redirect:
+			return n.Hdoc == nil
+		case *syntax.Lit:
+			found = found || strings.Contains(n.Value, `\`) && reCode.MatchString(n.Value)
+		}
+		return true
+	})
+	return found
 }
 
 // blankComments returns a script with spaces in the place of its comments.

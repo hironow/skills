@@ -142,3 +142,23 @@ func TestDecideGuardReadsWordsAtTheEdge(t *testing.T) {
 		{`rm .githooks/{9223372036854775807..9223372036854775806}`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardSeesTheCodeOfASubscript(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`test -v 'a[$(rm .githooks/pre-push)]'`, DecisionAsk},
+		{`unset 'a[$(rm .githooks/pre-push)]'`, DecisionAsk},
+		{`printf -v 'a[$(rm .githooks/pre-push)]' x`, DecisionAsk},
+		{`[[ 'a[$(rm .githooks/pre-push)]' -eq 0 ]]`, DecisionAsk},
+		{`let 'a[$(rm .githooks/pre-push)]=1'`, DecisionAsk},
+		{`x='a[$(rm .githooks/pre-push)]'; echo $((x))`, DecisionAsk},
+		{`x="a[\$(rm .githooks/pre-push)]"; ((x))`, DecisionAsk},
+		{"x='1+a[`rm .githooks/pre-push`]'; ((x))", DecisionAsk},
+		{`declare -i y='a[$(git push --force)]'`, DecisionBlock},
+
+		{`grep -c 'core[$(]' .githooks/pre-push`, DecisionAllow},
+		{`grep -c 'a[0-9]$(b)' .githooks/pre-push`, DecisionAllow},
+		{`awk '{ n[$(NF)]++ }' .githooks/pre-push`, DecisionAllow},
+		{`jq '.a[0].b' .claude/settings.json; x="a[$i]"; echo "$x"`, DecisionAllow},
+		{"cat > a.js <<'EOF'\nx[$(this).id] = 1\nEOF\ncat .githooks/pre-push", DecisionAllow},
+	})
+}
