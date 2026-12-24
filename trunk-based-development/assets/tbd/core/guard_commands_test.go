@@ -295,8 +295,15 @@ func TestDecideGuardKnowsTheValueAtEachPoint(t *testing.T) {
 		{`set -- a b c d --force; while [ $# -gt 0 ]; do git push origin "x" "$1"; shift; done`, DecisionBlock},
 		{`set -- --force; g() { set -- x; }; g; git push origin "x" "$@"`, DecisionBlock},
 		{`p() { git push origin "x" --for$1ce; }; p`, DecisionBlock},
+		{`f=--force; f=$f$e; git push origin "x" $f`, DecisionBlock},
+		{`f=--force$(true); git push origin "x" $f`, DecisionBlock},
+		{`git push origin "x" $e--force`, DecisionBlock},
+		{`git push origin "x" --fo$e'rce'`, DecisionBlock},
+		{`g=git$e; $g push origin "x" --force`, DecisionBlock},
 
 		{`f=--force; f=x; git push origin "x" $f`, DecisionAllow},
+		{`git push origin "$b-fix"`, DecisionAllow},
+		{`b=$x-fix; git push origin "$b"`, DecisionAllow},
 		{`f=--force; bash -c 'f=x; git push origin "x" $f'`, DecisionAllow},
 		{`p() { git push origin "$1"; }; q() { echo "$1"; }; q --force; p main`, DecisionAllow},
 		{`set -- --force; set -- main; git push origin "$@"`, DecisionAllow},
@@ -317,6 +324,11 @@ func TestDecideGuardFollowsAFunctionThatCallsItself(t *testing.T) {
 		{`git() { command git --no-pager "$@"; }; git push origin "x" --force`, DecisionBlock},
 		{`g() { read -r f; git push origin "x" $f; }; g <<< --force`, DecisionBlock},
 
+		{`r() { git push origin "x" $1; } || r() { ls; }; r --force`, DecisionBlock},
+		{`r() { git push origin "x" $1; }; [ -d x ] && r() { ls; }; r --force`, DecisionBlock},
+		{`r() { ls; }; r() { git push origin "x" $1; }; r --force`, DecisionBlock},
+
+		{`r() { git push origin "x" $1; }; r() { ls; }; r main`, DecisionAllow},
 		{retry + `fetch origin`, DecisionAllow},
 		{retry + `push origin main`, DecisionAllow},
 		{`walk() { for f in "$1"/*; do [ -d "$f" ] && walk "$f"; done; }; walk .; git status`, DecisionAllow},

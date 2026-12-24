@@ -27,7 +27,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 				s.assign(a)
 			}
 		case EventDefine:
-			s.functions[ev.Words[0].Value] = shellFunction{body: ev.Body}
+			s.defineFunction(ev.Words[0].Value, shellFunction{body: ev.Body}, ev.isCertain)
 		case EventLoop:
 			s.walkLoop(ev.Body)
 		case EventSubstitution:

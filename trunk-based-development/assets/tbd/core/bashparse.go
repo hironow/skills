@@ -415,7 +415,7 @@ func (b *astBuilder) walkFunction(cmd *syntax.FuncDecl) []ScriptEvent {
 	body := b.walkFunctionBody(cmd.Body)
 	out = append(out, ScriptEvent{Kind: EventCommand, Words: []Word{{Value: "function"}}})
 	if cmd.Name != nil {
-		out = append(out, ScriptEvent{Kind: EventDefine, Words: []Word{{Value: cmd.Name.Value}}, Body: body})
+		out = append(out, ScriptEvent{Kind: EventDefine, Words: []Word{{Value: cmd.Name.Value}}, Body: body, isCertain: b.branchDepth == 0})
 	}
 	out = append(out, ScriptEvent{Kind: EventBranchEnter})
 	out = append(out, body...)
@@ -705,6 +705,7 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 			res.Expansions = append(res.Expansions, Expansion{Start: start, End: buf.Len(), Fallbacks: texts, Quoted: inDbl, IsPlain: isAll})
 		} else {
 			res.HasOtherExpansion = true
+			res.unknown = append(res.unknown, [2]int{start, buf.Len()})
 		}
 	case *syntax.ProcSubst:
 		res.HasExpansion = true
@@ -727,6 +728,8 @@ func (b *astBuilder) appendWordPart(part syntax.WordPart, inDbl bool, buf *strin
 						b.fallbackAssigns = append(b.fallbackAssigns, Assignment{Name: p.Param.Value, Words: []Word{{Value: values[0][0]}}})
 					}
 				}
+			} else {
+				res.unknown = append(res.unknown, [2]int{start, buf.Len()})
 			}
 		}
 		b.scanNode(p)

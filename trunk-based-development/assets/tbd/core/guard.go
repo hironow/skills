@@ -33,6 +33,8 @@ type Word struct {
 	Expansions        []Expansion
 	wasFilled         bool
 	wasSplit          bool
+	known             string
+	unknown           [][2]int
 	at                byteRange
 	quotes            []byteRange
 }
@@ -287,7 +289,7 @@ type evalState struct {
 	current          map[string][][]string
 	journal          []variableChange
 	isAnyMoment      bool
-	functions        map[string]shellFunction
+	functions        map[string][]shellFunction
 	activeCalls      []functionCall
 	returnDirs       []workDirs
 	inputs           []string
@@ -309,7 +311,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		seenRemotes:    make(map[RemoteBranchKey]bool),
 		values:         make(map[string][][]string),
 		current:        make(map[string][][]string),
-		functions:      make(map[string]shellFunction),
+		functions:      make(map[string][]shellFunction),
 		aliases:        make(map[string]string),
 		unknownNames:   make(map[string]bool),
 		assumedNames:   make(map[string]bool),
@@ -361,8 +363,8 @@ func (s *evalState) judgeOnce(ev ScriptEvent) {
 		s.runsUnseenCode = true
 	}
 	args := ev.Words[idx+1:]
-	if fn, ok := s.functions[cmd.Value]; ok && !ev.isProgram && !slices.ContainsFunc(wrappers, func(w Word) bool { return w.Value != "time" }) {
-		s.callFunction(cmd.Value, fn, args, ev.Redirects)
+	if !ev.isProgram && !slices.ContainsFunc(wrappers, func(w Word) bool { return w.Value != "time" }) {
+		s.callFunctions(cmd.Value, args, ev.Redirects)
 	}
 	name := s.nameCommand(ev.Words[idx:])
 	s.noteSetNames(name, args)
@@ -851,8 +853,8 @@ func splitFlags(args []Word, takesValue string) (flags []string, rest []Word) {
 			valueNext = false
 		case a.Value == "--":
 			return flags, append(rest, args[i+1:]...)
-		case strings.HasPrefix(a.Value, "-"):
-			flags = append(flags, flagText(a))
+		case strings.HasPrefix(a.Value, "-") || strings.HasPrefix(knownText(a), "--"):
+			flags = append(flags, knownText(a))
 			if takesValue == noFlagTakesValue {
 				continue
 			}

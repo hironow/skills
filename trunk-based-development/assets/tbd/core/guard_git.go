@@ -26,22 +26,43 @@ func hasFlag(flags []string, flag, shortest string) bool {
 	})
 }
 
-// flagText returns a flag without the expansion that is glued to its end.
-func flagText(w Word) string {
-	if w.HasExpansion {
-		text, _, _ := strings.Cut(w.Value, "$")
-		return text
+// knownText returns a word without its expansions: a flag can have empty ones
+// glued to it.
+func knownText(w Word) string {
+	switch {
+	case !w.HasExpansion:
+		return w.Value
+	case w.wasFilled:
+		return w.known
 	}
-	return w.Value
+	unknown := slices.Clone(w.unknown)
+	for _, e := range w.Expansions {
+		unknown = append(unknown, [2]int{e.Start, e.End})
+	}
+	return textBetween(w.Value, 0, len(w.Value), unknown)
+}
+
+// textBetween returns a part of a value without the unknown ranges in it.
+func textBetween(value string, start, end int, unknown [][2]int) string {
+	slices.SortFunc(unknown, func(a, b [2]int) int { return a[0] - b[0] })
+	var text strings.Builder
+	for _, r := range unknown {
+		if start <= r[0] && r[1] <= end {
+			text.WriteString(value[start:r[0]])
+			start = r[1]
+		}
+	}
+	text.WriteString(value[start:end])
+	return text.String()
 }
 
 func checkoutCreates(flag Word) bool {
-	flags := []string{flagText(flag)}
+	flags := []string{knownText(flag)}
 	return regexp.MustCompile(patCheckoutCreates).MatchString(flag.Value) || hasFlag(flags, "--orphan", "--or") || hasFlag(flags, "--track", "--tr")
 }
 
 func switchCreates(flag Word) bool {
-	flags := []string{flagText(flag)}
+	flags := []string{knownText(flag)}
 	return regexp.MustCompile(patSwitchCreates).MatchString(flag.Value) || hasFlag(flags, "--create", "--cr") || hasFlag(flags, "--force-create", "--force-") ||
 		hasFlag(flags, "--orphan", "--or") || hasFlag(flags, "--track", "--t")
 }

@@ -9,6 +9,8 @@ import (
 const (
 	maxRecursion = 2
 	maxRotations = 64
+
+	maxFunctionBodies = 16
 )
 
 type shellFunction struct {
@@ -20,6 +22,31 @@ type functionCall struct {
 	name   string
 	dirs   workDirs
 	isLast bool
+}
+
+// defineFunction adds a body that a name can have. A definition that surely runs
+// takes the others away.
+func (s *evalState) defineFunction(name string, fn shellFunction, isCertain bool) {
+	if isCertain && s.codeDepth == 0 {
+		s.functions[name] = nil
+	}
+	if len(s.functions[name]) == maxFunctionBodies {
+		s.exceedsLimit = true
+		return
+	}
+	s.functions[name] = append(slices.Clip(s.functions[name]), fn)
+}
+
+func (s *evalState) callFunctions(name string, args []Word, redirects []Redirect) {
+	start := s.workDirs
+	for i, fn := range s.functions[name] {
+		before := s.workDirs
+		s.workDirs = start
+		s.callFunction(name, fn, args, redirects)
+		if i > 0 {
+			s.workDirs = s.or(before)
+		}
+	}
 }
 
 // callFunction judges the body of a function with the arguments of a call. A
@@ -74,7 +101,7 @@ func rotations(args []string) [][]string {
 func (s *evalState) defineShellAliases(args []Word) {
 	for _, a := range args {
 		if name, code, ok := strings.Cut(a.Value, "="); ok && s.spend(judgeCost+len(code)) {
-			s.functions[name] = shellFunction{body: parseBash(code+` "$@"`, true).Events, isAlias: true}
+			s.defineFunction(name, shellFunction{body: parseBash(code+` "$@"`, true).Events, isAlias: true}, false)
 		}
 	}
 }

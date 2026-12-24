@@ -143,6 +143,9 @@ func (s *evalState) assign(a Assignment) {
 			}
 		}
 		results = append(results, wordValues(filled))
+		if bare := withoutUnknown(filled); bare != nil {
+			results = append(results, bare)
+		}
 	}
 	if replaces {
 		s.setCurrent(a.Name, nil, true)
@@ -161,6 +164,23 @@ func (s *evalState) assign(a Assignment) {
 			s.addValue(a.Name, fields)
 		}
 	}
+}
+
+// withoutUnknown returns the values that words have when all that is unknown in
+// them is empty, or nil when that gives no flag and no command.
+func withoutUnknown(words []Word) []string {
+	values := wordValues(words)
+	matters := false
+	for i, w := range words {
+		if text := knownText(w); text != w.Value && (strings.HasPrefix(text, "-") || isJudgedOperand(text)) {
+			values[i] = text
+			matters = true
+		}
+	}
+	if !matters {
+		return nil
+	}
+	return values
 }
 
 func appendFields(old, added []string) []string {
@@ -388,11 +408,12 @@ func (f valueForms) fill(words []Word, round int) []Word {
 
 // fillWord splits an unquoted value into words the way the shell does.
 func fillWord(w Word, valueOf func(Expansion) []string) []Word {
-	var done []string
-	text, from := "", 0
+	var done, knownDone []string
+	text, known, from := "", "", 0
 	quoted, unknown := false, w.HasOtherExpansion
 	for _, e := range w.Expansions {
 		text += w.Value[from:e.Start]
+		known += textBetween(w.Value, from, e.Start, w.unknown)
 		from = e.End
 		quoted = quoted || e.Quoted
 		value := valueOf(e)
@@ -408,19 +429,21 @@ func fillWord(w Word, valueOf func(Expansion) []string) []Word {
 		}
 		for i, field := range value {
 			if i > 0 {
-				done = append(done, text)
-				text = ""
+				done, knownDone = append(done, text), append(knownDone, known)
+				text, known = "", ""
 			}
 			text += field
+			known += field
 		}
 	}
 	done = append(done, text+w.Value[from:])
+	knownDone = append(knownDone, known+textBetween(w.Value, from, len(w.Value), w.unknown))
 	var words []Word
-	for _, v := range done {
+	for i, v := range done {
 		if v == "" && !quoted {
 			continue
 		}
-		words = append(words, Word{Value: v, Source: quoteWord(v), HasExpansion: unknown, HasCmdSubst: w.HasCmdSubst && strings.Contains(v, "$()"), wasFilled: true})
+		words = append(words, Word{Value: v, Source: quoteWord(v), HasExpansion: unknown, HasCmdSubst: w.HasCmdSubst && strings.Contains(v, "$()"), wasFilled: true, known: knownDone[i]})
 	}
 	return words
 }
