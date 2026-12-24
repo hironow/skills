@@ -25,6 +25,9 @@ type Line struct {
 	Version int          `json:"version"`
 	Next    int          `json:"next"`
 	Changes []LineChange `json:"changes"`
+	Freeze  *Freeze      `json:"freeze,omitempty"`
+	// LastCommand is the newest FreezeCommand that the line knows.
+	LastCommand int64 `json:"lastCommand,omitempty"`
 }
 
 // LineChange is one change. Times are Unix seconds.
@@ -41,6 +44,8 @@ type LineChange struct {
 	HoldUntil     int64 `json:"holdUntil,omitempty"`
 	LostApprovals int   `json:"lostApprovals,omitempty"`
 	ExpiredHolds  int   `json:"expiredHolds,omitempty"`
+	// Refused means that the freeze stopped SHA after its checks.
+	Refused bool `json:"refused,omitempty"`
 }
 
 type JoinOutcome int
@@ -60,7 +65,8 @@ type Entry struct {
 	Line    Line
 	Number  int
 	Outcome JoinOutcome
-	Ahead   []int
+	// Why says what a waiting change waits for.
+	Why string
 }
 
 func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
@@ -124,18 +130,25 @@ func (l Line) Join(patch, head string, now int64, queued []string) (Line, int, J
 		if c.SHA != "" || c.Until-now < renewBelow {
 			c.Until = now + terminalLease
 		}
-		c.SHA, c.AskedAt, c.HoldFor, c.HoldUntil = "", 0, 0, 0
+		c.withdraw()
 	}), c.Number, JoinWaiting
 }
 
-// Enter joins the line, and submits head at once when it is the change's turn.
-func (l Line) Enter(patch, head string, now int64, queued []string) Entry {
+// Enter joins the line, and submits head at once when it is the change's turn. During a freeze that is so for an urgent
+// change, whose checks may start before anybody designated it, and for a designated commit.
+func (l Line) Enter(patch, head string, now int64, queued []string, urgent bool) Entry {
 	line, number, outcome := l.Join(patch, head, now, queued)
 	e := Entry{Line: line, Number: number, Outcome: outcome}
 	if outcome != JoinWaiting {
 		return e
 	}
-	if e.Ahead = line.Ahead(number, now, queued); e.Ahead == nil {
+	switch frozen := line.WhyFrozen(head); {
+	case frozen != "" && !urgent:
+		e.Why = frozen + "。障害の直しなら tbd land --urgent で先に検査する"
+	case line.Freeze == nil:
+		e.Why = line.whyBehind(number, now, queued)
+	}
+	if e.Why == "" {
 		e.Line, e.Outcome = line.Submit(number, head, now), JoinTurn
 	}
 	return e
@@ -157,18 +170,32 @@ func (l Line) Submitted(number int, sha string) bool {
 	return slices.ContainsFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
 }
 
-// WhyNotLand says why a checked submission may not land now. It is empty when it may.
+// WhyNotLand says why a checked commit may not land now. It is empty when it may. number is 0 for a commit without one.
 func (l Line) WhyNotLand(number int, sha string, now int64, queued []string) string {
+	if why := l.WhyFrozen(sha); why != "" {
+		return why
+	}
+	if number == 0 {
+		return ""
+	}
 	if !l.Submitted(number, sha) {
 		return fmt.Sprintf("変更 %d には、別のコミットが出し直されている", number)
 	}
-	if ahead := l.Ahead(number, now, queued); ahead != nil {
-		return "先に入った変更 " + JoinNumbers(ahead) + " が列にいる"
+	if l.Freeze != nil {
+		return ""
 	}
-	return ""
+	return l.whyBehind(number, now, queued)
 }
 
-func JoinNumbers(numbers []int) string {
+func (l Line) whyBehind(number int, now int64, queued []string) string {
+	ahead := l.Ahead(number, now, queued)
+	if ahead == nil {
+		return ""
+	}
+	return "先に入った変更 " + joinNumbers(ahead) + " が列にいる"
+}
+
+func joinNumbers(numbers []int) string {
 	names := make([]string, len(numbers))
 	for i, n := range numbers {
 		names[i] = strconv.Itoa(n)
@@ -212,7 +239,7 @@ func (l Line) Overtaken(number int, sha string, approved bool, now int64) Line {
 			c.Until = now
 			c.LostApprovals++
 		}
-		c.SHA, c.AskedAt, c.HoldFor, c.HoldUntil = "", 0, 0, 0
+		c.withdraw()
 	})
 }
 
@@ -236,6 +263,11 @@ func (l Line) write(number int, sha string, now int64, change func(*LineChange))
 	}
 	change(c)
 	return l
+}
+
+// withdraw forgets the submission and what happened to it.
+func (c *LineChange) withdraw() {
+	c.SHA, c.AskedAt, c.HoldFor, c.HoldUntil, c.Refused = "", 0, 0, 0, false
 }
 
 func (c LineChange) queued(queued []string) bool {

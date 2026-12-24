@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
+	"reflect"
 	"strings"
 
 	"github.com/goccy/go-json"
@@ -67,7 +67,7 @@ func updateLine(root, queuePrefix string, change func(line core.Line, queued []s
 
 // pushLine writes the state that follows from; the error is errLineMoved when from is not the latest any more.
 func pushLine(root, queuePrefix string, from lineState, line core.Line) error {
-	if slices.Equal(from.line.Changes, line.Changes) {
+	if reflect.DeepEqual(from.line, line) {
 		return nil
 	}
 	commit, err := commitLine(root, from.commit, line)

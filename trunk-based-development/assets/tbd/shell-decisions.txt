@@ -476,9 +476,6 @@ git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exi
 git.go	gitShowFile	res.exitCode == 128	branch	git adapter: interprets git show exit code 128 (missing object/path) as exists=false
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
-lander.go	lander.enter	ahead != told	branch	report: prints who is ahead only when that changed
-lander.go	lander.enter	core.JoinNumbers(entry.Ahead)	pingpong	report: names the changes that core.Line.Enter found ahead
-lander.go	lander.enter	if ahead != told	nesting	report: prints who is ahead only when that changed
 lander.go	lander.enter	if l.noWait	nesting	orchestration: --no-wait returns instead of waiting for the turn or for the run
 lander.go	lander.enter	joined.number == 0	branch	I/O guard: a first failure to read or write the line ends the command; while it waits, it tries again
 lander.go	lander.enter	l.noWait	branch	orchestration: --no-wait returns instead of waiting for the turn or for the run
@@ -518,12 +515,14 @@ lander.go	lander.pollRun	done(run)	branch	polling: ends when the caller's condit
 lander.go	lander.pollRun	if done(run)	nesting	polling: ends when the caller's condition holds for the run as it was last read
 lander.go	lander.waitForNextAttempt	r.RunAttempt > run.RunAttempt || core.ResultIsOverdue(r.CreatedAt, minutes, time.Now())	branch	polling: ends when the run started again; core.ResultIsOverdue decides when the wait has been long enough
 lander.go	lander.watch	l.waitForNextAttempt(sub, runInfo, check.WaitMinutes)	branch	orchestration: judges the run again when it was started again in time
+lander.go	lander.enter	entry.Why != told	branch	report: prints who is ahead only when that changed
+lander.go	lander.enter	if entry.Why != told	nesting	report: prints who is ahead only when that changed
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
 line.go	pushLine	now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.commit != from.commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
-line.go	pushLine	slices.Equal(from.line.Changes, line.Changes)	branch	I/O guard: writes nothing when the core changed nothing
 line.go	readLine	state.commit == ""	branch	git adapter: the ref does not exist before the first change
 line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; CheckVersion judges what was read from it
+line.go	pushLine	reflect.DeepEqual(from.line, line)	branch	I/O guard: writes nothing when the core changed nothing
 main.go	run	len(args) == 0	branch	CLI usage: prints usage and returns ExitConfigError when invoked with no subcommand
 main.go	run	ok	branch	CLI dispatch: returns immediately when runCICommand handled the subcommand
 main.go	run	switch cmd	switch	CLI dispatch: routes top-level subcommands to their handler functions

@@ -100,15 +100,14 @@ func (l lander) enter() (*submission, int) {
 			return l.push(joined)
 		case core.JoinWaiting:
 		}
-		ahead := core.JoinNumbers(entry.Ahead)
 		if l.noWait {
 			joined.release(l.stderr)
-			fmt.Fprintf(l.stderr, "✗ TBD: 先に入った変更 %s が列にいるので、queue に出さなかった。番号 %d は残る。--no-wait を付けずに実行すると、順番を待つ\n", ahead, entry.Number)
+			fmt.Fprintf(l.stderr, "✗ TBD: queue に出さなかった: %s。番号 %d は残る。--no-wait を付けずに実行すると、順番を待つ\n", entry.Why, entry.Number)
 			return nil, core.ExitViolation
 		}
-		if ahead != told {
-			fmt.Fprintf(l.stdout, "▶ 順番を待つ: 番号 %d（先に入った変更 %s が列にいる）\n", entry.Number, ahead)
-			told = ahead
+		if entry.Why != told {
+			fmt.Fprintf(l.stdout, "▶ 順番を待つ: 番号 %d（%s）\n", entry.Number, entry.Why)
+			told = entry.Why
 		}
 		l.pause()
 	}
@@ -128,7 +127,7 @@ func (l lander) join() (landingEntry, error) {
 	if err != nil {
 		return landingEntry{}, err
 	}
-	entry := state.line.Enter(patch, head, time.Now().Unix(), state.queued)
+	entry := state.line.Enter(patch, head, time.Now().Unix(), state.queued, false)
 	return landingEntry{Entry: entry, head: head}, pushLine(l.root, l.cfg.QueuePrefix, state, entry.Line)
 }
 

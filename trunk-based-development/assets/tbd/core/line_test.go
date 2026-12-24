@@ -219,19 +219,19 @@ func TestWhyNotLand(t *testing.T) {
 
 func TestEnterSubmitsOnlyInTurn(t *testing.T) {
 	const sha = "0123456789abcdef"
-	first := NewLine().Enter("a", sha, start, nil)
+	first := NewLine().Enter("a", sha, start, nil, false)
 	if first.Outcome != JoinTurn || first.Number != 1 || !first.Line.Submitted(1, sha) {
 		t.Fatalf("an empty line: got %+v", first)
 	}
 	queued := queuedSubmissions(first.Line)
-	second := first.Line.Enter("b", "head", start, queued)
-	if second.Outcome != JoinWaiting || !slices.Equal(second.Ahead, []int{1}) || second.Line.Submitted(2, "head") {
+	second := first.Line.Enter("b", "head", start, queued, false)
+	if second.Outcome != JoinWaiting || !strings.Contains(second.Why, "変更 1 ") || second.Line.Submitted(2, "head") {
 		t.Fatalf("behind another change: got %+v", second)
 	}
-	if again := second.Line.Enter("a", sha, start, queued); again.Outcome != JoinFoundRun || again.Ahead != nil {
+	if again := second.Line.Enter("a", sha, start, queued, false); again.Outcome != JoinFoundRun || again.Why != "" {
 		t.Errorf("the same commit again: got %+v", again)
 	}
-	if next := second.Line.Leave(1, sha).Enter("b", "head", start, nil); next.Outcome != JoinTurn || next.Number != 2 {
+	if next := second.Line.Leave(1, sha).Enter("b", "head", start, nil, false); next.Outcome != JoinTurn || next.Number != 2 {
 		t.Errorf("the first one landed: got %+v", next)
 	}
 }

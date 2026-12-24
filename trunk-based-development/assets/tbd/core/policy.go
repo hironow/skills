@@ -110,24 +110,28 @@ func ApprovalSHA(body string) string {
 }
 
 type IssueComment struct {
+	ID        int64
+	Issue     int
 	UserLogin string
 	UserType  string
 	CreatedAt string
+	UpdatedAt string
 	Body      string
 }
 
 func IsApprovalCandidate(c IssueComment, fullSHA, since string, agentLogins []string) bool {
-	if c.UserType != "User" || c.UserLogin == "" {
+	if !c.byPerson(agentLogins) {
 		return false
 	}
 	if since != "" && c.CreatedAt < since {
 		return false
 	}
-	if slices.Contains(agentLogins, c.UserLogin) {
-		return false
-	}
 	got := ApprovalSHA(c.Body)
 	return got != "" && strings.HasPrefix(fullSHA, got)
+}
+
+func (c IssueComment) byPerson(agentLogins []string) bool {
+	return c.UserType == "User" && c.UserLogin != "" && !slices.Contains(agentLogins, c.UserLogin)
 }
 
 func CanApprovePermission(perm string) bool {
