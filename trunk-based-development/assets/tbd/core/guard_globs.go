@@ -99,12 +99,15 @@ func hasPattern(text string) bool {
 	return strings.ContainsAny(text, "*?[(")
 }
 
-// noteGlobOptions records an option that lets * match hidden names.
+// noteGlobOptions records an option that lets * match hidden names, or that
+// drops a pattern without a match.
 func (s *evalState) noteGlobOptions(args []Word) {
 	for _, a := range args {
 		switch strings.ToLower(strings.ReplaceAll(a.Value, "_", "")) {
 		case "dotglob", "globdots":
 			s.matchesDots = true
+		case "nullglob":
+			s.dropsPatterns = true
 		}
 	}
 }

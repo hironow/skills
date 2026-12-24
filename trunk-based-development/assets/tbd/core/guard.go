@@ -344,6 +344,7 @@ type evalState struct {
 	ownInputs        []Redirect
 	knowsInput       bool
 	knowsArguments   bool
+	dropsPatterns    bool
 	openBodies       int
 	isLoopWord       map[string]bool
 	loopDepth        int

@@ -119,7 +119,7 @@ func (s *evalState) runFile(file Word, args []Word, isSameShell bool) {
 		default:
 			outer, knewArguments := s.current[argumentList], s.knowsArguments
 			s.replaceArguments(argumentLists(args), true)
-			s.knowsArguments = areArgumentsKnown(args)
+			s.knowsArguments = s.areArgumentsKnown(args)
 			s.judgeCode(text)
 			s.setCurrent(argumentList, outer, false)
 			s.knowsArguments = knewArguments

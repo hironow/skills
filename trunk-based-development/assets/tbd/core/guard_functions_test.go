@@ -52,6 +52,41 @@ func TestDecideGuardJudgesAFunctionWhereItIsCalled(t *testing.T) {
 	})
 }
 
+func TestDecideGuardKnowsThatAPatternCanBeSeveralArguments(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f() { rm "$2"; }; f .g*/*`, DecisionAsk},
+		{`f() { rm "$3"; }; f a .g*/*`, DecisionAsk},
+		{`f() { shift; rm "$@"; }; f .g*/*`, DecisionAsk},
+		{`f() { shift 2; rm "$1"; }; f docs/* .githooks/pre-push a`, DecisionAsk},
+		{`f() { shift; shift; rm "$1"; }; f a .g*/*`, DecisionAsk},
+		{`f() { local a=$2; rm "$a"; }; f .g*/*`, DecisionAsk},
+		{`f() { rm "$4"; }; f docs/* .githooks/pre-push`, DecisionAsk},
+		{`f() { g "$2"; }; g() { rm "$1"; }; f .g*/*`, DecisionAsk},
+		{`set -- .g*/*; shift; rm "$@"`, DecisionAsk},
+		{`set -- $(printf '%s\n' .g*/*); shift; rm "$@"`, DecisionAsk},
+		{`set -- .g*/*; rm "${@:2}"`, DecisionAsk},
+		{`set -- .g*/*; rm "${@:2:1}"`, DecisionAsk},
+		{`set -- a .g*/*; rm "${@:3}"`, DecisionAsk},
+		{`set -- a .g*/*; rm "${@: -2:1}"`, DecisionAsk},
+		{`shopt -s nullglob; f() { rm "$1"; }; f none* .githooks/x`, DecisionAsk},
+		{`set -- a .githooks/x; rm "${!#}"`, DecisionAsk},
+		{`f() { rm "${!#}"; }; f a b .githooks/x`, DecisionAsk},
+		{`f() { rm "${!#}"; }; f a .g*/*`, DecisionAsk},
+		{`f() { cat "$1"; rm "${!#}"; }; f .githooks/pre-push docs/a`, DecisionAllow},
+
+		{`f() { rm "$1"; }; f a .githooks/*`, DecisionAllow},
+		{`f() { cat "$1"; rm "$2"; }; f .githooks/pre-push docs/*`, DecisionAllow},
+		{`f() { cat "$1"; shift; rm "$@"; }; f .githooks/pre-push docs/*`, DecisionAllow},
+		{`f() { cat "$1"; rm "${@:2}"; }; f .githooks/pre-push docs/*`, DecisionAllow},
+		{`f() { cat "$1"; rm "${@:2:1}"; }; f .githooks/pre-push a docs/*`, DecisionAllow},
+		{`f() { rm "$1"; }; f docs/* .githooks/pre-push`, DecisionAllow},
+		{`f() { rm "${@:$n}"; }; f a docs/b; ls .githooks`, DecisionAsk},
+		{`f() { rm "${@:n}"; }; f a docs/b; ls .githooks`, DecisionAsk},
+		{`f() { rm "${1#a}"; }; f a docs/b; ls .githooks`, DecisionAsk},
+		{`f() { rm "${@:2}"; }; f a "$x"; ls .githooks`, DecisionAsk},
+	})
+}
+
 func TestDecideGuardSeesEachCallOfAFunction(t *testing.T) {
 	for _, call := range []string{
 		`f .githooks`, `! f .githooks`, `time f .githooks`, `f .githooks &`, `coproc f .githooks`, `{ f .githooks; } 2>&1`, `(f .githooks)`,

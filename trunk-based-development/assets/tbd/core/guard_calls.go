@@ -98,7 +98,7 @@ func (s *evalState) callFunction(name string, fn shellFunction, args []Word, red
 	}
 	outer, changes, inputs, returns := s.current[argumentList], len(s.journal), len(s.inputs), len(s.returnDirs)
 	knewArguments := s.knowsArguments
-	s.knowsArguments = !call.isLast && areArgumentsKnown(args)
+	s.knowsArguments = !call.isLast && s.areArgumentsKnown(args)
 	s.replaceArguments(arguments, true)
 	s.inputs = appendTexts(s.inputs, redirects)
 	s.activeCalls = append(s.activeCalls, call)
@@ -165,13 +165,26 @@ func (s *evalState) defineShellAliases(args []Word) {
 func (s *evalState) argumentsAt(position int) [][]string {
 	var values [][]string
 	for _, list := range s.possibleValues(argumentList) {
-		if position > len(list) {
+		at := min(position-1, len(list))
+		for i := indexOfPattern(list); i < at; i++ {
+			values = append(values, list[i:i+1])
+		}
+		if at == len(list) {
 			values = append(values, []string{""})
 			continue
 		}
-		values = append(values, list[position-1:position])
+		values = append(values, list[at:position])
 	}
 	return values
+}
+
+// indexOfPattern returns where the first pattern stands in a list. It can be
+// several words, so that the words behind it stand further back.
+func indexOfPattern(list []string) int {
+	if at := slices.IndexFunc(list, hasPattern); at >= 0 {
+		return at
+	}
+	return len(list)
 }
 
 func (s *evalState) replaceArguments(lists [][]string, isCertain bool) {
@@ -190,7 +203,7 @@ func (s *evalState) setArguments(args []Word, isCertain bool) {
 		switch v := args[i].Value; {
 		case v == "--":
 			s.replaceArguments(argumentLists(args[i+1:]), isCertain)
-			s.knowsArguments = (isCertain || s.knowsArguments) && areArgumentsKnown(args)
+			s.knowsArguments = (isCertain || s.knowsArguments) && s.areArgumentsKnown(args)
 			return
 		case strings.HasPrefix(v, "-") || strings.HasPrefix(v, "+"):
 			if strings.HasSuffix(v, "o") {
@@ -199,7 +212,7 @@ func (s *evalState) setArguments(args []Word, isCertain bool) {
 			s.hasUnseenCalls = s.hasUnseenCalls || strings.Contains(v, "a") || strings.HasPrefix(args[min(i, len(args)-1)].Value, "a")
 		default:
 			s.replaceArguments(argumentLists(args[i:]), isCertain)
-			s.knowsArguments = (isCertain || s.knowsArguments) && areArgumentsKnown(args)
+			s.knowsArguments = (isCertain || s.knowsArguments) && s.areArgumentsKnown(args)
 			return
 		}
 	}
@@ -224,6 +237,9 @@ func (s *evalState) shiftArguments(args []Word, isCertain bool) {
 			lists = append(lists, list[count:])
 		default:
 			lists = append(lists, list)
+		}
+		for i := indexOfPattern(list); isCertain && i < min(count, len(list)); i++ {
+			lists = append(lists, list[i:])
 		}
 	}
 	s.replaceArguments(lists, isCertain)

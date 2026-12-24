@@ -72,7 +72,7 @@ func (o valueOperator) cost(value, operands []string) int {
 // for the match of a replacement.
 func (s *evalState) changeValue(e Expansion, value, operands []string) [][]string {
 	if e.operator.name == ":" && (e.EachField || e.Name == "*") {
-		return [][]string{sliceList(value, operands, e.Name == argumentList || e.Name == "*")}
+		return sliceLists(value, operands, e.Name == argumentList || e.Name == "*")
 	}
 	countsBytes := strings.Trim(e.operator.name, "#%/:") == "" && slices.ContainsFunc(value, func(text string) bool { return len(text) != utf8.RuneCountInString(text) })
 	putsMatch := strings.HasPrefix(e.operator.name, "/") && strings.Contains(operands[1], "&")
@@ -249,12 +249,17 @@ func (s *evalState) replacePattern(text, pattern, with string, isAll, putsMatch 
 
 // sliceList returns the arguments or elements that ${@:2} and ${a[@]:1:2} give.
 // Arguments count from one.
-func sliceList(list, operands []string, areArguments bool) []string {
+func sliceLists(list, operands []string, areArguments bool) [][]string {
 	if areArguments {
 		list = append([]string{""}, list...)
 	}
 	start, end := sliceBounds(len(list), operands)
-	return list[start:end]
+	lists := [][]string{list[start:end]}
+	isFromEnd := strings.HasPrefix(strings.TrimSpace(operands[0]), "-")
+	if at := indexOfPattern(list); at < len(list) && (at < end || at < start || isFromEnd) {
+		lists = append(lists, list[min(at, start):])
+	}
+	return lists
 }
 
 // sliceBounds reads an offset and a length. A negative one counts from the end.

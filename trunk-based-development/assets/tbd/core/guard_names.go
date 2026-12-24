@@ -94,9 +94,15 @@ func (s *evalState) valuesOfName(name string) [][]string {
 }
 
 // valuesBehind returns the values of each variable that the value of name
-// names, as ${!name} does.
+// names, as ${!name} does. ${!#} is the last argument.
 func (s *evalState) valuesBehind(name string) [][]string {
 	var values [][]string
+	if name == "#" {
+		for _, list := range s.possibleValues(argumentList) {
+			values = append(values, slices.Concat([]string{""}, list)[len(list):])
+		}
+		return values
+	}
 	for _, target := range s.valuesOfName(name) {
 		values = append(values, s.valuesOfName(strings.Join(target, " "))...)
 	}

@@ -71,9 +71,11 @@ func isCalledByShell(name string) bool {
 }
 
 // areArgumentsKnown reports whether the run decides nothing about the arguments
-// of a call but which files a pattern names.
-func areArgumentsKnown(args []Word) bool {
-	return !slices.ContainsFunc(args, func(w Word) bool { return w.HasExpansion && !isOnlyPattern(w) })
+// of a call but which files a pattern names, and how many they are.
+func (s *evalState) areArgumentsKnown(args []Word) bool {
+	return !slices.ContainsFunc(args, func(w Word) bool {
+		return w.HasExpansion && !isOnlyPattern(w) || s.dropsPatterns && hasPattern(w.Value)
+	})
 }
 
 // isKnownArgument reports whether an expansion stands for arguments of a call
@@ -81,7 +83,18 @@ func areArgumentsKnown(args []Word) bool {
 func (s *evalState) isKnownArgument(e Expansion) bool {
 	position, err := strconv.Atoi(e.Name)
 	isArgument := e.Name == argumentList || e.Name == "*" || err == nil && position > 0
-	return s.knowsArguments && isArgument && !e.isIndirect && e.operator.name == ""
+	if e.isIndirect {
+		isArgument = e.Name == "#"
+	}
+	return s.knowsArguments && isArgument && (e.operator.name == "" || e.operator.isKnownSlice())
+}
+
+// isKnownSlice reports whether numbers tell which part of a value is taken.
+func (o valueOperator) isKnownSlice() bool {
+	return o.name == ":" && !slices.ContainsFunc(o.operands, func(w Word) bool {
+		_, err := strconv.Atoi(strings.TrimSpace(w.Value))
+		return err != nil
+	})
 }
 
 // noteOtherCommand counts a command of which the guard does not know all that it

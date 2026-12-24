@@ -222,7 +222,7 @@ func (s *evalState) judgeShellCode(words []Word, args ...Word) {
 	outer, outerStart, knewArguments := s.workDirs, s.processStart, s.knowsArguments
 	traps, changes := len(s.traps), len(s.journal)
 	s.replaceArguments(argumentLists(args), true)
-	s.knowsArguments = areArgumentsKnown(args)
+	s.knowsArguments = s.areArgumentsKnown(args)
 	s.ownProcess++
 	s.processStart = len(s.journal)
 	s.judgeCode(code)
