@@ -76,8 +76,8 @@ dependencies = [
 dev = [
     "pytest>=8.3",
     "httpx>=0.28",       # FastAPI TestClient
-    "ruff>=0.8",
-    "ty==0.0.79",  # pre-1.0: pin exactly, bump deliberately
+    "ruff==0.17.8",
+    "ty==1.5.0",  # pin exactly, bump deliberately
 ]
 
 [tool.ruff.lint]
