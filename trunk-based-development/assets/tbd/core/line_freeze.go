@@ -71,10 +71,13 @@ func (l Line) Obey(commands []FreezeCommand) Line {
 		switch {
 		case c.Verb == VerbFreeze && l.Freeze == nil:
 			l.Freeze = &Freeze{Issue: c.Issue}
+			l = l.say(fmt.Sprintf("凍結した（issue #%d）", c.Issue))
 		case c.Verb == VerbDesignate && l.Freeze != nil && IsWholeSHA(c.SHA):
 			l.Freeze = &Freeze{Issue: l.Freeze.Issue, Designated: append(slices.Clone(l.Freeze.Designated), c.SHA)}
-		case c.Verb == VerbUnfreeze:
+			l = l.say("指定した（" + c.SHA + "）")
+		case c.Verb == VerbUnfreeze && l.Freeze != nil:
 			l.Freeze = nil
+			l = l.say("凍結を解いた")
 		}
 	}
 	return l

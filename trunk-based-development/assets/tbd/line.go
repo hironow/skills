@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -71,7 +70,7 @@ func showLine(root, commit, ref string) (core.Line, error) {
 		return core.Line{}, gitFailure("show "+ref, res, err)
 	}
 	line := core.NewLine()
-	if err := json.Unmarshal(res.stdout, &line); err != nil {
+	if err := json.Unmarshal([]byte(core.StateOf(string(res.stdout))), &line); err != nil {
 		return core.Line{}, fmt.Errorf("%s: %w", ref, err)
 	}
 	return line, nil
@@ -123,6 +122,7 @@ func updateLine(root, queuePrefix string, change func(line core.Line) core.Line)
 // pushLine writes the state that follows from, and returns its commit. The error is errLineMoved when from is not the latest any
 // more.
 func pushLine(root, queuePrefix string, from lineState, line core.Line) (commit string, err error) {
+	from.line.Title = line.Title
 	if reflect.DeepEqual(from.line, line) {
 		return from.Commit, nil
 	}
@@ -172,7 +172,7 @@ func pushMove(root, queuePrefix string, state lineState, line core.Line, refs ..
 // commitLine writes a commit that follows parent, so that a push of it is refused once parent is not the latest. It has no files:
 // GitHub reads the workflows of a push from its commit, so a push of the line starts none.
 func commitLine(root, parent string, line core.Line) (string, error) {
-	message, err := json.MarshalIndent(line, "", "  ")
+	state, err := json.MarshalIndent(line, "", "  ")
 	if err != nil {
 		return "", err
 	}
@@ -186,7 +186,7 @@ func commitLine(root, parent string, line core.Line) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), defaultCmdTimeout)
 	defer cancel()
-	res, err := runExec(ctx, "", withoutGitEnv(os.Environ()), bytes.NewReader(message), "git", append(args, strings.TrimSpace(string(tree.stdout)))...)
+	res, err := runExec(ctx, "", withoutGitEnv(os.Environ()), strings.NewReader(line.Message(string(state))), "git", append(args, strings.TrimSpace(string(tree.stdout)))...)
 	if err != nil {
 		return "", gitFailure("commit-tree", res, err)
 	}

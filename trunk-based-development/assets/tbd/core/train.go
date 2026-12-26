@@ -134,12 +134,12 @@ func (l Line) Stack(number int, s Submission) Line {
 	c := LineChange{Number: number, Patch: l.Changes[i].Patch, Since: l.Changes[i].Since}
 	c.SHA, c.Base, c.Wording, c.Alone, c.Unwatched = s.SHA, s.Base, s.Wording, s.Alone, s.Unwatched
 	l.Changes, l.Lease = append(slices.Delete(slices.Clone(l.Changes), i, i+1), c), nil
-	return l
+	return l.sayOf(number, "queue に出した")
 }
 
 // Report records how the run of a submission ended, or with an empty result that it starts again.
 func (l Line) Report(number int, sha string, result Result) Line {
-	return l.write(number, sha, func(c *LineChange) {
+	return l.write(number, sha, result.words(), func(c *LineChange) {
 		c.Result = result
 		c.Unwatched = c.Unwatched || c.WaitsForPerson()
 	})
@@ -158,7 +158,7 @@ func (l Line) Restart(c LineChange, result Result) (line Line, judged bool) {
 // Unwatch notes that no terminal waits for c any more, and tells what became of c meanwhile.
 func (l Line) Unwatch(c LineChange) (Line, Fate) {
 	_, fate := l.Fate(c)
-	return l.write(c.Number, c.SHA, func(c *LineChange) { c.Unwatched = true }), fate
+	return l.write(c.Number, c.SHA, "端末は待っていない", func(c *LineChange) { c.Unwatched = true }), fate
 }
 
 // WaitsForPerson reports whether the submission stays in the queue until somebody approves it or starts its run again.
@@ -232,7 +232,7 @@ func (l Line) FreesUnnumbered(c LineChange) bool { return c.Number == 0 && l.Why
 
 // move takes c off the train together with everything on top of it.
 func (l Line) move(kind MoveKind, c LineChange, queued []string, now int64) Move {
-	m := Move{Kind: kind, Change: c, Line: l}
+	m := Move{Kind: kind, Change: c, Line: l.sayOf(c.Number, kind.words())}
 	m.Line.Changes = nil
 	above := false
 	for _, o := range l.Changes {

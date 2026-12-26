@@ -72,7 +72,7 @@ func (r queueLandRepo) readLine(t *testing.T) (commit string, line core.Line) {
 	line = core.NewLine()
 	commit, message, found := strings.Cut(runGitOut(t, r.bare, "for-each-ref", "--format=%(objectname) %(contents)", testLineRef), " ")
 	if found {
-		if err := json.Unmarshal([]byte(message), &line); err != nil {
+		if err := json.Unmarshal([]byte(core.StateOf(message)), &line); err != nil {
 			t.Fatal(err)
 		}
 	}

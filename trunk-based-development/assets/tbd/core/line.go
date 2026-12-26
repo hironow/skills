@@ -21,7 +21,7 @@ const (
 	leaseTime = 20
 )
 
-// Line holds every change that has a number, the submitted ones in the order in which they were submitted. Its JSON is the message of a commit on LineBranch.
+// Line holds every change that has a number, the submitted ones in the order in which they were submitted. Its Message is that of a commit on LineBranch.
 type Line struct {
 	Version int          `json:"version"`
 	Next    int          `json:"next"`
@@ -30,6 +30,8 @@ type Line struct {
 	// LastCommand is the newest FreezeCommand that the line knows.
 	LastCommand int64  `json:"lastCommand,omitempty"`
 	Lease       *Lease `json:"lease,omitempty"`
+	// Title says what the steps since the line was read did.
+	Title string `json:"-"`
 }
 
 // Lease lets one change be submitted while the others wait. It only saves runs: the push that writes the line decides who won.
@@ -72,7 +74,7 @@ func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
 
 func (l Line) Lend(number int, now int64) Line {
 	l.Lease = &Lease{Number: number, Since: now}
-	return l
+	return l.sayOf(number, "これから queue に出す")
 }
 
 // IsLeased reports whether a change other than number has the lease. A time in the future comes from a wrong clock.
@@ -184,14 +186,14 @@ func joinNumbers(numbers []int) string {
 }
 
 // write changes a copy of the entry, and only while sha is still its submission: a late run must not touch a newer one.
-func (l Line) write(number int, sha string, change func(*LineChange)) Line {
+func (l Line) write(number int, sha, what string, change func(*LineChange)) Line {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == sha })
 	if i < 0 {
 		return l
 	}
 	l.Changes = slices.Clone(l.Changes)
 	change(&l.Changes[i])
-	return l
+	return l.sayOf(number, what)
 }
 
 func (c LineChange) queued(queued []string) bool {

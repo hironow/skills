@@ -46,6 +46,27 @@ func patchesOf(l core.Line) []string {
 	return patches
 }
 
+func TestTheCommitOfTheLineHasATitle(t *testing.T) {
+	t.Parallel()
+	repo, bare := newLineRepo(t)
+	if err := updateLine(repo, "queue/", func(l core.Line) core.Line { return joinAt("a")(l).Lend(1, 5) }); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := runGitOut(t, bare, "log", "-1", "--format=%s", testLineRef), "変更 1: これから queue に出す"; got != want {
+		t.Errorf("title: got %q, want %q", got, want)
+	}
+	state, err := readLine(repo, "queue/")
+	if err != nil || !slices.Equal(patchesOf(state.line), []string{"a"}) || state.line.Title != "" {
+		t.Fatalf("got %+v, %v", state.line, err)
+	}
+	if err := updateLine(repo, "queue/", func(l core.Line) core.Line { l.Title = "変更 1: 何も変わらない"; return l }); err != nil {
+		t.Fatal(err)
+	}
+	if got := runGitOut(t, bare, "rev-parse", testLineRef); got != state.Commit {
+		t.Errorf("a title alone made the commit %s", got)
+	}
+}
+
 func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
 	t.Parallel()
 	repo, _ := newLineRepo(t)
