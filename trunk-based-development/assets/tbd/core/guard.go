@@ -656,7 +656,7 @@ func findCommand(goos string, words []Word) (int, []Word) {
 	i := 0
 	for i < len(words) {
 		w := words[i].Value
-		if strings.Contains(w, "=") && regexp.MustCompile(patAssignment).MatchString(w) {
+		if name, _, hasValue := strings.Cut(w, "="); hasValue && regexp.MustCompile(patVariableName).MatchString(strings.TrimSuffix(name, "+")) {
 			i++
 			continue
 		}
@@ -675,7 +675,7 @@ func findCommand(goos string, words []Word) (int, []Word) {
 			i++
 			continue
 		}
-		if wrapper != "" && (strings.HasPrefix(w, "-") || (len(w) > 0 && w[0] >= '0' && w[0] <= '9')) {
+		if wrapper != "" && strings.IndexAny(w, "-0123456789") == 0 {
 			if wrapperTakesValue(wrapper, w) {
 				i += 2
 				continue

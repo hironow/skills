@@ -76,21 +76,17 @@ func (s *evalState) judgeXargsCommands() {
 func (s *evalState) fileNames(texts []string) []string {
 	names := []string{"x"}
 	for _, text := range texts {
-		mentions := s.mentionsGuardPath(text)
+		mentions := func(string) bool { return false }
+		if s.mentionsGuardPath(text) {
+			mentions = s.mentionsGuardPath
+		}
 		for word := range strings.FieldsSeq(text) {
-			if strings.HasPrefix(strings.TrimLeft(word, `"'`), "-") || mentions && s.mentionsGuardPath(word) || s.canMatchGuardPath(word) {
+			if strings.HasPrefix(strings.TrimLeft(word, `"'`), "-") || mentions(word) {
 				names = append(names, word)
 			}
 		}
 	}
 	return uniqueTexts(names)
-}
-
-// canMatchGuardPath reports whether a pattern that spells a hidden name can
-// match a guard rail.
-func (s *evalState) canMatchGuardPath(word string) bool {
-	spellsHidden := s.matchesDots || word[0] == '.' || strings.Contains(word, "/.")
-	return hasPattern(word) && spellsHidden && s.spend(judgeCost) && slices.ContainsFunc(s.resolveAll(slashPath(s.goos, word)), s.canBeGuardPath)
 }
 
 // takesOnlyFiles reports whether a command of xargs takes each word of its
@@ -393,7 +389,7 @@ func prefixCode(goos string, words []Word, idx int) []Word {
 			continue
 		}
 		code, ok := strings.CutPrefix(v, "--split-string=")
-		if !ok && regexp.MustCompile(patEnvSplits).MatchString(v) {
+		if regexp.MustCompile(patEnvSplits).MatchString(v) {
 			_, code, ok = strings.Cut(v, "S")
 		}
 		if !ok && v != "--split-string" {
