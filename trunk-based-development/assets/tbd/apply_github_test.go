@@ -37,9 +37,10 @@ var rulesetsGH = newFakeGH("rulesets", func(c ghCall) {
 	}
 })
 
-// settingsGH shows the same settings whatever it is told, and refuses each change when the test says so.
+// settingsGH shows the same settings whatever it is told, and refuses a change of the setting that the test names.
 var settingsGH = newFakeGH("settings", func(c ghCall) {
-	if slices.Contains(c.args, "PATCH") && c.has("refuses") {
+	body, _ := io.ReadAll(os.Stdin)
+	if refused := c.read("refused"); refused != "" && strings.Contains(string(body), refused) {
 		c.fail("gh: Not Found (HTTP 404)")
 	}
 	fmt.Print(c.read("settings"))
@@ -49,20 +50,19 @@ func TestDisablePullRequestsSaysWhatIsLeftToDo(t *testing.T) {
 	t.Parallel()
 	const on, off = `{"has_pull_requests":true}`, `{"has_pull_requests":false}`
 	const byHand = "Settings > General > Features で「Pull requests」を無効にする"
+	const lookLater = "「Pull requests」を無効にするよう GitHub に頼み、受け付けられた。反映されたかを、後で Settings > General > Features で確かめる"
 	for name, tc := range map[string]struct {
-		settings string
-		refuses  bool
-		want     string
+		settings, refused, want string
 	}{
-		"they are off":            {settings: off},
-		"they were off before":    {settings: off, refuses: true},
-		"GitHub refuses a change": {settings: on, refuses: true, want: byHand},
+		"they are off":               {settings: off},
+		"they were off before":       {settings: off, refused: "has_pull_requests"},
+		"GitHub refuses a change":    {settings: on, refused: "has_pull_requests", want: byHand},
+		"GitHub shows a change late": {settings: on, want: lookLater},
+		"GitHub refuses the policy":  {settings: on, refused: "pull_request_creation_policy", want: lookLater},
 	} {
 		dir := settingsGH.install(t)
 		writeFile(t, filepath.Join(dir, "settings"), tc.settings, 0o600)
-		if tc.refuses {
-			writeFile(t, filepath.Join(dir, "refuses"), "", 0o600)
-		}
+		writeFile(t, filepath.Join(dir, "refused"), tc.refused, 0o600)
 		gh := newGHClient()
 		gh.bin = filepath.Join(dir, ghFileName())
 		if got := disablePullRequests(gh, "owner/repo", 0); got != tc.want {

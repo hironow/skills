@@ -176,8 +176,9 @@ func runApplyGitHub(args []string, stdout, stderr io.Writer) int {
 
 // disablePullRequests returns what is left for a person to do, or nothing. pause is the time between two looks at the setting.
 func disablePullRequests(gh *ghClient, slug string, pause time.Duration) string {
-	if err := gh.patchRepo(slug, map[string]any{"has_pull_requests": false, "pull_request_creation_policy": "collaborators_only"}); err != nil {
-		_ = gh.patchRepo(slug, map[string]any{"has_pull_requests": false})
+	refused := gh.patchRepo(slug, map[string]any{"has_pull_requests": false, "pull_request_creation_policy": "collaborators_only"})
+	if refused != nil {
+		refused = gh.patchRepo(slug, map[string]any{"has_pull_requests": false})
 	}
 	for i := range 5 {
 		if cur, err := gh.getRepo(slug); err == nil && !cur.HasPullRequests {
@@ -187,5 +188,8 @@ func disablePullRequests(gh *ghClient, slug string, pause time.Duration) string 
 			time.Sleep(pause)
 		}
 	}
-	return "Settings > General > Features で「Pull requests」を無効にする"
+	if refused != nil {
+		return "Settings > General > Features で「Pull requests」を無効にする"
+	}
+	return "「Pull requests」を無効にするよう GitHub に頼み、受け付けられた。反映されたかを、後で Settings > General > Features で確かめる"
 }
