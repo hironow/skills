@@ -27,17 +27,22 @@ var sharedDir string
 // TestMain tells git to leave out the sample hooks and the upkeep of repositories that live for seconds: starting a git process
 // takes about a tenth of a second on Windows, and the tests start thousands.
 func TestMain(m *testing.M) {
+	playFakeGH()
 	if os.Getenv(actAsTBD) != "" {
 		main()
 	}
 	os.Exit(func() int {
-		dir, err := os.MkdirTemp("", "tbd-test-")
+		dir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "tbd-test-")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		sharedDir = dir
+		if err := copyForFakeGHs(dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		config := "[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n[init]\n\ttemplateDir =\n"
 		if err := os.MkdirAll(filepath.Join(dir, "git"), 0o700); err != nil {
 			fmt.Fprintln(os.Stderr, err)

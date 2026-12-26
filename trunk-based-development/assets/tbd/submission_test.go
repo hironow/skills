@@ -2,9 +2,10 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -21,11 +22,8 @@ type submittedRepo struct {
 	env    map[string]string
 }
 
-// submissionGH is a repository and a fake gh. Each case gets a copy of the repository and a link to the fake.
-type submissionGH struct {
-	made queueLandRepo
-	bin  string
-}
+// submissionGH is a repository with a fake gh. Each case gets a copy of the repository.
+type submissionGH struct{ made queueLandRepo }
 
 // submissionFiles stand next to the fake gh: it writes the endpoints it is called with to calls, and answers with the comments in approvals and the run in run.
 type submissionFiles struct{ calls, approvals, comments, role, run, jobs, checkRuns, refs, trunkRuns string }
@@ -46,10 +44,7 @@ func (gh submissionGH) repo(t *testing.T, branchFormat string) submittedRepo {
 		calls: file("calls"), approvals: file("approvals"), comments: file("comments"), role: file("role"),
 		run: file("run"), jobs: file("jobs"), checkRuns: file("check-runs"), refs: file("refs"), trunkRuns: file("trunk-runs"),
 	}}
-	// Linux refuses to start a program while another process still has it open for writing, so this is a link and not a copy.
-	if err := os.Link(gh.bin, file(filepath.Base(gh.bin))); err != nil {
-		t.Fatal(err)
-	}
+	queueGH.installIn(t, dir)
 	r.branch = "queue/" + fmt.Sprintf(branchFormat, r.verified[:12])
 	writeFile(t, r.calls, "", 0o600)
 	writeFile(t, file("bodies"), "", 0o600)
@@ -87,18 +82,76 @@ func newSubmissionGH(t *testing.T) submissionGH {
 	sharedSubmissionGH.Do(func() {
 		gh, name := makeSubmissionGH(t), func(s string) string { return filepath.Join(sharedDir, "submission", s) }
 		gh.made = gh.made.copyTo(t, name("work"), name("remote.git"))
-		bin := name(filepath.Base(gh.bin))
-		if err := os.Rename(gh.bin, bin); err != nil {
-			t.Fatal(err)
-		}
-		gh.bin = bin
 		sharedSubmissionGH.submissionGH = gh
 	})
-	if sharedSubmissionGH.bin == "" {
-		t.Fatal("another test could not make the repository or the fake gh")
+	if sharedSubmissionGH.made.dir == "" {
+		t.Fatal("another test could not make the repository")
 	}
 	return sharedSubmissionGH.submissionGH
 }
+
+var queueGH = newFakeGH("queue", func(c ghCall) {
+	endpoint := c.endpoint()
+	c.add("calls", endpoint+"\n")
+	if strings.Contains(strings.Join(c.args, " "), " --input - ") {
+		body, _ := io.ReadAll(os.Stdin)
+		c.add("bodies", string(body))
+	}
+	switch {
+	case strings.Contains(endpoint, "/issues/2/comments?"):
+		fmt.Print(c.read("approvals"))
+	case strings.HasSuffix(endpoint, "/issues/404/comments"):
+		os.Exit(1)
+	case strings.Contains(endpoint, "/issues/comments?"):
+		fmt.Print(c.read("comments"))
+	case strings.Contains(endpoint, "/issues?"):
+		if data, err := os.ReadFile(c.file("red")); err == nil {
+			fmt.Print(string(data))
+			return
+		}
+		fmt.Print("[]")
+	case strings.Contains(endpoint, "/permission"):
+		fmt.Printf(`{"role_name":%s}`, c.read("role"))
+	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
+		fmt.Print(c.read("jobs"))
+	case strings.Contains(endpoint, "/check-runs?"):
+		data, err := os.ReadFile(c.file("check-runs"))
+		if err != nil {
+			os.Exit(1)
+		}
+		fmt.Print(string(data))
+	case strings.Contains(endpoint, "/matching-refs/"):
+		fmt.Print(c.read("refs"))
+	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
+		fmt.Printf(`{"workflow_runs":[%s]}`, c.read("run"))
+	case strings.Contains(endpoint, "/runs?head_sha="):
+		path, query, _ := strings.Cut(endpoint, "/runs?head_sha=")
+		sha, _, _ := strings.Cut(query, "&")
+		started, err := os.ReadFile(c.file("trunk-runs"))
+		if err != nil {
+			os.Exit(1)
+		}
+		if strings.Contains(string(started), path[strings.LastIndex(path, "/")+1:]) && strings.Contains(string(started), sha) {
+			fmt.Print(`{"workflow_runs":[{"id":8}]}`)
+			return
+		}
+		fmt.Print(`{"workflow_runs":[]}`)
+	case strings.HasSuffix(endpoint, "/dispatches"):
+		if c.has("no-dispatch") {
+			os.Exit(1)
+		}
+	case strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
+		if remote, err := os.ReadFile(c.file("no-rerun")); err == nil {
+			_ = exec.Command("git", "--git-dir", string(remote), "update-ref", "refs/tbd/line", "refs/tbd/meanwhile").Run()
+			os.Exit(1)
+		}
+		fmt.Print("{}")
+	case strings.Contains(endpoint, "/runs/7"):
+		fmt.Print(c.read("run"))
+	default:
+		fmt.Print("{}")
+	}
+})
 
 func makeSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
@@ -110,101 +163,7 @@ func makeSubmissionGH(t *testing.T) submissionGH {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	name := "gh"
-	if runtime.GOOS == "windows" {
-		name = "gh.exe"
-	}
-	return submissionGH{made: made, bin: filepath.Join(buildFakeGH(t, `package main
-
-import (
-	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-)
-
-func main() {
-	exe, _ := os.Executable()
-	file := func(name string) string { return filepath.Join(filepath.Dir(exe), name) }
-	endpoint := os.Args[len(os.Args)-1]
-	for _, a := range os.Args {
-		if strings.HasPrefix(a, "repos/") {
-			endpoint = a
-		}
-	}
-	f, _ := os.OpenFile(file("calls"), os.O_APPEND|os.O_WRONLY, 0o600)
-	_, _ = fmt.Fprintln(f, endpoint)
-	_ = f.Close()
-	if strings.Contains(strings.Join(os.Args, " "), " --input - ") {
-		f, _ := os.OpenFile(file("bodies"), os.O_APPEND|os.O_WRONLY, 0o600)
-		_, _ = io.Copy(f, os.Stdin)
-		_ = f.Close()
-	}
-	switch {
-	case strings.Contains(endpoint, "/issues/2/comments?"):
-		data, _ := os.ReadFile(file("approvals"))
-		fmt.Print(string(data))
-	case strings.HasSuffix(endpoint, "/issues/404/comments"):
-		os.Exit(1)
-	case strings.Contains(endpoint, "/issues/comments?"):
-		data, _ := os.ReadFile(file("comments"))
-		fmt.Print(string(data))
-	case strings.Contains(endpoint, "/issues?"):
-		if data, err := os.ReadFile(file("red")); err == nil {
-			fmt.Print(string(data))
-			return
-		}
-		fmt.Print("[]")
-	case strings.Contains(endpoint, "/permission"):
-		data, _ := os.ReadFile(file("role"))
-		fmt.Printf("{\"role_name\":%s}", data)
-	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
-		data, _ := os.ReadFile(file("jobs"))
-		fmt.Print(string(data))
-	case strings.Contains(endpoint, "/check-runs?"):
-		data, err := os.ReadFile(file("check-runs"))
-		if err != nil {
-			os.Exit(1)
-		}
-		fmt.Print(string(data))
-	case strings.Contains(endpoint, "/matching-refs/"):
-		data, _ := os.ReadFile(file("refs"))
-		fmt.Print(string(data))
-	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
-		data, _ := os.ReadFile(file("run"))
-		fmt.Printf("{\"workflow_runs\":[%s]}", data)
-	case strings.Contains(endpoint, "/runs?head_sha="):
-		path, query, _ := strings.Cut(endpoint, "/runs?head_sha=")
-		sha, _, _ := strings.Cut(query, "&")
-		started, err := os.ReadFile(file("trunk-runs"))
-		if err != nil {
-			os.Exit(1)
-		}
-		if strings.Contains(string(started), path[strings.LastIndex(path, "/")+1:]) && strings.Contains(string(started), sha) {
-			fmt.Print("{\"workflow_runs\":[{\"id\":8}]}")
-			return
-		}
-		fmt.Print("{\"workflow_runs\":[]}")
-	case strings.HasSuffix(endpoint, "/dispatches"):
-		if _, err := os.Stat(file("no-dispatch")); err == nil {
-			os.Exit(1)
-		}
-	case strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
-		if remote, err := os.ReadFile(file("no-rerun")); err == nil {
-			_ = exec.Command("git", "--git-dir", string(remote), "update-ref", "refs/tbd/line", "refs/tbd/meanwhile").Run()
-			os.Exit(1)
-		}
-		fmt.Print("{}")
-	case strings.Contains(endpoint, "/runs/7"):
-		data, _ := os.ReadFile(file("run"))
-		fmt.Print(string(data))
-	default:
-		fmt.Print("{}")
-	}
-}
-`), name)}
+	return submissionGH{made: made}
 }
 
 func (r submittedRepo) approve(t *testing.T) {

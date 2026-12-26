@@ -40,13 +40,13 @@ func newTrainRepo(t *testing.T, gh submissionGH, results ...core.Result) *trainR
 	if len(made.shas) != len(results) {
 		t.Fatal("another test could not make the repository")
 	}
-	r := &trainRepo{submittedRepo: submissionGH{made: made.queueLandRepo, bin: gh.bin}.repo(t, "%s"), shas: slices.Clone(made.shas), out: &lockedBuffer{}, errOut: &lockedBuffer{}}
+	r := &trainRepo{submittedRepo: submissionGH{made: made.queueLandRepo}.repo(t, "%s"), shas: slices.Clone(made.shas), out: &lockedBuffer{}, errOut: &lockedBuffer{}}
 	cfg, err := loadConfig(r.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	client := newGHClient()
-	client.bin = filepath.Join(filepath.Dir(r.calls), filepath.Base(gh.bin))
+	client.bin = filepath.Join(filepath.Dir(r.calls), ghFileName())
 	r.settler = settler{root: r.dir, slug: "owner/repo", cfg: cfg, gh: client, job: 1, stdout: r.out, stderr: r.errOut}
 	r.setRun(t, "in_progress", "")
 	return r

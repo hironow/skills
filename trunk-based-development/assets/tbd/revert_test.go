@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,16 +92,12 @@ func TestOnlyARevertOfAnEarlierCommitSkipsThePolicy(t *testing.T) {
 	}
 }
 
+var redTrunkGH = newFakeGH("red-trunk", func(ghCall) { fmt.Print(`[{"number":9}]`) })
+
 func TestRedTrunkAcceptsOnlyRealRevertsAndFixes(t *testing.T) {
 	t.Parallel()
 	r := newRevertRepo(t)
-	fakeGH := buildFakeGH(t, `package main
-
-import "fmt"
-
-func main() { fmt.Print("[{\"number\":9}]") }
-`)
-	r.env["PATH"], r.env["GITHUB_REPOSITORY"] = pathWith(fakeGH), "owner/repo"
+	r.env["PATH"], r.env["GITHUB_REPOSITORY"] = pathWith(redTrunkGH.install(t)), "owner/repo"
 	for _, tc := range []struct {
 		name   string
 		change func(*testing.T)

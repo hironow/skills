@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -10,38 +12,22 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-const stoppedGHSource = `package main
-
-import (
-	"fmt"
-	"os"
-	"strings"
-	"time"
-)
-
-func main() {
-	endpoint := os.Args[len(os.Args)-1]
-	if strings.HasSuffix(endpoint, "/protection") {
+var stoppedGH = newFakeGH("stopped", func(c ghCall) {
+	if strings.HasSuffix(c.endpoint(), "/protection") {
 		fmt.Fprintln(os.Stderr, "gh: Branch not protected (HTTP 404)")
 	}
-	if !strings.HasPrefix(endpoint, "slow") {
+	if !strings.HasPrefix(c.endpoint(), "slow") {
 		self, _ := os.FindProcess(os.Getpid())
 		_ = self.Kill()
 	}
 	time.Sleep(time.Minute)
-}
-`
+})
 
 func TestAFailedGHCallSaysWhatStoppedGH(t *testing.T) {
 	dir := t.TempDir()
 	noProgram := filepath.Join(dir, "gh.exe")
 	writeFile(t, noProgram, "no program", 0o755)
-	fake := buildFakeGH(t, stoppedGHSource)
-	if runtime.GOOS == "windows" {
-		fake = filepath.Join(fake, "gh.exe")
-	} else {
-		fake = filepath.Join(fake, "gh")
-	}
+	fake := filepath.Join(stoppedGH.install(t), ghFileName())
 
 	type call struct {
 		name, bin, endpoint string

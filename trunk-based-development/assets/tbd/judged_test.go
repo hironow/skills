@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,13 @@ import (
 )
 
 const judgedLine = "judged=true\n"
+
+var issuesGH = newFakeGH("issues", func(c ghCall) {
+	fmt.Print("[]")
+	if c.has("broken") {
+		os.Exit(1)
+	}
+})
 
 func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	t.Parallel()
@@ -21,10 +29,8 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
 	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/x"}}
-	useGH := func(body string) {
-		p.env["PATH"] = pathWith(buildFakeGH(t, "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() { fmt.Print(\"[]\"); os.Exit("+body+") }\n"))
-	}
-	useGH("0")
+	ghDir := issuesGH.install(t)
+	p.env["PATH"] = pathWith(ghDir)
 
 	commit := func(path, message string) {
 		runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main")
@@ -46,7 +52,10 @@ func TestQueueVerifyWritesWhetherItJudged(t *testing.T) {
 			runGitOut(t, repo, "push", "origin", "HEAD:refs/heads/main")
 			runGitOut(t, repo, "checkout", "--quiet", "--detach", "HEAD~1")
 		}, core.ExitViolation, true},
-		{"the trunk-red issues cannot be read", func() { useGH("1"); commit("more.go", "feat: a (Refs #1)") }, core.ExitNoResult, false},
+		{"the trunk-red issues cannot be read", func() {
+			writeFile(t, filepath.Join(ghDir, "broken"), "", 0o600)
+			commit("more.go", "feat: a (Refs #1)")
+		}, core.ExitNoResult, false},
 		{"the name of the repository is unknown", func() { p.env["GITHUB_REPOSITORY"] = ""; commit("more.go", "feat: a (Refs #1)") }, core.ExitNoResult, false},
 		{"no new commit", func() { runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main") }, core.ExitViolation, true},
 		{"config cannot be read", func() { writeFile(t, configPath, "schema_version: [\n", 0o644) }, core.ExitConfigError, false},
