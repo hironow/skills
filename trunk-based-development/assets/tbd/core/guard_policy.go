@@ -7,24 +7,31 @@ import (
 
 const wordEnd = `(\\"|[[:space:]"'` + "`" + `;&|()<>{}\$]|$)`
 
+// gitInText finds git in a text, with what follows it up to a quote. A letter or
+// a digit beside it makes it a part of another word, as in .github or digit. The
+// letters of an escape such as \n, and of an option that its command follows
+// without a space, such as cmd /c, do not.
+const gitInText = `(?:^|[^A-Za-z0-9]|[-/][A-Za-z]|\\(?:[a-z]|[0-7]{1,4}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|c[A-Za-z]))` +
+	`git(?:[^"A-Za-z0-9][^"]*)?`
+
 const (
 	patNoVerify       = `--no-verify`
-	patCommitN        = `git[^"]*[[:space:]]commit[^"]*[[:space:]]-[a-zA-Z]*n[a-zA-Z]*` + wordEnd
+	patCommitN        = gitInText + `[[:space:]]commit[^"]*[[:space:]]-[a-zA-Z]*n[a-zA-Z]*` + wordEnd
 	patHooksRead      = `(^|[(;&|])[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?(?i:core\.hooksPath)[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*($|[);&|])|` + "`" + `[[:space:]]*git[[:space:]]+config[[:space:]]+(--get[[:space:]]+)?(?i:core\.hooksPath)[[:space:]]*(([0-9]*>>?|&>>?)[[:space:]]*/dev/null[[:space:]]*|[0-9]*>&[0-9]+[[:space:]]*)*` + "`"
 	patHooksDisable   = `(?i:core\.hooksPath)|HUSKY=0|LEFTHOOK=0`
 	patFishHooks      = `set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(HUSKY|LEFTHOOK)[[:space:]]+0`
-	patForcePush      = `git[^"]*[[:space:]]push[^"]*([[:space:]](-f|--force|--force-with-lease)(=|` + wordEnd + `)|[[:space:]][+][A-Za-z0-9_./-]+)`
+	patForcePush      = gitInText + `[[:space:]]push[^"]*([[:space:]](-f|--force|--force-with-lease)(=|` + wordEnd + `)|[[:space:]][+][A-Za-z0-9_./-]+)`
 	patGhPrCreate     = `gh[[:space:]]+pr[[:space:]]+create`
-	patCheckoutSwitch = `git[^"]*[[:space:]](checkout[^"]*[[:space:]]-[a-zA-Z]*[bB]|switch[^"]*[[:space:]](-[a-zA-Z]*[cC]|--(force-)?create(=|` + wordEnd + `)))`
-	patBranchNew      = `git[^"]*[[:space:]]branch[[:space:]]+[^-[:space:]\\]`
-	patWorktreeAdd    = `git[^"]*[[:space:]]worktree[[:space:]]+add`
+	patCheckoutSwitch = gitInText + `[[:space:]](checkout[^"]*[[:space:]]-[a-zA-Z]*[bB]|switch[^"]*[[:space:]](-[a-zA-Z]*[cC]|--(force-)?create(=|` + wordEnd + `)))`
+	patBranchNew      = gitInText + `[[:space:]]branch[[:space:]]+[^-[:space:]\\]`
+	patWorktreeAdd    = gitInText + `[[:space:]]worktree[[:space:]]+add`
 	patWorktreeDetach = `worktree[[:space:]]+add[^"]*(--detach|[[:space:]]-d[[:space:]])`
-	patGitMerge       = `git[^"]*[[:space:]]merge` + wordEnd
+	patGitMerge       = gitInText + `[[:space:]]merge` + wordEnd
 	patReleaseSh      = `TBD_RELEASE_MANAGER=|TBD_ADMIN_LAND=|release\.sh[[:space:]]+(tag|cut|pick|retire)|\btbd[[:space:]]+release[[:space:]]+(tag|cut|pick|retire)`
 	patFishRelease    = `(^|[^a-zA-Z_])set([[:space:]]+-[-a-zA-Z]+)*[[:space:]]+(TBD_RELEASE_MANAGER|TBD_ADMIN_LAND)([[:space:]]|$)`
 	patHumanComment   = `/tbd[[:space:]]+(approve|freeze|designate|unfreeze)`
 	patHTTPCLI        = `(^|[^a-zA-Z0-9_-])(gh|curl|wget)[[:space:]]`
-	patTrailerCmd     = `git[^"]*[[:space:]](commit|interpret-trailers)|--trailer`
+	patTrailerCmd     = gitInText + `[[:space:]](commit|interpret-trailers)|--trailer`
 	patHumanTrailer   = `Reviewed-by|TBD-Large-Change`
 	patSubscriptCode  = "[A-Za-z_][A-Za-z0-9_]*\\[[^]{]*(\\$\\([^)]*\\)|`[^`]*`)"
 )
