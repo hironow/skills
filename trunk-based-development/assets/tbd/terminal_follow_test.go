@@ -28,6 +28,26 @@ func (tt trainTerminal) lands(t *testing.T, sub core.LineChange) {
 	tt.leaves(t, sub)
 }
 
+// restacks puts sub on top of so many of the commits in the queue, as a job does.
+func (tt trainTerminal) restacks(t *testing.T, sub core.LineChange, onto int) core.LineChange {
+	t.Helper()
+	state := tt.state(t)
+	sub, _ = state.line.Fate(sub)
+	base := append([]string{tt.base}, tt.shas...)[onto]
+	sha, err := committer{core.BotUserName, core.BotUserEmail}.gitStack(tt.dir, sub.Base, sub.SHA, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := tt.trainRepo.settler
+	job.job = 1
+	move, err := job.pushRefs(state, state.line.Restack(core.Move{Change: sub, Onto: base}, sha, core.ReasonBelowChanged, true, state.Queued), sha+":refs/heads/queue/"+core.SubmissionName(sub.Number, sha))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, _ := move.Line.Fate(sub)
+	return now
+}
+
 func (tt trainTerminal) reports(t *testing.T, sub core.LineChange, result core.Result) {
 	t.Helper()
 	tt.updateLine(t, func(l core.Line) core.Line { return l.Report(sub.Number, sub.SHA, result) })
@@ -75,6 +95,19 @@ func TestFollow(t *testing.T) {
 			})
 			runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
 		}, again: true},
+		{name: "it got a new base, and then it landed", results: []core.Result{"", ""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			out := tt.out
+			tt.stdout = writerFunc(func(text string) {
+				_, _ = out.Write([]byte(text))
+				if strings.Contains(text, "積み直された") {
+					tt.lands(t, tt.restacks(t, sub, 1))
+				}
+			})
+			tt.restacks(t, sub, 0)
+		}, says: "✓ trunk に入った", left: 2},
+		{name: "it got a new base and landed while nobody looked", results: []core.Result{""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.lands(t, tt.restacks(t, sub, 0))
+		}, says: "✓ trunk に入った", left: 1},
 		{name: "it was rejected", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.leaves(t, sub)
 			tt.ends(t, "failure", landJobs(failedBuild, rejectDropped))
@@ -155,8 +188,8 @@ func TestFollow(t *testing.T) {
 			if says := tt.out.String() + tt.errOut.String(); code != tc.code || again != tc.again || !strings.Contains(says, tc.says) || tc.not != "" && strings.Contains(says, tc.not) {
 				t.Fatalf("exit %d, again %v, want %d, %v, and %q without %q in\n%s", code, again, tc.code, tc.again, tc.says, tc.not, says)
 			}
-			if left := tt.submitted(t); len(left) != tc.left {
-				t.Errorf("left in the queue: %v, want %d", left, tc.left)
+			if _, line := tt.queueLandRepo.readLine(t); len(slices.DeleteFunc(line.Changes, func(c core.LineChange) bool { return c.SHA == "" })) != tc.left {
+				t.Errorf("left in the queue: %+v, want %d", line.Changes, tc.left)
 			}
 		})
 	}

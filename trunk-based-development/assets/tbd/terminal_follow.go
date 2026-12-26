@@ -76,8 +76,11 @@ func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 		}
 		var fate core.Fate
 		switch sub, fate = state.line.Fate(sub); fate {
-		case core.FateDropped:
+		case core.FateReturned:
 			return core.ExitOK, true
+		case core.FateRestacked:
+			fmt.Fprintf(t.stdout, "… 変更 %d は積み直された（%s）。続けて待つ: %s\n", sub.Number, sub.Reason.Words(), t.branchOf(sub))
+			continue
 		case core.FateGone:
 			return t.explainGone(c, t.lastKnown(state, sub)), false
 		case core.FateWithdrawn:

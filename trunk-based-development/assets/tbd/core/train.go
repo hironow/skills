@@ -183,8 +183,7 @@ func (l Line) Report(number int, sha string, result Result, failedChecks ...stri
 // Restart records result for a run that starts again, or that could not. When a newer attempt has judged c already, that stays: the
 // event that starts a run can come late.
 func (l Line) Restart(c LineChange, result Result) (line Line, judged bool) {
-	known, _ := l.Fate(c)
-	if known.Result == ResultPassed || known.Result == ResultFailed {
+	if known, _ := l.Fate(c); known.SHA == c.SHA && (known.Result == ResultPassed || known.Result == ResultFailed) {
 		return l, true
 	}
 	return l.Report(c.Number, c.SHA, result), false
@@ -321,22 +320,32 @@ const (
 	FateWaits Fate = iota
 	// FateNeedsPerson means that it stays in the queue until somebody approves it or starts its run again.
 	FateNeedsPerson
-	// FateDropped means that the change has to be submitted again.
-	FateDropped
+	// FateRestacked means that it has another commit now.
+	FateRestacked
+	// FateReturned means that the change has to be submitted again.
+	FateReturned
 	// FateGone means that the change landed, was rejected, or was withdrawn.
 	FateGone
 	// FateWithdrawn means that it is marked as withdrawn.
 	FateWithdrawn
 )
 
-// Fate returns the submission as the line knows it now, and what became of it.
+// Queues reports whether c is a submission that can still land. The line does not know commits without a number.
+func (l Line) Queues(c LineChange) bool {
+	_, fate := l.Fate(c)
+	return c.Number == 0 || fate == FateWaits || fate == FateNeedsPerson
+}
+
+// Fate returns the change as the line knows it now, and what became of the submission s.
 func (l Line) Fate(s LineChange) (LineChange, Fate) {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == s.Number })
 	switch {
 	case i < 0:
 		return s, FateGone
+	case l.Changes[i].SHA == "":
+		return l.Changes[i], FateReturned
 	case l.Changes[i].SHA != s.SHA:
-		return s, FateDropped
+		return l.Changes[i], FateRestacked
 	case l.Changes[i].Withdrawn:
 		return l.Changes[i], FateWithdrawn
 	case l.Changes[i].WaitsForPerson():

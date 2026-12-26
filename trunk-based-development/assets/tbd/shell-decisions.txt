@@ -43,6 +43,8 @@ cmd_approve_requeue.go	runApproveRequeue	switch args[0]	switch	CLI dispatch: sel
 cmd_approve_requeue.go	settler.requeueAnnounced	i < 0	branch	I/O guard: the status is on a commit that is not in the queue
 cmd_approve_requeue.go	settler.requeueAnnounced	r.Object.SHA == sha	branch	git adapter: finds the queue ref of the commit that the status is on
 cmd_approve_requeue.go	settler.requeueIfReady	core.IssuesOf(body)	pingpong	pingpong: gitCommitMeta reads each commit in origin/<trunk>..head; IssuesOf extracts issue numbers needed to query GitHub approvals for that SHA
+cmd_approve_requeue.go	settler.requeueIfReady	state.Heads[branch] != sha	branch	I/O guard: the queue branch is gone or has another commit
+cmd_approve_requeue.go	settler.requeueIfReady	state.Heads[branch] != sha || !state.line.Queues(s.changeOf(branch, sha))	branch	I/O guard: the queue branch is gone or has another commit, or core says that the commit cannot land any more
 cmd_approve_requeue.go	settler.requeueIfReady	who == ""	branch	orchestration: continues scanning commits when gh.isApproved returns no approving human login
 cmd_approve_requeue.go	settler.rerunOnce	cur.Status != "completed"	branch	GitHub API race check: treats rerun-failed-jobs error as benign when the run is already in progress
 cmd_approve_requeue.go	settler.rerunOnce	curErr == nil && cur.Status != "completed"	branch	idempotency: another event started the run first
@@ -52,7 +54,6 @@ cmd_approve_requeue.go	externalCheckAt	cfg == nil	branch	I/O guard: the commit i
 cmd_approve_requeue.go	settler.requeueIfExternalCheckEnded	check.AppID == 0	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
 cmd_approve_requeue.go	settler.requeueEntry	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
 cmd_approve_requeue.go	runApproveRequeue	verb != ""	branch	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
-cmd_approve_requeue.go	settler.requeueIfReady	!strings.HasPrefix(string(head.stdout), sha+"\\t")	branch	I/O guard: the queue branch is gone at origin or has another commit, so the change was withdrawn
 cmd_approve_requeue.go	settler.requeueApproved	issue == 0	branch	env/event: started by hand there is no issue to answer on; the log carries the answer
 cmd_approve_requeue.go	runApproveRequeue	if ev.Issue != nil	nesting	env/event: only an event of an issue carries its number
 cmd_approve_requeue.go	runApproveRequeue	if verb != "" && issue != 0	nesting	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
@@ -523,6 +524,8 @@ settle.go	settler.push	!s.isJob()	branch	I/O guard: a terminal may write the lin
 settle.go	settler.push	if !s.isJob()	nesting	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
 settle.go	settler.push	ok	branch	I/O result: only the push shows that a rule of GitHub refuses the landing, and core.Line.Settle goes on with that
 settle.go	settler.push	switch move.Kind	switch	orchestration: core.Line.Settle chose the move; each kind needs other git and GitHub calls
+settle_job.go	settler.finish	state.Heads[branch] != sha || !state.line.Queues(c)	branch	a branch that is gone was handled by somebody else, and core tells whether the commit can still land
+settle_job.go	settler.finish	state.Heads[branch] != sha || !state.line.Queues(c) || core.RunIsComplete(known.Result, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the commit can still land and whether the run did all
 stack.go	committer.gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	committer.gitCopyCommit	by != (committer{})	branch	adapter: a job has no identity of its own in git, and no key to sign with
 stack.go	committer.gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
@@ -584,7 +587,6 @@ settle_job.go	settler.land	c.Number == 0	branch	core.ChangeNumber says whether t
 settle_job.go	settler.reject	c.Number != 0	branch	core.ChangeNumber says whether the commit has a place in the line
 settle_job.go	settler.finish	state.Heads[branch] != sha	branch	a branch that is gone or has another commit was handled by somebody else
 settle_job.go	settler.pushUnnumbered	err != nil || onTrunk	branch	git tells whether another job landed the commit
-settle_job.go	settler.finish	state.Heads[branch] != sha || core.RunIsComplete(known.Result, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the run did all
 settle_job.go	settler.startMissedPostLand	!started	branch	GitHub tells whether the workflow was started for the commit
 settle_job.go	settler.startMissedPostLand	if !started	nesting	GitHub tells whether the workflow was started for the commit
 terminal.go	terminal.build	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started

@@ -111,8 +111,9 @@ func (s settler) finish(branch, sha string, runID int64, jobs []core.WorkflowJob
 		return err
 	}
 	err = s.startMissedPostLand(state.Heads[s.cfg.Trunk])
-	known, _ := state.line.Fate(s.changeOf(branch, sha))
-	if state.Heads[branch] != sha || core.RunIsComplete(known.Result, jobs) {
+	c := s.changeOf(branch, sha)
+	known, _ := state.line.Fate(c)
+	if state.Heads[branch] != sha || !state.line.Queues(c) || core.RunIsComplete(known.Result, jobs) {
 		return errors.Join(err, s.settle())
 	}
 	return errors.Join(err, s.stopWithoutResult(branch, sha, runID))
@@ -168,7 +169,7 @@ func (s settler) landNumbered(c core.LineChange) error {
 		if state.line.CanBeDesignated(c, state.Heads[s.cfg.Trunk]) {
 			s.askForDesignation(state.line, s.cfg.QueuePrefix+core.SubmissionName(c.Number, c.SHA), c.SHA)
 		}
-	case core.FateDropped:
+	case core.FateRestacked, core.FateReturned:
 	}
 	return nil
 }

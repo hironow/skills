@@ -244,15 +244,29 @@ func TestADroppedChangeGoesToTheEnd(t *testing.T) {
 }
 
 func TestFate(t *testing.T) {
-	line := marked(alone(trainOf("", ResultNone, ""), "trunk", ResultAsked), 3)
+	line := marked(alone(trainOf("", ResultNone, "", ""), "trunk", ResultAsked), 3)
+	line = line.Return(line.Changes[3], ReasonConflictBelow, "変更 3", nil, start).Line
 	for _, tc := range []struct {
 		number int
 		sha    string
 		want   Fate
+		// now is the commit that the line knows.
+		now    string
 		result Result
-	}{{1, "c1", FateWaits, ""}, {2, "c2", FateWaits, ResultNone}, {3, "c3", FateWithdrawn, ""}, {4, "alone", FateNeedsPerson, ResultAsked}, {1, "old", FateDropped, "before"}, {5, "c5", FateGone, "before"}} {
-		got, fate := line.Fate(LineChange{Number: tc.number, SHA: tc.sha, Result: "before"})
-		if fate != tc.want || got.SHA != tc.sha || got.Result != tc.result {
+		queues bool
+	}{
+		{1, "c1", FateWaits, "c1", "", true},
+		{2, "c2", FateWaits, "c2", ResultNone, true},
+		{3, "c3", FateWithdrawn, "c3", "", false},
+		{4, "c4", FateReturned, "", "", false},
+		{5, "alone", FateNeedsPerson, "alone", ResultAsked, true},
+		{1, "old", FateRestacked, "c1", "", false},
+		{6, "c6", FateGone, "c6", "before", false},
+		{0, "revert", FateGone, "revert", "before", true},
+	} {
+		s := LineChange{Number: tc.number, SHA: tc.sha, Result: "before"}
+		got, fate := line.Fate(s)
+		if fate != tc.want || got.SHA != tc.now || got.Result != tc.result || line.Queues(s) != tc.queues {
 			t.Errorf("%d %s: got %d with %+v, want %d with %q", tc.number, tc.sha, fate, got, tc.want, tc.result)
 		}
 	}
@@ -453,19 +467,21 @@ func TestUnwatch(t *testing.T) {
 	if fate != FateWaits || got.Changes[0].Unwatched || !got.Changes[1].Unwatched {
 		t.Errorf("fate %d, changes %+v, want only the second one without a terminal", fate, got.Changes)
 	}
-	if got, fate := line.Unwatch(LineChange{Number: 2, SHA: "old"}); fate != FateDropped || got.Changes[1].Unwatched {
+	if got, fate := line.Unwatch(LineChange{Number: 2, SHA: "old"}); fate != FateRestacked || got.Changes[1].Unwatched {
 		t.Errorf("fate %d, changes %+v, want that a newer submission stays watched", fate, got.Changes)
 	}
 }
 
 func TestTheLineNamesTheFailedChecksOfTheLastRun(t *testing.T) {
 	failed := trainOf("", "").Report(2, "c2", ResultFailed, "build")
+	again, _ := failed.Restart(LineChange{Number: 2, SHA: "other"}, "")
 	restacked := failed.Restack(Move{Change: failed.Changes[1], Onto: "n1"}, "n2", ReasonBelowChanged, true, nil).Line
 	for name, tc := range map[string]struct {
 		line Line
 		want []string
 	}{
 		"it failed":                        {failed, []string{"build"}},
+		"the run of an old commit starts":  {again, []string{"build"}},
 		"the run starts again":             {failed.Report(2, "c2", ""), nil},
 		"it has another commit, unchecked": {restacked, nil},
 	} {
