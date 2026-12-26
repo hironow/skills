@@ -718,3 +718,151 @@ func TestARejectedChangeNamesItsFailedChecks(t *testing.T) {
 		})
 	}
 }
+
+func TestPeopleHearThatAnApprovalDidNotStartTheRun(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	const rerun, start, again = "`gh run rerun 7 --failed`", "`gh workflow run tbd-queue.yaml --ref queue/1-", "承認をもう一度書く"
+	written, ended := []string{"approve-requeue"}, []string{"approve-requeue", "completed", "7", "1"}
+	put := func(name, content string) func(*testing.T, submittedRepo) {
+		return func(t *testing.T, r submittedRepo) {
+			writeFile(t, filepath.Join(filepath.Dir(r.calls), name), content, 0o600)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		format  string // of the queue branch
+		arrange func(*testing.T, submittedRepo)
+		code    int
+		says    string
+		// told has the comments on the commit, on the issue with the approval and on the issue of the red trunk.
+		told [3]int
+		// restarted means that the line expects the result of a new attempt. Otherwise the change waits for a person as before.
+		restarted bool
+	}{
+		{name: "GitHub refuses it", args: written, arrange: put("no-rerun", ""), code: core.ExitViolation, says: rerun, told: [3]int{1, 1, 0}},
+		{name: "GitHub refuses it, and the last approval is on another issue", args: written, arrange: func(t *testing.T, r submittedRepo) {
+			put("no-rerun", "")(t, r)
+			r.setEvent(t, "issue_comment", fmt.Sprintf(`{"issue":{"number":3},"comment":{"id":1,"body":%q}}`, "/tbd "+"approve "+r.verified))
+		}, code: core.ExitViolation, says: rerun, told: [3]int{1, 0, 1}},
+		{name: "GitHub refuses the first run", args: written, arrange: func(t *testing.T, r submittedRepo) {
+			put("no-dispatch", "")(t, r)
+			writeFile(t, r.run, "", 0o600)
+		}, code: core.ExitViolation, says: start, told: [3]int{1, 1, 0}},
+		{name: "the queue cannot be read", args: written, arrange: put("refs", "{"), code: core.ExitViolation, says: again, told: [3]int{0, 1, 0}},
+		{name: "the runs cannot be read", args: written, arrange: put("run", "{"), code: core.ExitViolation, says: start, told: [3]int{1, 1, 0}},
+		{name: "its jobs cannot be read", args: written, arrange: put("jobs", "{"), code: core.ExitViolation, says: rerun, told: [3]int{1, 1, 0}},
+		{name: "the approvals cannot be read", args: written, arrange: put("approvals", "{"), code: core.ExitViolation, says: rerun, told: [3]int{1, 1, 0}},
+		{name: "the role of who approved cannot be read", args: written, arrange: put("role", "{"), code: core.ExitViolation, says: rerun, told: [3]int{1, 1, 0}},
+		{name: "who approved may not", args: written, arrange: put("role", `"write"`)},
+		{name: "nobody can write the line", args: written, arrange: func(t *testing.T, r submittedRepo) {
+			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+testLineRef+" ]\n", 0o755)
+		}, code: core.ExitViolation, says: rerun, told: [3]int{1, 1, 0}},
+		{name: "GitHub refuses it for a commit without a number", args: written, format: "%s", arrange: put("no-rerun", ""), code: core.ExitViolation, says: rerun, told: [3]int{1, 1, 1}},
+		{name: "approved during the run, and GitHub refuses it at the end", args: ended, arrange: put("no-rerun", ""), code: core.ExitViolation, says: rerun, told: [3]int{1, 1, 0}},
+		{name: "a run ended, and its jobs cannot be read", args: ended, arrange: put("jobs", "{"), code: core.ExitViolation},
+		{name: "a run ended, and the approvals cannot be read", args: ended, arrange: put("approvals", "{"), code: core.ExitViolation, says: rerun, told: [3]int{1, 0, 0}},
+		{name: "a run ended, and nobody knows the approved commit", args: ended, arrange: func(t *testing.T, r submittedRepo) {
+			r.approveCommit(t, strings.Repeat("1", 40))
+		}, code: core.ExitViolation, says: rerun, told: [3]int{1, 0, 0}},
+		{name: "it started", args: written, restarted: true},
+		{name: "something else started it first", args: written, arrange: func(t *testing.T, r submittedRepo) {
+			put("no-rerun", "")(t, r)
+			put("next-run", `{"id":7,"status":"in_progress","run_attempt":2}`)(t, r)
+		}, restarted: true},
+		{name: "a newer attempt has ended, and waits too", args: written, arrange: func(t *testing.T, r submittedRepo) {
+			put("no-rerun", "")(t, r)
+			put("next-run", `{"id":7,"status":"completed","conclusion":"failure","run_attempt":2}`)(t, r)
+		}},
+		{name: "a newer attempt has passed meanwhile", args: written, arrange: func(t *testing.T, r submittedRepo) {
+			put("no-rerun", r.bare)(t, r)
+			before := r.remoteRef(t, testLineRef)
+			r.updateLine(t, func(l core.Line) core.Line { return l.Report(1, r.verified, core.ResultPassed) })
+			runGitOut(t, r.bare, "update-ref", "refs/tbd/meanwhile", testLineRef)
+			runGitOut(t, r.bare, "update-ref", testLineRef, before)
+		}, restarted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newSubmittedRepo(t, gh, core.FirstNonEmpty(tc.format, "1-%s"))
+			r.updateLine(t, func(l core.Line) core.Line { return l.Report(1, r.verified, core.ResultAsked) })
+			r.approve(t)
+			r.setEvent(t, "issue_comment", fmt.Sprintf(`{"issue":{"number":2},"comment":{"id":1,"body":%q}}`, "/tbd "+"approve "+r.verified))
+			put("red", `[{"number":3}]`)(t, r)
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			code, out, errOut := r.tbd(t, tc.args...)
+			if code != tc.code {
+				t.Errorf("exit %d, want %d", code, tc.code)
+			}
+			calls, err := os.ReadFile(r.calls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var told [3]int
+			for i, where := range []string{"/commits/" + r.verified, "/issues/2", "/issues/3"} {
+				told[i] = strings.Count(string(calls), where+"/comments\n")
+			}
+			if posted := r.bodies(t); told != tc.told || tc.says != "" && strings.Count(posted, tc.says) != told[0]+told[1]+told[2] {
+				t.Errorf("told %v, want %v with %q: %s", told, tc.told, tc.says, posted)
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := state.line.Fate(core.LineChange{Number: 1, SHA: r.verified}); tc.format == "" && (got.Result != core.ResultAsked) != tc.restarted {
+				t.Errorf("the line says %+v, want that it was started again: %v", got, tc.restarted)
+			}
+			if t.Failed() {
+				t.Logf("out=%s\nerr=%s", out, errOut)
+			}
+		})
+	}
+}
+
+func TestAnApprovalOfOneCommitIsForTheWholeChange(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for name, tc := range map[string]struct {
+		refused bool
+		code    int
+		result  core.Result
+	}{
+		"its run started":   {},
+		"GitHub refuses it": {refused: true, code: core.ExitViolation, result: core.ResultAsked},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newSubmittedRepo(t, gh, "1-%s")
+			approved := r.verified
+			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", approved)
+			runGitOut(t, r.dir, "commit", "--quiet", "--allow-empty", "-m", "feat: the second commit #2")
+			r.verified = headOf(t, r.dir)
+			r.branch = "queue/" + core.SubmissionName(1, r.verified)
+			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
+			r.updateLine(t, func(l core.Line) core.Line {
+				l.Changes = []core.LineChange{{Number: 1, Patch: "one", SHA: r.verified, Base: r.base, Result: core.ResultAsked}}
+				return l
+			})
+			r.setRun(t, "completed", "failure")
+			r.approveCommit(t, approved)
+			r.setEvent(t, "issue_comment", fmt.Sprintf(`{"issue":{"number":2},"comment":{"id":1,"body":%q}}`, "/tbd "+"approve "+approved))
+			if tc.refused {
+				writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-rerun"), "", 0o600)
+			}
+			code, out, errOut := r.tbd(t, "approve-requeue")
+			if code != tc.code || r.called(t, "/commits/"+r.verified+"/comments\n") != tc.refused || r.called(t, "/commits/"+approved+"/comments\n") {
+				t.Errorf("exit %d, want %d, and a comment on the last commit only: %v\nout=%s\nerr=%s", code, tc.code, tc.refused, out, errOut)
+			}
+			state, err := readLine(r.dir, "queue/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := state.line.Changes[0]; got.SHA != r.verified || got.Result != tc.result || got.Alone != tc.refused {
+				t.Errorf("the line says %+v, want %s with the result %q, and that no other change waits for it: %v", got, r.verified, tc.result, tc.refused)
+			}
+		})
+	}
+}

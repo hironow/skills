@@ -105,19 +105,20 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 		wantCode                     int
 		wantRerun                    bool
 		wantResult                   core.Result
+		told                         int // the comments on the commit
 	}{
 		{name: "passed before the run ended", checkRuns: checkRun("completed", "success"), wantRerun: true},
 		{name: "passed, and the change was withdrawn", checkRuns: checkRun("completed", "success"), withdrawn: true},
 		{name: "running when the run ended", checkRuns: checkRun("in_progress", "")},
 		{name: "passed after the run ended", checkRuns: checkRun("completed", "success"), status: "SHA", wantRerun: true},
 		{name: "failed after the run ended", checkRuns: checkRun("completed", "failure"), status: "SHA", wantRerun: true},
-		{name: "passed, and the run does not start", checkRuns: checkRun("completed", "success"), noRerun: true, wantCode: core.ExitViolation, wantRerun: true, wantResult: core.ResultNone},
+		{name: "passed, and the run does not start", checkRuns: checkRun("completed", "success"), noRerun: true, wantCode: core.ExitViolation, wantRerun: true, wantResult: core.ResultNone, told: 1},
 		{name: "passed, and a newer attempt passed too", checkRuns: checkRun("completed", "success"), noRerun: true, verdict: core.ResultPassed, wantResult: core.ResultPassed},
 		{name: "passed, and a newer attempt passes meanwhile", checkRuns: checkRun("completed", "success"), noRerun: true, meanwhile: core.ResultPassed, wantRerun: true, wantResult: core.ResultPassed},
 		{name: "a status that announces nothing", checkRuns: checkRun("in_progress", ""), status: "SHA"},
 		{name: "passed while the run goes on", checkRuns: checkRun("completed", "success"), run: "in_progress", status: "SHA"},
 		{name: "a status on a commit that is not in the queue", checkRuns: checkRun("completed", "success"), status: strings.Repeat("1", 40)},
-		{name: "origin does not answer", checkRuns: checkRun("completed", "success"), unreachable: true, wantCode: core.ExitViolation},
+		{name: "origin does not answer", checkRuns: checkRun("completed", "success"), unreachable: true, wantCode: core.ExitViolation, told: 1},
 		{name: "cannot be read", status: "SHA", wantCode: core.ExitViolation},
 		{name: "the commit names no external check", config: "schema_version: 1\n", checkRuns: checkRun("completed", "success"), status: "SHA", wantCode: core.ExitViolation},
 	} {
@@ -169,6 +170,9 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 			}
 			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
 				t.Errorf("the run started again = %v, want %v\n%s", got, tc.wantRerun, out)
+			}
+			if posted := r.bodies(t); strings.Count(posted, "`gh run rerun 7 --failed`") != tc.told || r.called(t, "/commits/"+r.verified+"/comments\n") != (tc.told > 0) {
+				t.Errorf("posted %s, want the command %d times", posted, tc.told)
 			}
 			if tc.withdrawn {
 				return

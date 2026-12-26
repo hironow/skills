@@ -112,7 +112,7 @@ func TestAdminsAndMaintainersMayApprove(t *testing.T) {
 		{"read", "triage", false},
 	} {
 		writeFile(t, filepath.Join(ghDir, "permission"), fmt.Sprintf(`{"permission":%q,"role_name":%q}`, tc.permission, tc.role), 0o600)
-		who := approverOf(t.TempDir(), gh, "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
+		who, _, _ := approverOf(t.TempDir(), gh, "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
 		if (who != "") != tc.want {
 			t.Errorf("%s: approved by %q, want %v", tc.role, who, tc.want)
 		}

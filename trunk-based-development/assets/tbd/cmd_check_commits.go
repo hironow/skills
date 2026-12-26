@@ -79,7 +79,7 @@ func resolveApprovals(root, slug string, gh *ghClient, in *core.CheckCommitsInpu
 		if len(issues) == 0 {
 			continue
 		}
-		c.ApprovedBy = approverOf(root, gh, slug, c.SHA, issues, "", in.AgentLogins(), stdout)
+		c.ApprovedBy, _, _ = approverOf(root, gh, slug, c.SHA, issues, "", in.AgentLogins(), stdout)
 	}
 }
 

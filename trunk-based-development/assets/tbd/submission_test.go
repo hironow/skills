@@ -311,6 +311,9 @@ func TestAnApprovalThatCannotBeComparedIsNotIgnored(t *testing.T) {
 			if got := r.called(t, "/rerun-failed-jobs"); got != tc.wantRerun {
 				t.Errorf("the run started again = %v, want %v", got, tc.wantRerun)
 			}
+			if told := r.called(t, "/issues/2/comments\n"); told == tc.wantRerun {
+				t.Errorf("who approved was told that nothing started = %v, want %v", told, !tc.wantRerun)
+			}
 		})
 	}
 }

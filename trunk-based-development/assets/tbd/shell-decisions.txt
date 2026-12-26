@@ -6,7 +6,8 @@ approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core
 approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
 approval.go	approverOf	a.Why == ""	branch	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
 approval.go	approverOf	a.Why == "" && a.SHA != sha	branch	orchestration: core.WhyApprovalDoesNotStick compares the content of the approved commit with this one
-approval.go	approverOf	if a.Why == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
+approval.go	approverOf	a.Why == "" && err == nil	branch	orchestration: core.Approvals says why an approval cannot be used, or nothing; the role is read only when nothing is known against it
+approval.go	approverOf	if a.Why == "" && err == nil	nesting	orchestration: core.Approvals says why an approval cannot be used, or nothing; the role is read only when nothing is known against it
 approval.go	approverOf	if a.Why == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say why an approval cannot be used, or nothing
 approval.go	approverOf	if a.Why == "" && a.SHA != sha	nesting	orchestration: core.WhyApprovalDoesNotStick compares the content of the approved commit with this one
 approval.go	approverOf	core.Approvals(comments, since, time.Now(), agentLogins)	pingpong	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
@@ -46,34 +47,37 @@ cmd_approve_requeue.go	settler.requeueIfReady	core.IssuesOf(body)	pingpong	pingp
 cmd_approve_requeue.go	settler.requeueIfReady	state.Heads[branch] != sha	branch	I/O guard: the queue branch is gone or has another commit
 cmd_approve_requeue.go	settler.requeueIfReady	state.Heads[branch] != sha || !state.line.Queues(s.changeOf(branch, sha))	branch	I/O guard: the queue branch is gone or has another commit, or core says that the commit cannot land any more
 cmd_approve_requeue.go	settler.requeueIfReady	who == ""	branch	orchestration: continues scanning commits when gh.isApproved returns no approving human login
-cmd_approve_requeue.go	settler.rerunOnce	cur.Status != "completed"	branch	GitHub API race check: treats rerun-failed-jobs error as benign when the run is already in progress
-cmd_approve_requeue.go	settler.rerunOnce	curErr == nil && cur.Status != "completed"	branch	idempotency: another event started the run first
+cmd_approve_requeue.go	settler.rerunOnce	newest.Status != "completed"	branch	GitHub API race check: treats rerun-failed-jobs error as benign when the run is already in progress
+cmd_approve_requeue.go	settler.rerunOnce	err == nil && newest.Status != "completed"	branch	idempotency: another event started the run first
 cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "status"	nesting	env/event: routes a commit status to requeueAnnounced
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "status"	branch	env/event: routes a commit status to requeueAnnounced
 cmd_approve_requeue.go	externalCheckAt	cfg == nil	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
 cmd_approve_requeue.go	settler.requeueIfExternalCheckEnded	check.AppID == 0	branch	I/O guard: the commit in the queue names no external check, or its config cannot be read
 cmd_approve_requeue.go	settler.requeueEntry	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
+cmd_approve_requeue.go	settler.requeueEntry	err == nil && r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
 cmd_approve_requeue.go	runApproveRequeue	verb != ""	branch	env/event: routes a command that core.ParseFreezeCommand knows to obeyFreezeCommand
 cmd_approve_requeue.go	settler.requeueApproved	issue == 0	branch	env/event: started by hand there is no issue to answer on; the log carries the answer
+cmd_approve_requeue.go	settler.answer	issue == 0	branch	env/event: started by hand there is no issue to answer on; the log carries the answer
+cmd_approve_requeue.go	settler.requeueIfReady	issue == 0	branch	env/event: only the event of an approval says that the run waits when its jobs cannot be read
+cmd_approve_requeue.go	settler.requeueIfReady	err != nil && issue == 0	branch	env/event: only the event of an approval says that the run waits when its jobs cannot be read
 cmd_approve_requeue.go	runApproveRequeue	if ev.Issue != nil	nesting	env/event: only an event of an issue carries its number
 cmd_approve_requeue.go	runApproveRequeue	if verb != "" && issue != 0	nesting	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
 cmd_approve_requeue.go	runApproveRequeue	issue != 0	branch	env/event: only a comment on an issue can be answered
 cmd_approve_requeue.go	runApproveRequeue	verb != "" && issue != 0	branch	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
 cmd_approve_requeue.go	settler.requeueIfReady	if who == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
 cmd_approve_requeue.go	settler.requeueApproved	approved == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no approval in the comment
-cmd_approve_requeue.go	settler.requeue	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started
+cmd_approve_requeue.go	settler.requeue	newest.RunAttempt > in.Attempt	branch	idempotency: another event started a newer attempt, which has ended
 cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "delete"	nesting	the event picks the function
 cmd_approve_requeue.go	runApproveRequeue	os.Getenv("GITHUB_EVENT_NAME") == "delete"	branch	the event picks the function
 cmd_approve_requeue.go	settler.requeue	!judged	branch	core tells whether a newer attempt judged the submission
-cmd_approve_requeue.go	settler.requeue	if code == core.ExitOK	nesting	orchestration: a change gets its place in the line back only when its run started
-cmd_approve_requeue.go	settler.requeue	judged	branch	core tells whether a newer attempt judged the submission
+cmd_approve_requeue.go	settler.requeue	judged || newest.RunAttempt > in.Attempt	branch	core tells whether a newer attempt judged the submission; one that judged nothing is a newer attempt too
 cmd_approve_requeue.go	approvalCovers	err != nil || slices.Contains(shas, approved)	branch	orchestration: the queue entry has the approved commit itself, so there is nothing to compare
 cmd_approve_requeue.go	approvalCovers	err != nil || why == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_approve_requeue.go	approvalCovers	if err != nil || why == ""	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_approve_requeue.go	approvalCovers	why == ""	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_approve_requeue.go	settler.requeueApproved	!covers	branch	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
-cmd_approve_requeue.go	settler.requeueApproved	!found && code == core.ExitOK	branch	report: says that the queue has no such commit only when every entry could be read
-cmd_approve_requeue.go	settler.requeueApproved	code == core.ExitOK	branch	report: says that the queue has no such commit only when every entry could be read
+cmd_approve_requeue.go	settler.requeueApproved	!found	branch	report: an answer that names the approved commit only when no entry of the queue has it
+cmd_approve_requeue.go	settler.requeueApproved	!found	branch	report: an answer that names the approved commit only when no entry of the queue has it
 cmd_approve_requeue.go	settler.requeueApproved	if !covers	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
 cmd_approve_requeue.go	settler.endOf	err != nil || r.over()	branch	I/O wait: the run is read again until this attempt is over or a newer one has begun
 cmd_approve_requeue.go	settler.endOf	err != nil || r.over() || r.RunAttempt != attempt	branch	I/O wait: the run is read again until this attempt is over or a newer one has begun
