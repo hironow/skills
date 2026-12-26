@@ -546,6 +546,26 @@ func TestALateEventKeepsTheVerdict(t *testing.T) {
 	}
 }
 
+func TestOnlyALineThatSaysNoResultNamesTheAttempt(t *testing.T) {
+	in := RunAttempt{Run: 7, Attempt: 2}
+	stopped := trainOf("", "").Stop(LineChange{Number: 1, SHA: "c1"}, in)
+	c := stopped.Changes[0]
+	if c.Result != ResultNone || c.StoppedIn == nil || *c.StoppedIn != in || stopped.Changes[1].StoppedIn != nil {
+		t.Fatalf("got %+v, want that change 1 stopped in %+v", stopped.Changes, in)
+	}
+	for name, line := range map[string]Line{
+		"it starts again":          stopped.Report(1, "c1", ""),
+		"nobody told the author":   stopped.Report(1, "c1", ResultNone),
+		"it passed":                stopped.Pass(c, 7),
+		"it has another commit":    stopped.Restack(Move{Change: c, Onto: "n"}, "n1", ReasonTrunkMoved, true, nil).Line,
+		"the run of an old commit": trainOf("").Stop(LineChange{Number: 1, SHA: "old"}, in),
+	} {
+		if got := line.Changes[0]; got.StoppedIn != nil {
+			t.Errorf("%s: %+v names the attempt %+v", name, got, *got.StoppedIn)
+		}
+	}
+}
+
 func TestUnwatch(t *testing.T) {
 	line := trainOf("", "")
 	got, fate := line.Unwatch(line.Changes[1])

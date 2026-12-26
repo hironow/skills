@@ -62,11 +62,19 @@ type LineChange struct {
 	FailedChecks []string `json:"failedChecks,omitempty"`
 	// PassedIn is the run that told first that the commit passed. It is 0 when an older tbd wrote the line after that.
 	PassedIn int64 `json:"passedIn,omitempty"`
+	// StoppedIn is the attempt that stopped without a result and was told to the author. Only ResultNone can have it.
+	StoppedIn *RunAttempt `json:"stoppedIn,omitempty"`
 	// Reason says why the change was restacked, or returned when it has no SHA. Detail is for people.
 	Reason Reason `json:"reason,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	// Restacked means that a job pushed the commit. That push starts no run, so a job has to start one.
 	Restacked bool `json:"restacked,omitempty"`
+}
+
+// RunAttempt is one attempt of a run: GitHub keeps the number of a run that starts again.
+type RunAttempt struct {
+	Run     int64 `json:"run"`
+	Attempt int   `json:"attempt"`
 }
 
 type JoinOutcome int

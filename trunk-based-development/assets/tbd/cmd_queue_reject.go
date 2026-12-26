@@ -26,7 +26,7 @@ func runQueueReject(args []string, stdout, stderr io.Writer) int {
 	if args[0] == "drop" {
 		err = s.reject(branch, sha)
 	} else {
-		err = s.finish(branch, sha, s.job, nil)
+		err = s.finish(branch, sha, core.RunAttempt{Run: s.job, Attempt: currentAttempt()}, nil)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "✗ TBD: %v\n", err)

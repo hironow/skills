@@ -176,9 +176,15 @@ func (l Line) Stack(number int, s Submission) Line {
 // Report records how the run of a submission ended, or with an empty result that it starts again.
 func (l Line) Report(number int, sha string, result Result, failedChecks ...string) Line {
 	return l.write(number, sha, result.words(), func(c *LineChange) {
-		c.Result, c.FailedChecks = result, failedChecks
+		c.Result, c.FailedChecks, c.StoppedIn = result, failedChecks, nil
 		c.Unwatched = c.Unwatched || c.WaitsForPerson()
 	})
+}
+
+// Stop records that an attempt of the run of c stopped without a result, and that its author was told so.
+func (l Line) Stop(c LineChange, in RunAttempt) Line {
+	l = l.Report(c.Number, c.SHA, ResultNone)
+	return l.write(c.Number, c.SHA, ResultNone.words(), func(c *LineChange) { c.StoppedIn = &in })
 }
 
 // Pass records that c passed in run, unless another run told that before. The number of the run also keeps two runs that write at the
@@ -187,7 +193,9 @@ func (l Line) Pass(c LineChange, run int64) Line {
 	if known, _ := l.Fate(c); known.SHA == c.SHA && known.Result == ResultPassed && known.PassedIn != 0 {
 		return l
 	}
-	return l.write(c.Number, c.SHA, ResultPassed.words(), func(c *LineChange) { c.Result, c.FailedChecks, c.PassedIn = ResultPassed, nil, run })
+	return l.write(c.Number, c.SHA, ResultPassed.words(), func(c *LineChange) {
+		c.Result, c.FailedChecks, c.PassedIn, c.StoppedIn = ResultPassed, nil, run, nil
+	})
 }
 
 // Restart records result for a run that starts again, or that could not. When a newer attempt has judged c already, that stays: the

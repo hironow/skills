@@ -91,10 +91,15 @@ func (s settler) reject(branch, sha string) error {
 	return nil
 }
 
+// currentAttempt is the attempt of the run that this job belongs to.
+func currentAttempt() int {
+	attempt, _ := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
+	return max(attempt, 1)
+}
+
 // failedChecks returns the names of the jobs of this run that failed.
 func (s settler) failedChecks() []string {
-	attempt, _ := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
-	jobs, err := s.gh.listAttemptJobs(s.slug, s.job, max(attempt, 1))
+	jobs, err := s.gh.listAttemptJobs(s.slug, s.job, currentAttempt())
 	if err != nil {
 		fmt.Fprintf(s.stderr, "! TBD: 落ちた検査の名前を読めない: %v\n", err)
 	}
@@ -102,14 +107,14 @@ func (s settler) failedChecks() []string {
 }
 
 // stopWithoutResult tells the author that the run stopped before it could tell, and lets the other changes go on.
-func (s settler) stopWithoutResult(branch, sha string, runID int64) error {
+func (s settler) stopWithoutResult(branch, sha string, in core.RunAttempt) error {
 	c := s.changeOf(branch, sha)
-	s.tellAuthor(c, fmt.Sprintf("⚠ queue（`%s`）の検証か、その後の反映が途中で止まった（ランナーが落ちた、GitHub が反映を拒否した、など。理由は run にある）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %d --failed` で検証をやり直す: %s", branch, runID, runURL(s.slug, strconv.FormatInt(runID, 10))))
-	return s.report(c, core.ResultNone)
+	s.tellAuthor(c, fmt.Sprintf("⚠ queue（`%s`）の検証か、その後の反映が途中で止まった（ランナーが落ちた、GitHub が反映を拒否した、など。理由は run にある）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %d --failed` で検証をやり直す: %s", branch, in.Run, s.urlOf(in.Run)))
+	return s.record(c, func(l core.Line) core.Line { return l.Stop(c, in) })
 }
 
 // finish does what a run without a result left undone: its runner can have died between any two steps.
-func (s settler) finish(branch, sha string, runID int64, jobs []core.WorkflowJob) error {
+func (s settler) finish(branch, sha string, in core.RunAttempt, jobs []core.WorkflowJob) error {
 	state, err := readLine(s.root, s.cfg.QueuePrefix)
 	if err != nil {
 		return err
@@ -117,10 +122,10 @@ func (s settler) finish(branch, sha string, runID int64, jobs []core.WorkflowJob
 	err = s.startMissedPostLand(state.Heads[s.cfg.Trunk])
 	c := s.changeOf(branch, sha)
 	known, _ := state.line.Fate(c)
-	if state.Heads[branch] != sha || !state.line.Queues(c) || core.RunIsComplete(known.Result, jobs) {
+	if state.Heads[branch] != sha || !state.line.Queues(c) || core.RunIsComplete(known, in, jobs) {
 		return errors.Join(err, s.settle())
 	}
-	return errors.Join(err, s.stopWithoutResult(branch, sha, runID))
+	return errors.Join(err, s.stopWithoutResult(branch, sha, in))
 }
 
 // startMissedPostLand starts the workflows after a landing that the job did not start which moved the trunk to this commit. Any job

@@ -145,19 +145,28 @@ func TestAMergeNeedsNoApprovalOfItsOwn(t *testing.T) {
 
 func TestRunIsComplete(t *testing.T) {
 	saidNoResult := []WorkflowJob{{Name: RejectJobName, Steps: []JobStep{{NoResultStepName, "success"}}}}
+	now := RunAttempt{Run: 7, Attempt: 2}
+	stopped := func(run int64, attempt int) LineChange {
+		return trainOf("").Stop(LineChange{Number: 1, SHA: "c1"}, RunAttempt{Run: run, Attempt: attempt}).Changes[0]
+	}
 	for _, tc := range []struct {
-		name   string
-		result Result
-		jobs   []WorkflowJob
-		want   bool
+		name  string
+		known LineChange
+		jobs  []WorkflowJob
+		want  bool
 	}{
-		{"it wrote nothing", "", nil, false},
-		{"it wrote that it failed", ResultFailed, nil, true},
-		{"it noted that it has to ask, and nobody was asked", ResultAsked, nil, false},
-		{"it said that it has no result, and could not write that", "", saidNoResult, true},
-		{"it said that it has no result, and had to ask too", ResultAsked, saidNoResult, true},
+		{"it wrote nothing", LineChange{}, nil, false},
+		{"it wrote that it passed", LineChange{Result: ResultPassed}, nil, true},
+		{"it wrote that it failed", LineChange{Result: ResultFailed}, nil, true},
+		{"it noted that it has to ask, and nobody was asked", LineChange{Result: ResultAsked}, nil, false},
+		{"it said that it has no result, and could not write that", LineChange{}, saidNoResult, true},
+		{"it said that it has no result, and had to ask too", LineChange{Result: ResultAsked}, saidNoResult, true},
+		{"it stopped, and the author knows", stopped(7, 2), nil, true},
+		{"the attempt before it stopped", stopped(7, 1), nil, false},
+		{"another run stopped", stopped(8, 2), nil, false},
+		{"somebody wrote that it stopped, and did not tell the author", LineChange{Result: ResultNone}, nil, false},
 	} {
-		if got := RunIsComplete(tc.result, tc.jobs); got != tc.want {
+		if got := RunIsComplete(tc.known, now, tc.jobs); got != tc.want {
 			t.Errorf("%s: complete = %v, want %v", tc.name, got, tc.want)
 		}
 	}

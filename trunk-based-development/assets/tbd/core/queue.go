@@ -140,10 +140,12 @@ func ReasonToWait(jobs []WorkflowJob) WaitReason {
 	return WaitsForNothing
 }
 
-// RunIsComplete reports whether a run that waits for nothing did all it had to do. result is what the line says about its commit.
-// A run writes ResultAsked before it asks, so without that step nobody was asked.
-func RunIsComplete(result Result, jobs []WorkflowJob) bool {
-	return result != "" && result != ResultAsked || FailedRun{Jobs: jobs}.rejectStep(NoResultStepName) == "success"
+// RunIsComplete reports whether an attempt that waits for nothing did all it had to do. known is what the line says about its commit.
+// After a stop that can be the result of an attempt before this one. A run writes ResultAsked before it asks, so without that step
+// nobody was asked.
+func RunIsComplete(known LineChange, in RunAttempt, jobs []WorkflowJob) bool {
+	told := known.StoppedIn != nil && *known.StoppedIn == in
+	return told || known.Result == ResultPassed || known.Result == ResultFailed || FailedRun{Jobs: jobs}.rejectStep(NoResultStepName) == "success"
 }
 
 // ResultIsOverdue says whether a run that was created at createdAt has waited long enough for the external check.

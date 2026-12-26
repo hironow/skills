@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -302,7 +303,9 @@ func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
 	reject := settler.reject
-	stop := func(s settler, branch, sha string) error { return s.stopWithoutResult(branch, sha, 7) }
+	stop := func(s settler, branch, sha string) error {
+		return s.stopWithoutResult(branch, sha, core.RunAttempt{Run: 7, Attempt: 1})
+	}
 	for _, tc := range []struct {
 		name    string
 		results []core.Result
@@ -518,6 +521,69 @@ func TestThePeopleOfARedTrunkHearThatTheRevertDidNotLand(t *testing.T) {
 			}
 			if posted := r.bodies(t); strings.Count(posted, tc.says) != 1+tc.told || tc.told > 0 && !strings.Contains(posted, r.verified[:7]+"`") {
 				t.Errorf("posted %s, want %q on the commit, and with the commit on the issue", posted, tc.says)
+			}
+		})
+	}
+}
+
+// A person can start a run again after it stopped. The line does not hear of that.
+func TestTheAuthorHearsOfEachAttemptThatStops(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	stops, lands, follows := []string{"queue-reject", "no-result"}, []string{"queue-land"}, []string{"approve-requeue", "completed", "7"}
+	refuses := func(t *testing.T, r *trainRepo) { r.refuseMain(t, "a rule") }
+	for _, tc := range []struct {
+		name    string
+		arrange func(*testing.T, *trainRepo)
+		// attempts has the commands that run in and after each attempt.
+		attempts [][][]string
+		told     int
+	}{
+		{name: "its runner died, twice", attempts: [][][]string{{follows}, {follows}}, told: 2},
+		{name: "it said so itself, twice", attempts: [][][]string{{stops}, {stops}}, told: 2},
+		{name: "it said so itself, and is followed up", attempts: [][][]string{{stops, follows}}, told: 1},
+		{name: "it is followed up twice", attempts: [][][]string{{follows, follows}}, told: 1},
+		{name: "GitHub refused its landing", arrange: refuses, attempts: [][][]string{{lands, follows}}, told: 1},
+		{name: "it stopped, and then GitHub refused its landing", arrange: refuses, attempts: [][][]string{{follows}, {lands, follows}}, told: 2},
+		{name: "GitHub refused its landing in the job of another change", arrange: func(t *testing.T, r *trainRepo) {
+			refuses(t, r)
+			r.job = 99
+			r.updateLine(t, func(l core.Line) core.Line { return l.Pass(l.Changes[0], 7) })
+			if err := r.settle(); err != nil {
+				t.Fatal(err)
+			}
+		}, attempts: [][][]string{{follows}}, told: 1},
+		{name: "a terminal saw it first", arrange: func(t *testing.T, r *trainRepo) {
+			r.updateLine(t, func(l core.Line) core.Line { return l.Report(1, r.verified, core.ResultNone) })
+		}, attempts: [][][]string{{follows}}, told: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, "")
+			r.verified, r.branch = r.shas[0], r.queueBranch(1)
+			r.setRun(t, "completed", "failure")
+			writeFile(t, r.jobs, landJobs(failedBuild), 0o600)
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			r.env["GITHUB_REF_NAME"], r.env["GITHUB_SHA"], r.env["GITHUB_RUN_ID"] = r.branch, r.verified, "7"
+			for i, commands := range tc.attempts {
+				attempt := strconv.Itoa(i + 1)
+				r.env["GITHUB_RUN_ATTEMPT"] = attempt
+				writeFile(t, r.run, fmt.Sprintf(`{"id":7,"status":"completed","conclusion":"failure","run_attempt":%s,"head_sha":%q,"head_branch":%q}`, attempt, r.verified, r.branch), 0o600)
+				for _, args := range commands {
+					if args[0] == follows[0] {
+						args = append(slices.Clone(args), attempt)
+					}
+					_, out, errOut := r.tbd(t, args...)
+					t.Logf("attempt %s: %v\nout=%s\nerr=%s", attempt, args, out, errOut)
+				}
+			}
+			if got := r.callsTo(t, "/commits/"+r.verified+"/comments\n"); got != tc.told {
+				t.Errorf("told %d times, want %d", got, tc.told)
+			}
+			if got := r.state(t).line.Changes[0].Result; got != core.ResultNone {
+				t.Errorf("the line says %q, want %q", got, core.ResultNone)
 			}
 		})
 	}

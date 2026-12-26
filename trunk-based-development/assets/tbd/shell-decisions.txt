@@ -548,7 +548,7 @@ settle.go	settler.push	switch move.Kind	switch	orchestration: core.Line.Settle c
 settle.go	settler.pushRefs	range move.Branches	nesting	I/O guard: a cloud session may not delete branches, so terminals leave that to the jobs
 settle.go	settler.pushRefs	s.isJob()	branch	I/O guard: a cloud session may not delete branches, so terminals leave that to the jobs
 settle_job.go	settler.finish	state.Heads[branch] != sha || !state.line.Queues(c)	branch	a branch that is gone was handled by somebody else, and core tells whether the commit can still land
-settle_job.go	settler.finish	state.Heads[branch] != sha || !state.line.Queues(c) || core.RunIsComplete(known.Result, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the commit can still land and whether the run did all
+settle_job.go	settler.finish	state.Heads[branch] != sha || !state.line.Queues(c) || core.RunIsComplete(known, in, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the commit can still land and whether the run did all
 settle_restack.go	settler.deleteLeftBranches	len(left.Branches) == 0	branch	orchestration: core.Line.LeftBranches says that there is nothing to delete
 settle_restack.go	settler.restack	core.RefusedBranch(refused.output, branch)	pingpong	pingpong: core chose the new base, only the push shows that GitHub refuses the commits, and core reads its answer
 settle_restack.go	settler.restack	why != ""	branch	orchestration: core.RefusedBranch says why GitHub refused the commits

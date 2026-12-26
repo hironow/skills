@@ -125,8 +125,10 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 	}
 	landed, err := s.pushRefs(state, move, c.SHA+":refs/heads/"+s.cfg.Trunk)
 	if refused, ok := errors.AsType[refusedPush](err); ok {
-		s.tellRefused(c, refused.output, s.newestRunURL(c))
-		return s.push(state, line.Report(c.Number, c.SHA, core.ResultNone), now)
+		// This job can belong to another change.
+		run := s.newestRun(c)
+		s.tellRefused(c, refused.output, s.urlOf(run.ID))
+		return s.push(state, line.Stop(c, core.RunAttempt{Run: run.ID, Attempt: run.RunAttempt}), now)
 	}
 	return landed, err
 }
@@ -268,8 +270,10 @@ func (s settler) newestRun(c core.LineChange) ghWorkflowRun {
 }
 
 func (s settler) newestRunURL(c core.LineChange) string {
-	return runURL(s.slug, strconv.FormatInt(s.newestRun(c).ID, 10))
+	return s.urlOf(s.newestRun(c).ID)
 }
+
+func (s settler) urlOf(run int64) string { return runURL(s.slug, strconv.FormatInt(run, 10)) }
 
 // cancel stops a run whose result does not matter any more, so that others get its runner.
 func (s settler) cancel(c core.LineChange) {

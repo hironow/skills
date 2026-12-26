@@ -116,7 +116,7 @@ var queueGH = newFakeGH("queue", func(c ghCall) {
 		fmt.Print("[]")
 	case strings.Contains(endpoint, "/permission"):
 		fmt.Printf(`{"role_name":%s}`, c.read("role"))
-	case strings.Contains(endpoint, "/runs/7/attempts/1/jobs"):
+	case strings.Contains(endpoint, "/runs/7/attempts/") && strings.Contains(endpoint, "/jobs"):
 		fmt.Print(c.read("jobs"))
 	case strings.Contains(endpoint, "/check-runs?"):
 		data, err := os.ReadFile(c.file("check-runs"))
