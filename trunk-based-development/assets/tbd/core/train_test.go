@@ -36,6 +36,11 @@ func marked(line Line, number int) Line {
 	return line
 }
 
+// restacked gives change 1 the commit "n1" on "trunk".
+func restacked(line Line) Line {
+	return line.Restack(Move{Change: line.Changes[0], Onto: "trunk"}, "n1", ReasonTrunkMoved, true, nil).Line
+}
+
 // placesOf writes a submission as its SHA, with a star when it is alone and a minus when it is withdrawn, and a change without one
 // as its number.
 func placesOf(line Line) string {
@@ -454,12 +459,14 @@ func TestUnwatch(t *testing.T) {
 
 func TestTheLineNamesTheFailedChecksOfTheLastRun(t *testing.T) {
 	failed := trainOf("", "").Report(2, "c2", ResultFailed, "build")
+	restacked := failed.Restack(Move{Change: failed.Changes[1], Onto: "n1"}, "n2", ReasonBelowChanged, true, nil).Line
 	for name, tc := range map[string]struct {
 		line Line
 		want []string
 	}{
-		"it failed":            {failed, []string{"build"}},
-		"the run starts again": {failed.Report(2, "c2", ""), nil},
+		"it failed":                        {failed, []string{"build"}},
+		"the run starts again":             {failed.Report(2, "c2", ""), nil},
+		"it has another commit, unchecked": {restacked, nil},
 	} {
 		if got := tc.line.Changes[1].FailedChecks; !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)

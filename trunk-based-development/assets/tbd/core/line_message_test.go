@@ -34,6 +34,8 @@ func TestTheTitleTellsWhatHappened(t *testing.T) {
 		"marked as withdrawn":      {marked(untitled(trainOf("")), 1), "変更 1: 取り下げる"},
 		"withdrawn before it went": {marked(waiting, 1), "変更 1: 取り下げる"},
 		"withdrawn":                {untitled(trainOf("")).Settle("trunk", nil, start).Line, "変更 1: 取り下げられた"},
+		"restacked":                {restacked(untitled(trainOf(""))), "変更 1: 積み直した（trunk が先に進んだ）"},
+		"returned":                 {untitled(trainOf("")).Return(LineChange{Number: 1, SHA: "c1"}, ReasonTrunkRed, "", nil, start).Line, "変更 1: 出した人に差し戻した（trunk が赤い）"},
 		"set aside":                {settle(untitled(trainOf(ResultNone)), "trunk"), "変更 1: 人を待つ。ほかの変更は先に進む"},
 		"frozen":                   {obey(NewLine(), VerbFreeze, ""), "凍結した（issue #9）"},
 		"designated":               {obey(frozen(NewLine()), VerbDesignate, whole), "指定した（" + whole + "）"},

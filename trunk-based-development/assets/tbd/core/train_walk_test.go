@@ -180,7 +180,7 @@ func (w *trainWalk) settle() {
 			c.gone = true
 		case MoveWithdraw:
 			c.gone = true
-		case MoveDrop, MoveSetAside:
+		case MoveDrop, MoveSetAside, MoveRestack, MoveReturn:
 		}
 		w.line = m.Line
 		w.queued = slices.DeleteFunc(w.queued, func(name string) bool { return slices.Contains(m.Branches, name) })

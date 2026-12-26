@@ -224,7 +224,7 @@ func (s settler) pushUnnumbered(branch, sha string) (landed bool, err error) {
 		return false, fmt.Errorf("trunk が赤いので反映しない。%s は queue に残してある", branch)
 	case core.MoveLand:
 		refs = append(refs, sha+":refs/heads/"+s.cfg.Trunk)
-	case core.MoveDrop, core.MoveReject:
+	case core.MoveDrop, core.MoveReject, core.MoveRestack, core.MoveReturn:
 	default:
 		fmt.Fprintf(s.stdout, "⏸ %sなので反映していない。%s は queue に残してある\n", line.WhyFrozen(sha), branch)
 		s.askForDesignation(line, branch, sha)

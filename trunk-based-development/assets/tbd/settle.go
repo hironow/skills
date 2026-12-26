@@ -181,7 +181,7 @@ func (s settler) tell(m core.Move) {
 		s.cancel(c)
 	case core.MoveSetAside:
 		fmt.Fprintf(s.stdout, "⏸ 変更 %d は人を待つ。queue には残し、ほかの変更は先に進める: %s\n", c.Number, c.SHA)
-	case core.MoveDrop:
+	case core.MoveDrop, core.MoveRestack, core.MoveReturn:
 	}
 	for _, d := range m.Dropped {
 		fmt.Fprintf(s.stdout, "… 変更 %d は出し直しになる（trunk か、下に積んだ変更が変わった）: %s\n", d.Number, d.SHA)

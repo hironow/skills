@@ -49,16 +49,22 @@ type LineChange struct {
 	SHA string `json:"sha,omitempty"`
 	// Since is when the change came into the line, or lost its last submission.
 	Since int64 `json:"since"`
-	// Base, Wording, Alone and Unwatched are those of the Submission, and Result is how its run ended.
+	// Base, Wording, Alone, Unwatched and Urgent are those of the Submission, and Result is how its run ended.
 	Base      string `json:"base,omitempty"`
 	Wording   string `json:"wording,omitempty"`
 	Alone     bool   `json:"alone,omitempty"`
 	Unwatched bool   `json:"unwatched,omitempty"`
+	Urgent    bool   `json:"urgent,omitempty"`
 	// Withdrawn means that a person gave the change up. It never lands, and the next job takes it out of the queue.
 	Withdrawn bool   `json:"withdrawn,omitempty"`
 	Result    Result `json:"result,omitempty"`
 	// FailedChecks are the names of the jobs that failed when Result is ResultFailed.
 	FailedChecks []string `json:"failedChecks,omitempty"`
+	// Reason says why the change was restacked, or returned when it has no SHA. Detail is for people.
+	Reason Reason `json:"reason,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	// Restacked means that a job pushed the commit. That push starts no run, so a job has to start one.
+	Restacked bool `json:"restacked,omitempty"`
 }
 
 type JoinOutcome int

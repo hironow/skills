@@ -21,8 +21,9 @@ type Submission struct {
 	Wording string
 	// Alone is a submission that nobody goes on top of: the trunk is frozen, or a person has to approve it first.
 	Alone bool
-	// Unwatched means that no terminal waits for the result.
-	Unwatched bool
+	// Unwatched means that no terminal waits for the result, and Urgent that it repairs an incident and does not wait for the end
+	// of a freeze.
+	Unwatched, Urgent bool
 }
 
 type MoveKind string
@@ -33,6 +34,10 @@ const (
 	MoveWithdraw MoveKind = "withdraw"
 	// MoveDrop gives up a submission that can never land, because its base is not the trunk. The change is submitted again.
 	MoveDrop MoveKind = "drop"
+	// MoveRestack gives a submission a new base, because its base is not what it follows now.
+	MoveRestack MoveKind = "restack"
+	// MoveReturn gives a change back to its author, because it cannot be restacked.
+	MoveReturn MoveKind = "return"
 	// MoveSetAside takes a submission without a verdict off the train. It stays in the queue for a person.
 	MoveSetAside MoveKind = "set aside"
 )
@@ -40,11 +45,16 @@ const (
 // Move is one step that clears the line. Its zero value means that there is nothing to do.
 type Move struct {
 	Kind MoveKind
-	// Change is the change that the move is about.
+	// Change is the change that the move is about, as it was before.
 	Change LineChange
 	// Dropped lose their submission, because they are on top of Change or because their base is not the trunk.
 	Dropped []LineChange
-	// Line is the line afterwards, and Branches are the queue branches that go away with it.
+	// Onto is the commit that a MoveRestack puts the change on, Below is the number of the change that made it, and Alone is that of
+	// the new Submission.
+	Onto  string
+	Below int
+	Alone bool
+	// Line is the line afterwards, and Branches are the queue branches that go away with it. A MoveRestack gets them from Restack.
 	Line     Line
 	Branches []string
 }
@@ -157,7 +167,7 @@ func (l Line) Stack(number int, s Submission) Line {
 		return l
 	}
 	c := LineChange{Number: number, Patch: l.Changes[i].Patch, Since: l.Changes[i].Since}
-	c.SHA, c.Base, c.Wording, c.Alone, c.Unwatched = s.SHA, s.Base, s.Wording, s.Alone, s.Unwatched
+	c.SHA, c.Base, c.Wording, c.Alone, c.Unwatched, c.Urgent = s.SHA, s.Base, s.Wording, s.Alone, s.Unwatched, s.Urgent
 	l.Changes, l.Lease = append(slices.Delete(slices.Clone(l.Changes), i, i+1), c), nil
 	return l.sayOf(number, "queue に出した")
 }
@@ -291,6 +301,17 @@ func (m *Move) take(kind MoveKind, c LineChange, queued []string, now int64) {
 		m.Line.Changes = append(m.Line.Changes, LineChange{Number: c.Number, Patch: c.Patch, Since: now})
 	}
 	m.Branches = append(m.Branches, SubmissionName(c.Number, c.SHA))
+}
+
+// leave takes the submission of c out of the queue, and puts what stays of c in its place.
+func (l Line) leave(kind MoveKind, c LineChange, what string, queued []string, stays ...LineChange) Move {
+	i := slices.IndexFunc(l.Changes, func(o LineChange) bool { return o.Number == c.Number })
+	l.Changes = slices.Replace(slices.Clone(l.Changes), i, i+1, stays...)
+	m := Move{Kind: kind, Change: c, Line: l.sayOf(c.Number, what)}
+	if c.queued(queued) && !slices.ContainsFunc(stays, func(o LineChange) bool { return o.SHA == c.SHA }) {
+		m.Branches = []string{SubmissionName(c.Number, c.SHA)}
+	}
+	return m
 }
 
 // Fate is what became of a submission.

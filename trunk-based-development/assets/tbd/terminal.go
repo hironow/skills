@@ -134,7 +134,7 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 	sha, err := committer{}.gitStack(t.root, c.base, c.head, place.Onto)
 	switch {
 	case err == nil:
-		return t.push(state, line, entry.Number, core.Submission{SHA: sha, Base: place.Onto, Wording: c.wording, Alone: place.Alone, Unwatched: t.noWait})
+		return t.push(state, line, entry.Number, core.Submission{SHA: sha, Base: place.Onto, Wording: c.wording, Alone: place.Alone, Unwatched: t.noWait, Urgent: t.urgent})
 	case !errors.Is(err, errNotStackable):
 		return entry, "", err
 	case place.Onto != trunk:
