@@ -28,6 +28,16 @@ func TestDecideGuardFollowsAReferenceToAVariable(t *testing.T) {
 	})
 }
 
+func TestDecideGuardFindsAGuardRailThatIsSpelledInAnyCase(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`declare -l d=.GITHOOKS; rm "$d/pre-push"`, DecisionAsk},
+		{`typeset -l d; d=.GITHOOKS; rm "$d/pre-push"`, DecisionAsk},
+		{`echo .GITHOOKS/pre-push | tr A-Z a-z | xargs rm`, DecisionAsk},
+
+		{`declare -l d=DOCS; rm "$d/a"`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardFollowsANameThatIsComputed(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`n=f; declare "$n=--force"; git push origin "x" $f`, DecisionBlock},

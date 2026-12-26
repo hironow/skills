@@ -12,11 +12,12 @@ func TestDecideGuardJudgesTheReadablePartsOfAScript(t *testing.T) {
 		{"print ${(f)x}\nrm -r .g*", DecisionAsk},
 		{"x=(*(N))\nfor f in ${(k)x}; do\n  print $f\ndone\nrm -r .g*", DecisionAsk},
 		{"bash -c 'rm -r .g*\nfi'", DecisionAsk},
+		{"if rm -r .g*; then", DecisionAsk},
 
 		{"rm -r docs\nfi", DecisionAllow},
 		{"fi", DecisionAllow},
 		{"print ${(f)x}\nrm -r docs", DecisionAllow},
-		{"if rm -r .g*; then", DecisionAllow},
+		{"if rm -r docs; then", DecisionAllow},
 	})
 }
 

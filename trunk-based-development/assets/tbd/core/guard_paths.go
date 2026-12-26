@@ -3,6 +3,7 @@ package core
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -255,30 +256,17 @@ func isNonDataPath(goos, resolved string) bool {
 	}
 }
 
-// mentionsGuardPath looks for a guard rail in the text of a command. A command
-// that names a drive where case is ignored, or runs on one, ignores it for all of it.
+// mentionsGuardPath looks for a guard rail in the text of a command. It ignores
+// case: some drives do, and a command can change the case of a text.
 func (g guardPaths) mentionsGuardPath(cmd string) bool {
 	cmd = regexp.MustCompile(patFallback).ReplaceAllString(cmd, " ")
 	fields := strings.FieldsFunc(slashPath(g.goos, cmd), func(r rune) bool {
-		switch r {
-		case ' ', '\t', '\n', '\r', '"', '\'', '`', ';', '|', '&', '<', '>', '(', ')', '=', '{', '}', ',':
-			return true
-		default:
-			return false
-		}
+		return strings.ContainsRune(" \t\n\r\"'`;|&<>()={},", r)
 	})
-	g.anyCase = g.anyCase || g.seesDrive
-	resolved := make([]string, len(fields))
-	for i, f := range fields {
-		resolved[i] = resolvePath(g.goos, "", f)
-		g = g.at(resolved[i])
-	}
-	for i, f := range fields {
-		if g.namesGuardRail(f) || g.namesGuardRail(resolved[i]) {
-			return true
-		}
-	}
-	return false
+	g.anyCase = true
+	return slices.ContainsFunc(fields, func(f string) bool {
+		return g.canBeGuardPath(f) || g.canBeGuardPath(resolvePath(g.goos, "", f))
+	})
 }
 
 func addAncestorDirs(goos string, seen map[string]bool, p string) {

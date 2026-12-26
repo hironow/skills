@@ -678,12 +678,14 @@ func TestDecideGuardAsksWhenItCannotReadToTheEnd(t *testing.T) {
 		{"too many words", "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git add \"$@\"\n", 400) + `f=--force; git push origin "x" $f`, DecisionAsk},
 		{"code too deep", deep, DecisionAsk},
 		{"long value", `f="--force` + strings.Repeat(" ", 5000) + `"; git push origin "x" $f`, DecisionBlock},
+		{"pattern for a guard rail in a text too long", strings.Repeat("echo hello\n", 8000) + "rm .githook[s]/pre-push", DecisionAsk},
 		{"many values", loop + `; do git push origin "x" $f; done`, DecisionBlock},
 		{"command behind endless calls", `f() { f() { [ -d "$1a" ] && f "$1a"; rm "$1"; }; f x; }; f x; git "${o[@]}" push --force origin x`, DecisionBlock},
 
 		{"long text without git", strings.Repeat("echo hello\n", 8000), DecisionAllow},
 		{"long message", `B="` + strings.Repeat("why. ", 1500) + `"; gh issue create --body "$B"`, DecisionAllow},
 		{"function that calls itself", `f() { git status; f "$1"; }; f a`, DecisionAllow},
+		{"pattern for other files in a text too long", strings.Repeat("echo hello\n", 8000) + "rm docs/*", DecisionAllow},
 	} {
 		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command)}
 		if got := DecideGuard(in).Kind; got != tc.want {
