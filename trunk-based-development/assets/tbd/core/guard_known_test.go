@@ -138,6 +138,7 @@ func TestDecideGuardKnowsAListOfFiles(t *testing.T) {
 		{`ls -d .g* | xargs rm -r`, DecisionAsk},
 		{`ls -d .gith* | grep hooks | xargs rm -r`, DecisionAsk},
 		{`ls -d /repo/.gith* | grep hooks | xargs rm -r`, DecisionAsk},
+		{`ls ./.gith*/* | grep push | xargs rm`, DecisionAsk},
 		{`ls docs/*.md .githoo*/* | grep push | xargs rm`, DecisionAsk},
 		{`ls -A | xargs rm -r`, DecisionAsk},
 		{`ls -l docs | xargs rm; ls .githooks`, DecisionAsk},

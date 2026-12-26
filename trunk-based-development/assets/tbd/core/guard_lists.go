@@ -174,7 +174,7 @@ func (s *evalState) listNamed(file Word, showsItself bool) {
 
 // railsLike returns the guard rails that the shell puts in place of a pattern.
 func (s *evalState) railsLike(pattern string) []string {
-	parts := strings.Split(strings.TrimSuffix(slashPath(s.goos, pattern), "/"), "/")
+	parts := strings.Split(path.Clean(slashPath(s.goos, pattern)), "/")
 	fixed := slices.IndexFunc(parts, hasPattern)
 	if fixed == -1 {
 		return nil
