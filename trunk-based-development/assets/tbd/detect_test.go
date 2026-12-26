@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,5 +39,27 @@ func TestDetectClassicProtectionAnswers(t *testing.T) {
 				t.Errorf("findings = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestDetectNamesTheHooksThatTBDReplaces(t *testing.T) {
+	t.Parallel()
+	repo := initTestRepo(t)
+	for name, mode := range map[string]os.FileMode{
+		".githooks/pre-push": 0o644, "lefthook.yml": 0o644,
+		".git/hooks/pre-commit": 0o755, ".git/hooks/pre-push.sample": 0o755, ".git/hooks/lib/common.sh": 0o755,
+	} {
+		writeFile(t, filepath.Join(repo, filepath.FromSlash(name)), "", mode)
+	}
+	addGitConfig(t, repo, "[core]\n\thooksPath = .myhooks\n")
+	root := filepath.FromSlash(runGitOut(t, repo, "rev-parse", "--show-toplevel"))
+	var got []string
+	detectHooks(root, func(id, detail string) { got = append(got, id+" "+detail) })
+	want := []string{
+		"hook-overlap .githooks/pre-push", "hook-overlap lefthook.yml", "hook-overlap core.hooksPath=.myhooks",
+		"hook-overlap " + filepath.Join(root, ".git", "hooks", "pre-commit"),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("findings = %q, want %q", got, want)
 	}
 }

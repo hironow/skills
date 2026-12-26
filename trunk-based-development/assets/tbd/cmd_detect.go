@@ -129,22 +129,35 @@ func detectHooks(root string, add func(string, string)) {
 			add("hook-overlap", "core.hooksPath="+v)
 		}
 	}
-	if res, err := gitRun(defaultCmdTimeout, root, "rev-parse", "--git-common-dir"); err == nil {
-		common := strings.TrimSpace(string(res.stdout))
-		if !filepath.IsAbs(common) {
-			common = filepath.Join(root, common)
+	for _, hook := range hooksOfClone(root) {
+		add("hook-overlap", hook)
+	}
+}
+
+// hooksOfClone lists the hooks in the folder where git looks as long as core.hooksPath names no other one.
+func hooksOfClone(root string) []string {
+	res, err := gitRun(defaultCmdTimeout, root, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return nil
+	}
+	dir := filepath.Join(strings.TrimSpace(string(res.stdout)), "hooks")
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var hooks []string
+	for _, e := range entries {
+		if e.IsDir() || strings.HasSuffix(e.Name(), ".sample") {
+			continue
 		}
-		if entries, err := os.ReadDir(filepath.Join(common, "hooks")); err == nil {
-			for _, e := range entries {
-				if e.IsDir() || strings.HasSuffix(e.Name(), ".sample") {
-					continue
-				}
-				if info, err := e.Info(); err == nil && info.Mode().Perm()&0o111 != 0 {
-					add("hook-overlap", filepath.Join(common, "hooks", e.Name()))
-				}
-			}
+		if info, err := e.Info(); err == nil && info.Mode().Perm()&0o111 != 0 {
+			hooks = append(hooks, filepath.Join(dir, e.Name()))
 		}
 	}
+	return hooks
 }
 
 func detectPRBots(root string, add func(string, string)) {
