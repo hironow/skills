@@ -233,6 +233,10 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 	}
 	if state.Heads[branch] != sha || !state.line.Queues(s.changeOf(branch, sha)) {
 		fmt.Fprintf(s.stdout, "::notice::%s の %s は queue に無い（取り下げ済みか、積み直し済み）\n", branch, sha)
+		if err := s.settle(); err != nil {
+			fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
+			return core.ExitViolation
+		}
 		return core.ExitOK
 	}
 	if reason == core.WaitsForResult {

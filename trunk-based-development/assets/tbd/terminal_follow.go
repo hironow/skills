@@ -185,7 +185,7 @@ func (f *follower) endedSilently(c core.LineChange) bool {
 	case !run.over():
 		return false
 	case run.ID == 0:
-		return f.longSince("no run of " + c.SHA)
+		return f.longSince("no run of "+c.SHA) && !f.startsLate(c)
 	}
 	jobs, err := f.gh.listAttemptJobs(f.slug, run.ID, run.RunAttempt)
 	if err != nil {
@@ -200,6 +200,20 @@ func (f *follower) endedSilently(c core.LineChange) bool {
 	check := externalCheckAt(f.root, c.SHA)
 	f.sayOnce(fmt.Sprintf("▶ 変更 %d は %s の結果を待つ（最長 %d 分。runner は使わない）", c.Number, check.Name, check.WaitMinutes))
 	return core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())
+}
+
+// startsLate starts the run of a commit when the job that pushed it died before that. It tries once.
+func (f *follower) startsLate(c core.LineChange) bool {
+	try := "start the run of " + c.SHA
+	if _, tried := f.since[try]; tried || !c.Restacked {
+		return false
+	}
+	f.since[try] = time.Now()
+	delete(f.since, "no run of "+c.SHA)
+	if err := f.settler().startRun(c); err != nil {
+		fmt.Fprintf(f.stderr, "! TBD: %v\n", err)
+	}
+	return true
 }
 
 // finishedRun waits for the end of the submission's newest run.

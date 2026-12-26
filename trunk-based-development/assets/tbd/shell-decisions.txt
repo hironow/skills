@@ -524,8 +524,16 @@ settle.go	settler.push	!s.isJob()	branch	I/O guard: a terminal may write the lin
 settle.go	settler.push	if !s.isJob()	nesting	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
 settle.go	settler.push	ok	branch	I/O result: only the push shows that a rule of GitHub refuses the landing, and core.Line.Settle goes on with that
 settle.go	settler.push	switch move.Kind	switch	orchestration: core.Line.Settle chose the move; each kind needs other git and GitHub calls
+settle.go	settler.pushRefs	range move.Branches	nesting	I/O guard: a cloud session may not delete branches, so terminals leave that to the jobs
+settle.go	settler.pushRefs	s.isJob()	branch	I/O guard: a cloud session may not delete branches, so terminals leave that to the jobs
 settle_job.go	settler.finish	state.Heads[branch] != sha || !state.line.Queues(c)	branch	a branch that is gone was handled by somebody else, and core tells whether the commit can still land
 settle_job.go	settler.finish	state.Heads[branch] != sha || !state.line.Queues(c) || core.RunIsComplete(known.Result, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the commit can still land and whether the run did all
+settle_restack.go	settler.deleteLeftBranches	len(left.Branches) == 0	branch	orchestration: core.Line.LeftBranches says that there is nothing to delete
+settle_restack.go	settler.restack	core.RefusedBranch(refused.output, branch)	pingpong	pingpong: core chose the new base, only the push shows that GitHub refuses the commits, and core reads its answer
+settle_restack.go	settler.restack	why != ""	branch	orchestration: core.RefusedBranch says why GitHub refused the commits
+settle_restack.go	settler.startRun	err == nil && run.ID == 0	branch	I/O result: GitHub has no run
+settle_restack.go	settler.startRun	run.ID == 0	branch	I/O result: GitHub has no run
+settle_restack.go	settler.tidy	!s.isJob()	branch	I/O guard: a terminal leaves starting runs and deleting branches to the jobs
 stack.go	committer.gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	committer.gitCopyCommit	by != (committer{})	branch	adapter: a job has no identity of its own in git, and no key to sign with
 stack.go	committer.gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
@@ -566,7 +574,6 @@ settle.go	settler.cancel	r.ID == s.job	branch	I/O guard: a job must not cancel t
 settle.go	settler.cancel	r.Status == "completed"	branch	I/O guard: GitHub refuses to cancel a run that has ended
 settle.go	settler.isTooRedFor	switch code	switch	orchestration: core.EvalRedGate decided; an answer that could not be read is an error and lands nothing
 settle.go	settler.push	red	branch	orchestration: core.EvalRedGate decided, and core.Line.Drop makes the move
-settle.go	settler.settle	err != nil || move.Kind == ""	branch	orchestration: the loop ends when core.Line.Settle has no move left
 settle.go	settler.settle	errors.Is(err, errLineMoved) && lost < lineWriteTries	branch	I/O race check: reads again after a lost compare-and-swap, a limited number of times in a row
 settle.go	settler.settle	lost < lineWriteTries	branch	I/O race check: a limited number of lost compare-and-swaps in a row
 settle.go	settler.settle	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
@@ -617,6 +624,7 @@ terminal.go	terminal.readLine	if err == nil || tries <= 0	nesting	I/O retry: the
 terminal.go	terminal.readLine	tries <= 0	branch	I/O retry: the line is read again a limited number of times
 terminal_follow.go	follower.endedSilently	!run.over()	branch	I/O result: the run goes on
 terminal_follow.go	follower.endedSilently	core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())	pingpong	orchestration: the run and the check's config are read one after the other
+terminal_follow.go	follower.endedSilently	f.longSince("no run of "+c.SHA) && !f.startsLate(c)	branch	orchestration: a run that starts now is not over
 terminal_follow.go	follower.endedSilently	run.ID == 0	branch	I/O result: GitHub has no run
 terminal_follow.go	follower.longSince	!known	branch	bookkeeping: the first time that it is seen
 terminal_follow.go	follower.longSince	now.Sub(f.since[what]) >= f.patience	branch	I/O timing: a job of CI gets time to do its part first
@@ -627,6 +635,7 @@ terminal_follow.go	follower.standIn	move.Kind == ""	branch	orchestration: core.L
 terminal_follow.go	follower.standIn	range state.line.Unreported(own)	nesting	orchestration: core.Unreported decided
 terminal_follow.go	follower.standIn	state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())	pingpong	orchestration: the line is read between the two decisions
 terminal_follow.go	follower.standIn	time.Since(f.looked) >= f.patience/5	branch	I/O timing: GitHub limits how often runs can be read
+terminal_follow.go	follower.startsLate	tried || !c.Restacked	branch	orchestration: only a commit that a job pushed can lack its run, and the terminal starts it once
 terminal_follow.go	terminal.askForRerun	run.Conclusion != "success"	branch	presentation: gh run rerun --failed refuses a run without a failed job
 terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, c.head, "HEAD")	branch	I/O result: the working tree still has the commits
 terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, sub.SHA, trunk)	branch	I/O result: the submission is on the trunk

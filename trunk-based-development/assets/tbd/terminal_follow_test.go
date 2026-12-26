@@ -80,8 +80,8 @@ func TestFollow(t *testing.T) {
 		again   bool
 		says    string
 		not     string
-		// left are the changes that keep their submission.
-		left int
+		// left are the changes that keep their submission, and runs those that the terminal started.
+		left, runs int
 	}{
 		{name: "it landed", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) { tt.lands(t, sub) }, says: "✓ trunk に入った"},
 		{name: "it landed, and the working tree cannot follow", results: []core.Result{""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
@@ -108,6 +108,21 @@ func TestFollow(t *testing.T) {
 		{name: "it got a new base and landed while nobody looked", results: []core.Result{""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.lands(t, tt.restacks(t, sub, 0))
 		}, says: "✓ trunk に入った", left: 1},
+		{name: "it got a new base, and the job died before it started the run", arrange: noPatience(func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.noRuns(t)
+			sub, out := tt.restacks(t, sub, 0), tt.out
+			tt.stdout = writerFunc(func(text string) {
+				_, _ = out.Write([]byte(text))
+				if strings.Contains(text, "変更 1 の検証を起動する") {
+					tt.lands(t, sub)
+				}
+			})
+		}), says: "✓ trunk に入った", runs: 1},
+		{name: "and the terminal cannot start it either", arrange: noPatience(func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.noRuns(t)
+			writeFile(t, filepath.Join(filepath.Dir(tt.calls), "no-dispatch"), "", 0o600)
+			tt.restacks(t, sub, 0)
+		}), code: core.ExitNoResult, says: "実行が見つからない", left: 1, runs: 1},
 		{name: "it was rejected", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.leaves(t, sub)
 			tt.ends(t, "failure", landJobs(failedBuild, rejectDropped))
@@ -190,6 +205,9 @@ func TestFollow(t *testing.T) {
 			}
 			if _, line := tt.queueLandRepo.readLine(t); len(slices.DeleteFunc(line.Changes, func(c core.LineChange) bool { return c.SHA == "" })) != tc.left {
 				t.Errorf("left in the queue: %+v, want %d", line.Changes, tc.left)
+			}
+			if got := tt.callsTo(t, "/tbd-queue.yaml/dispatches\n"); got != tc.runs {
+				t.Errorf("the terminal started %d runs, want %d", got, tc.runs)
 			}
 		})
 	}

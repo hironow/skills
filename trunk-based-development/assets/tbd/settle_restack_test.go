@@ -3,13 +3,72 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-func TestNobodyStartsTheRunOfACommitThatWasRestacked(t *testing.T) {
+// noRuns makes GitHub answer that no commit has a run.
+func (r *trainRepo) noRuns(t *testing.T) {
+	t.Helper()
+	writeFile(t, r.run, "", 0o600)
+}
+
+func TestTheNextJobDoesWhatADeadOneLeftUndone(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for name, tc := range map[string]struct {
+		arrange func(*testing.T, *trainRepo)
+		runs    int
+		wantErr string
+	}{
+		"its commit has no run": {arrange: func(t *testing.T, r *trainRepo) { r.noRuns(t) }, runs: 1},
+		"its commit has a run":  {arrange: func(*testing.T, *trainRepo) {}},
+		"GitHub does not start a run": {arrange: func(t *testing.T, r *trainRepo) {
+			r.noRuns(t)
+			writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-dispatch"), "", 0o600)
+		}, runs: 1, wantErr: "変更 1 の検証を起動できない"},
+		"a terminal does not start a run": {arrange: func(t *testing.T, r *trainRepo) { r.noRuns(t); r.job = 0 }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, "", "")
+			r.updateLine(t, func(l core.Line) core.Line { l.Changes[0].Restacked = true; return l })
+			tc.arrange(t, r)
+			if err := r.settle(); (err == nil) != (tc.wantErr == "") || err != nil && !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("err = %v, want %q", err, tc.wantErr)
+			}
+			if got := r.callsTo(t, "/tbd-queue.yaml/dispatches\n"); got != tc.runs {
+				t.Errorf("%d runs started, want %d", got, tc.runs)
+			}
+		})
+	}
+}
+
+func TestOnlyAJobDeletesBranches(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), core.ResultFailed, "")
+	branch, _ := r.pushUnnumberedCommit(t)
+	left := "refs/heads/" + r.queueBranch(1)
+	r.job = 0
+	if err := r.settle(); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.remoteRef(t, left); got != r.shas[0] {
+		t.Errorf("the terminal deleted %s", left)
+	}
+	r.job = 1
+	if err := r.settle(); err != nil {
+		t.Fatal(err)
+	}
+	if state := r.state(t); len(state.Queued) != 1 || state.Heads[branch] == "" {
+		t.Errorf("in the queue: %q, want only %s", state.Queued, branch)
+	}
+}
+
+func TestNobodyStartsTheRunOfACommitThatLeftTheLine(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
 	for name, tc := range map[string]struct {
@@ -39,6 +98,9 @@ func TestNobodyStartsTheRunOfACommitThatWasRestacked(t *testing.T) {
 			}
 			if got := strings.Count(string(raw), "/rerun-failed-jobs"); got != tc.want {
 				t.Errorf("%d runs started again, want %d\n%s", got, tc.want, raw)
+			}
+			if got := r.remoteRef(t, "refs/heads/"+left); got != "" {
+				t.Error("the job left the line as it was")
 			}
 		})
 	}

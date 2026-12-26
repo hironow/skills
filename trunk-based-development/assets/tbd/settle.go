@@ -37,8 +37,10 @@ func (s settler) settle() (err error) {
 		switch {
 		case errors.Is(err, errLineMoved) && lost < lineWriteTries:
 			lost++
-		case err != nil || move.Kind == "":
+		case err != nil:
 			return err
+		case move.Kind == "":
+			return s.tidy()
 		default:
 			lost = 0
 			if move.Kind == core.MoveLand {
@@ -105,6 +107,7 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 		if !s.isJob() {
 			return core.Move{}, nil
 		}
+	case core.MoveRestack:
 	default:
 		return s.pushRefs(state, move)
 	}
@@ -115,6 +118,8 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 		return core.Move{}, err
 	case red:
 		return s.pushRefs(state, line.Drop(c, state.Queued, now))
+	case move.Kind == core.MoveRestack:
+		return s.restack(state, line, move, now)
 	}
 	landed, err := s.pushRefs(state, move, c.SHA+":refs/heads/"+s.cfg.Trunk)
 	if refused, ok := errors.AsType[refusedPush](err); ok {
@@ -133,11 +138,13 @@ func (e refusedPush) Error() string {
 	return errPushRefused.Error() + ": " + strings.TrimSpace(e.output)
 }
 
-// pushRefs makes a move together with refs.
+// pushRefs makes a move together with refs. Only a job deletes branches: a terminal may not have the right to do it.
 func (s settler) pushRefs(state lineState, move core.Move, refs ...string) (core.Move, error) {
-	for _, name := range move.Branches {
-		// Without refs/ in front of it, git refuses to delete a branch that is gone, and then nothing moves.
-		refs = append(refs, ":heads/"+s.cfg.QueuePrefix+name)
+	if s.isJob() {
+		for _, name := range move.Branches {
+			// Without refs/ in front of it, git refuses to delete a branch that is gone, and then nothing moves.
+			refs = append(refs, ":heads/"+s.cfg.QueuePrefix+name)
+		}
 	}
 	output, err := pushMove(s.root, s.cfg.QueuePrefix, state, move.Line, refs...)
 	switch {
@@ -181,7 +188,16 @@ func (s settler) tell(m core.Move) {
 		s.cancel(c)
 	case core.MoveSetAside:
 		fmt.Fprintf(s.stdout, "⏸ 変更 %d は人を待つ。queue には残し、ほかの変更は先に進める: %s\n", c.Number, c.SHA)
-	case core.MoveDrop, core.MoveRestack, core.MoveReturn:
+	case core.MoveDrop:
+	case core.MoveRestack:
+		now, _ := m.Line.Fate(c)
+		fmt.Fprintf(s.stdout, "… 変更 %d を積み直した（%s）: %s → %s\n", c.Number, now.Reason.Words(), c.SHA, now.SHA)
+		s.cancel(c)
+	case core.MoveReturn:
+		now, _ := m.Line.Fate(c)
+		fmt.Fprintf(s.stdout, "✗ 変更 %d を出した人に差し戻した（%s）: %s\n", c.Number, now.WhyReturned(), c.SHA)
+		s.cancel(c)
+		s.comment(c, "⚠ この変更を差し戻した（"+now.WhyReturned()+"）。もう一度 `tbd land` を実行する（中身が同じなら、承認は書いた時から 24 時間、そのまま効く）")
 	}
 	for _, d := range m.Dropped {
 		fmt.Fprintf(s.stdout, "… 変更 %d は出し直しになる（trunk か、下に積んだ変更が変わった）: %s\n", d.Number, d.SHA)
