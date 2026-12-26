@@ -58,6 +58,7 @@ func TestDecideGuardFollowsANameThatIsComputed(t *testing.T) {
 		{`n=f; read -r "$n" <<< --force; git push origin "x" $f`, DecisionBlock},
 		{`n=f; eval "$n=--force"; git push origin "x" $f`, DecisionBlock},
 		{`n=D; declare "$n=.githooks"; rm "$D/pre-push"`, DecisionAsk},
+		{`D=docs; export {D,E}=.githooks; rm "$D/pre-push"`, DecisionAsk},
 
 		{`n=f; declare "$n=main"; git push origin "$f"`, DecisionAllow},
 	})

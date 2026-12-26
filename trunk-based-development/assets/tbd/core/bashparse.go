@@ -649,7 +649,7 @@ func (b *astBuilder) convertDeclaredWord(a *syntax.Assign) []Assignment {
 	}
 	w := b.convertWord(a.Value)
 	name, value, ok := strings.Cut(w.Value, "=")
-	computed := len(w.Expansions) > 0 && !strings.Contains(w.Value[:w.Expansions[0].Start], "=") || w.HasOtherExpansion && !ok
+	computed := len(w.Expansions) > 0 && !strings.Contains(w.Value[:w.Expansions[0].Start], "=") || w.HasOtherExpansion && !regexp.MustCompile(patVariableName).MatchString(name)
 	switch {
 	case computed:
 		b.unknownNames = append(b.unknownNames, anyName)
