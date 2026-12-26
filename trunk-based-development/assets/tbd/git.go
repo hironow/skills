@@ -186,11 +186,26 @@ func gitGenuineRevert(root, sha string, targets []string) (bool, error) {
 	return strings.TrimSpace(string(res.stdout)) == wantTree, nil
 }
 
+// gitFetchBranch brings a branch of the remote and returns its commit. All worktrees of a clone share origin/<branch>. While another
+// process writes that, git fails although the commits have arrived, and a moment later it can name another commit.
 func gitFetchBranch(root, remote, branch string) (string, error) {
-	if _, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", remote, branch); err != nil {
-		return "", fmt.Errorf("git fetch %s %s failed", remote, branch)
+	listed, err := gitRun(gitFetchTimeout, root, "ls-remote", remote, "refs/heads/"+branch)
+	if err != nil {
+		return "", gitFailure("ls-remote", listed, err)
 	}
-	return gitRevParse(root, "FETCH_HEAD")
+	// git also lists branches whose names only end like this one.
+	sha := core.ParseLineRefs(string(listed.stdout), "").Heads[branch]
+	if sha == "" {
+		return "", fmt.Errorf("%s に branch の %s が無い", remote, branch)
+	}
+	fetched, fetchErr := gitRun(gitFetchTimeout, root, "fetch", "--quiet", remote, branch)
+	if fetchErr == nil {
+		return sha, nil
+	}
+	if _, err := gitRun(defaultCmdTimeout, root, "rev-list", "--objects", "--quiet", "--exclude-promisor-objects", sha, "--not", "--all", "--"); err != nil {
+		return "", gitFailure("fetch "+branch, fetched, fetchErr)
+	}
+	return sha, nil
 }
 
 func gitIsAncestor(root, ancestor, descendant string) bool {

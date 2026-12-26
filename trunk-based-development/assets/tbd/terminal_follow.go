@@ -246,9 +246,9 @@ func (t terminal) lastKnown(state lineState, sub core.LineChange) core.LineChang
 
 // explainGone tells how a submission left the line: it landed, was rejected, or was withdrawn.
 func (t terminal) explainGone(c change, sub core.LineChange) int {
-	trunk := "origin/" + t.cfg.Trunk
-	if res, err := gitRun(gitFetchTimeout, t.root, "fetch", "--quiet", "origin", t.cfg.Trunk); err != nil {
-		fmt.Fprintf(t.stderr, "✗ TBD: trunk を読めず、結果が分からない（確かめるまで出し直さない）: %v\n", gitFailure("fetch "+t.cfg.Trunk, res, err))
+	trunk, err := readAgain(t, t.failures, "trunk ", t.fetchTrunk)
+	if err != nil {
+		fmt.Fprintf(t.stderr, "✗ TBD: trunk を読めず、結果が分からない（確かめるまで出し直さない）: %v\n", err)
 		return core.ExitConfigError
 	}
 	if gitIsAncestor(t.root, sub.SHA, trunk) {

@@ -93,6 +93,41 @@ func (tt trainTerminal) enterOnce(t *testing.T) (core.LineChange, error) {
 	return tt.submit(&c)
 }
 
+// anotherWorktreeMovesTheTrunk points origin/main, which all worktrees share, at sha right after git wrote ref here.
+func (tt trainTerminal) anotherWorktreeMovesTheTrunk(t *testing.T, ref, sha string) {
+	t.Helper()
+	moved := filepath.ToSlash(filepath.Join(t.TempDir(), "moved"))
+	writeFile(t, filepath.Join(tt.dir, ".git/hooks/reference-transaction"), `#!/bin/sh
+[ "$1" = committed ] && [ ! -e '`+moved+`' ] && grep ' `+ref+`$' >/dev/null || exit 0
+: > '`+moved+`'
+git update-ref refs/remotes/origin/main `+sha+"\n", 0o755)
+	t.Cleanup(func() {
+		if _, err := os.Stat(moved); err != nil {
+			t.Error("the other worktree never moved origin/main")
+		}
+	})
+}
+
+func TestTheBaseOfAChangeIsWhatItsCommitsAreOn(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	mine := headOf(t, tt.dir)
+	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", tt.base)
+	trunk := tt.commit(t, "theirs.txt", "theirs\n", "feat: theirs #2")
+	later := tt.commit(t, "theirs.txt", "later\n", "feat: later #2")
+	runGitOut(t, tt.dir, "push", "--no-verify", "--quiet", "origin", trunk+":refs/heads/main")
+	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", mine)
+
+	tt.anotherWorktreeMovesTheTrunk(t, "HEAD", later)
+	c, err := tt.readChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.base != trunk || !gitIsAncestor(tt.dir, c.base, c.head) {
+		t.Errorf("the change is %s..%s, want it on %s", c.base, c.head, trunk)
+	}
+}
+
 func TestTheTerminalThatLosesPushesNoBranch(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", "")

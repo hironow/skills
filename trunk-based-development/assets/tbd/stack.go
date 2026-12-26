@@ -79,19 +79,15 @@ func (by committer) gitCopyCommit(root, sha, onto string) (string, error) {
 	return strings.TrimSpace(string(made.stdout)), nil
 }
 
-// gitRebaseOn puts the commits of the working tree on the newest trunk and returns their head.
-func gitRebaseOn(root, trunk string) (string, error) {
-	if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "origin", trunk); err != nil {
-		return "", gitFailure("fetch "+trunk, res, err)
-	}
-	trunk = "origin/" + trunk
-	if res, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", trunk); err != nil {
+// gitRebaseOn puts the commits of the working tree on base and returns their head.
+func gitRebaseOn(root, base string) (string, error) {
+	if res, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", base); err != nil {
 		if !errors.Is(err, context.DeadlineExceeded) && gitIsRebasing(root) {
 			return "", errRebaseConflict
 		}
 		return "", gitFailure("rebase", res, err)
 	}
-	shas, err := gitRevListReverse(root, []string{trunk + "..HEAD"})
+	shas, err := gitRevListReverse(root, []string{base + "..HEAD"})
 	if err != nil {
 		return "", err
 	}

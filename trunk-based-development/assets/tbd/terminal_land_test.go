@@ -13,16 +13,24 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-// clone is a terminal in a clone of its own, with one commit to land.
-func (tt trainTerminal) clone(t *testing.T, name, message string) terminal {
+// worktrees are terminals in worktrees of one clone, as agents work in parallel. Each has one commit to land.
+func (tt trainTerminal) worktrees(t *testing.T, messages ...string) []terminal {
 	t.Helper()
-	c := tt.terminal
-	c.root, c.stdout, c.stderr, c.poll = filepath.Join(t.TempDir(), name), &lockedBuffer{}, &lockedBuffer{}, time.Second
-	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", "--config", "commit.gpgSign=false", "--config", "remote.origin.receivepack="+cloudRemote, tt.bare, c.root)
-	writeFile(t, filepath.Join(c.root, name+".txt"), name+"\n", 0o644)
-	runGitOut(t, c.root, "add", ".")
-	runGitOut(t, c.root, "commit", "--quiet", "-m", message)
-	return c
+	dir := t.TempDir()
+	clone := filepath.Join(dir, "clone")
+	runGitOut(t, "", "clone", "--quiet", "--config", "user.name=x", "--config", "user.email=x@example.com", "--config", "commit.gpgSign=false", "--config", "remote.origin.receivepack="+cloudRemote, tt.bare, clone)
+	terminals := make([]terminal, len(messages))
+	for i, message := range messages {
+		name := fmt.Sprintf("t%d", i)
+		c := tt.terminal
+		c.root, c.stdout, c.stderr, c.poll = filepath.Join(dir, name), &lockedBuffer{}, &lockedBuffer{}, time.Second
+		runGitOut(t, clone, "worktree", "add", "--quiet", "--detach", c.root)
+		writeFile(t, filepath.Join(c.root, name+".txt"), name+"\n", 0o644)
+		runGitOut(t, c.root, "add", ".")
+		runGitOut(t, c.root, "commit", "--quiet", "-m", message)
+		terminals[i] = c
+	}
+	return terminals
 }
 
 // check plays CI until stop is closed: it checks all submissions at the same time, and rejects what has a "bad" commit. It
@@ -84,11 +92,7 @@ func TestTerminalsLandTogether(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
 	tt.ends(t, "failure", landJobs(failedBuild, rejectDropped))
-	terminals := make([]terminal, 3)
-	for i := range terminals {
-		terminals[i] = tt.clone(t, fmt.Sprintf("t%d", i), fmt.Sprintf("feat: change %d #2", i))
-	}
-	runGitOut(t, terminals[1].root, "commit", "--quiet", "--amend", "-m", "feat: a bad change #2")
+	terminals := tt.worktrees(t, "feat: change 0 #2", "feat: a bad change #2", "feat: change 2 #2")
 
 	stop, codes := make(chan struct{}), make([]int, len(terminals))
 	var landing sync.WaitGroup
@@ -118,8 +122,42 @@ func TestTerminalsLandTogether(t *testing.T) {
 		t.Errorf("left behind: %+v", left)
 	}
 	for _, i := range []int{0, 2} {
-		if ahead := runGitOut(t, terminals[i].root, "log", "--format=%s", "origin/main..HEAD"); ahead != "" {
-			t.Errorf("terminal %d still has %q on top of the trunk", i, ahead)
+		if head := runGitOut(t, terminals[i].root, "rev-parse", "HEAD"); !gitIsAncestor(tt.bare, head, "main") {
+			t.Errorf("terminal %d is on %s, which is not on the trunk", i, head)
+		}
+	}
+}
+
+func TestTwoTerminalsWaitInOneWorkingTree(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", "")
+	codes, outs := make([]int, 2), make([]*lockedBuffer, 2)
+	var landing sync.WaitGroup
+	for i := range codes {
+		l, waits, over := tt.terminal, make(chan struct{}), make(chan struct{})
+		outs[i], l.poll = &lockedBuffer{}, 100*time.Millisecond
+		l.stderr = outs[i]
+		l.stdout = writerFunc(func(text string) {
+			_, _ = outs[i].Write([]byte(text))
+			if strings.Contains(text, "CI の判定を待つ") {
+				close(waits)
+			}
+		})
+		landing.Go(func() {
+			defer close(over)
+			codes[i] = l.land()
+		})
+		select {
+		case <-waits:
+		case <-over:
+			t.Fatalf("terminal %d does not wait: exit %d\n%s", i, codes[i], outs[i])
+		}
+	}
+	tt.lands(t, tt.state(t).line.Changes[1])
+	landing.Wait()
+	for i, code := range codes {
+		if code != core.ExitOK || !strings.Contains(outs[i].String(), "✓ trunk に入った") {
+			t.Errorf("terminal %d: exit %d\n%s", i, code, outs[i])
 		}
 	}
 }

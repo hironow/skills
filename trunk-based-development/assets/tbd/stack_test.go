@@ -68,7 +68,7 @@ func TestStack(t *testing.T) {
 func TestRebaseOnTellsAStoppedRebaseFromAFailure(t *testing.T) {
 	t.Parallel()
 	const solution = "both\n"
-	try := func(r revertRepo) { _, _ = gitRebaseOn(r.dir, "main") }
+	try := func(r revertRepo) { _, _ = gitRebaseOn(r.dir, "origin/main") }
 	stage := func(t *testing.T, r revertRepo) {
 		writeFile(t, filepath.Join(r.dir, "app.go"), solution, 0o644)
 		runGitOut(t, r.dir, "add", ".")
@@ -114,7 +114,7 @@ func TestRebaseOnTellsAStoppedRebaseFromAFailure(t *testing.T) {
 			r.put(t, base)
 			r.commit(t, "app.go", "mine\n", "feat: mine #3")
 			tc.arrange(t, r)
-			head, err := gitRebaseOn(r.dir, "main")
+			head, err := gitRebaseOn(r.dir, "origin/main")
 			if err == nil || errors.Is(err, errRebaseConflict) != tc.stopped {
 				t.Errorf("%q, %v; stopped: %v", head, err, tc.stopped)
 			}

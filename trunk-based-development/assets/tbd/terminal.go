@@ -48,11 +48,11 @@ type change struct {
 }
 
 func (t terminal) readChange() (change, error) {
-	head, err := gitRebaseOn(t.root, t.cfg.Trunk)
+	base, err := t.fetchTrunk()
 	if err != nil {
 		return change{}, err
 	}
-	base, err := gitRevParse(t.root, "origin/"+t.cfg.Trunk)
+	head, err := gitRebaseOn(t.root, base)
 	if err != nil {
 		return change{}, err
 	}
@@ -225,6 +225,10 @@ func readAgain[T any](t terminal, tries int, what string, read func() (T, error)
 		fmt.Fprintf(t.stderr, "! TBD: %sを読めない。もう一度試す: %v\n", what, err)
 		t.pause()
 	}
+}
+
+func (t terminal) fetchTrunk() (string, error) {
+	return gitFetchBranch(t.root, "origin", t.cfg.Trunk)
 }
 
 func (t terminal) settler() settler {

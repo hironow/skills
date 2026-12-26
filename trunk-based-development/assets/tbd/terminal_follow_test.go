@@ -28,6 +28,14 @@ func (tt trainTerminal) lands(t *testing.T, sub core.LineChange) {
 	tt.leaves(t, sub)
 }
 
+// landsBelowAnother lands sub and then a commit that this clone does not have.
+func (tt trainTerminal) landsBelowAnother(t *testing.T, sub core.LineChange) {
+	t.Helper()
+	tt.lands(t, sub)
+	next := runGitOut(t, tt.bare, "-c", "user.name=x", "-c", "user.email=x@example.com", "commit-tree", "-p", "main", "-m", "feat: next #2", "main^{tree}")
+	runGitOut(t, tt.bare, "update-ref", "refs/heads/main", next)
+}
+
 func (tt trainTerminal) returns(t *testing.T, sub core.LineChange) {
 	t.Helper()
 	tt.updateLine(t, func(l core.Line) core.Line { return l.Return(sub, core.ReasonConflictBelow, "変更 1", nil, 0).Line })
@@ -95,6 +103,30 @@ func TestFollow(t *testing.T) {
 			runGitOut(t, tt.dir, "config", "rebase.autoStash", "false")
 			writeFile(t, filepath.Join(tt.dir, "mine.txt"), "more\n", 0o644)
 		}, says: "git pull --rebase", left: 1},
+		{name: "it landed while another worktree wrote origin/main", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.lands(t, sub)
+			writeFile(t, filepath.Join(tt.dir, ".git/refs/remotes/origin/main.lock"), "", 0o600)
+		}, says: "✓ trunk に入った"},
+		{name: "it landed, and another worktree moved origin/main back", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.ends(t, "success", landJobs())
+			tt.lands(t, sub)
+			tt.anotherWorktreeMovesTheTrunk(t, "refs/remotes/origin/main", tt.base)
+		}, says: "✓ trunk に入った"},
+		{name: "it landed, and the trunk cannot be read at first", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.landsBelowAnother(t, sub)
+			breakFetch(t, tt.dir)
+			errOut := tt.errOut
+			tt.stderr = writerFunc(func(text string) {
+				_, _ = errOut.Write([]byte(text))
+				if strings.Contains(text, "もう一度試す") {
+					repairFetch(t, tt.dir)
+				}
+			})
+		}, says: "✓ trunk に入った"},
+		{name: "it landed, and the trunk cannot be read", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.landsBelowAnother(t, sub)
+			breakFetch(t, tt.dir)
+		}, code: core.ExitConfigError, says: "結果が分からない", not: "trunk に入った"},
 		{name: "it was returned", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) { tt.returns(t, sub) }, again: true, says: "衝突する: 変更 1"},
 		{name: "it got a new base, and then it landed", results: []core.Result{"", ""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			out := tt.out
