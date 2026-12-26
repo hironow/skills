@@ -41,3 +41,41 @@ func TestSetupDropsTheV1LastGreenFetch(t *testing.T) {
 	}
 	runGitOut(t, repo, "fetch")
 }
+
+func TestSetupNamesTheHooksThatGitIgnores(t *testing.T) {
+	t.Parallel()
+	home, repo := t.TempDir(), initTestRepo(t)
+	writeFile(t, filepath.Join(repo, ".tbd", "config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	setup := func() string {
+		t.Helper()
+		rc, out, errOut := process{dir: repo, env: map[string]string{"HOME": home}}.tbd(t, "setup")
+		if rc != core.ExitOK || !strings.Contains(out, "setup done") {
+			t.Fatalf("rc=%d\n%s%s", rc, out, errOut)
+		}
+		return errOut
+	}
+	addGitConfig(t, repo, "[hook \"mine\"]\n\tevent = pre-commit\n\tcommand = true\n")
+	if got := setup(); got != "" {
+		t.Errorf("git runs every hook, but setup says\n%s", got)
+	}
+
+	hook := filepath.Join(filepath.FromSlash(runGitOut(t, repo, "rev-parse", "--show-toplevel")), ".git", "hooks", "pre-commit")
+	writeFile(t, hook, "#!/bin/sh\n", 0o755)
+	writeFile(t, filepath.Join(home, ".gitconfig"), "[core]\n\thooksPath = ~/hooks\n", 0o644)
+	runGitOut(t, repo, "config", "core.hooksPath", ".husky/_")
+	for _, want := range [][]string{
+		{"core.hooksPath=~/hooks", "core.hooksPath=.husky/_", hook},
+		{"core.hooksPath=~/hooks", hook}, // the first run replaced the other value
+	} {
+		message, hooks, _ := strings.Cut(setup(), "\n")
+		if !strings.Contains(message, "build.local_cmd") || hooks != strings.Join(want, "\n")+"\n" {
+			t.Errorf("setup says %q about\n%swant %q", message, hooks, want)
+		}
+	}
+
+	runGitOut(t, repo, "config", "core.hooksPath", ".husky/_")
+	runGitOut(t, repo, "config", "--add", "pull.rebase", "false")
+	if rc, _, errOut := (process{dir: repo}).tbd(t, "setup"); rc != core.ExitConfigError || !strings.Contains(errOut, "core.hooksPath=.husky/_\n") {
+		t.Errorf("setup cannot write a setting after core.hooksPath: rc=%d\n%s", rc, errOut)
+	}
+}

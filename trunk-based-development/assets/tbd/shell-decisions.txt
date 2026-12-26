@@ -175,11 +175,7 @@ cmd_detect.go	detectWorkflows	!strings.HasSuffix(e.Name(), ".yaml") && !strings.
 cmd_detect.go	detectWorkflows	e.IsDir() || (!strings.HasSuffix(e.Name(), ".yaml") && !strings.HasSuffix(e.Name(), ".yml"))	branch	filesystem adapter: skips directories and non-YAML entries in .github/workflows
 cmd_detect.go	detectWorkflows	if e.IsDir() || (!strings.HasSuffix(e.Name(), ".yaml") && !strings.HasSuffix(e.Name(), ".yml"))	nesting	filesystem adapter: skips directories and non-YAML entries in .github/workflows
 cmd_detect.go	hooksOfClone	!filepath.IsAbs(dir)	branch	filesystem adapter: resolves relative --git-common-dir against repository root before listing hooks
-cmd_detect.go	hooksOfClone	e.IsDir() || strings.HasSuffix(e.Name(), ".sample")	branch	filesystem adapter: ignores directories and git .sample files in <git-common-dir>/hooks
-cmd_detect.go	hooksOfClone	err == nil && info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: lists a hook only when stat succeeds and the hook file is executable
-cmd_detect.go	hooksOfClone	if e.IsDir() || strings.HasSuffix(e.Name(), ".sample")	nesting	filesystem adapter: ignores directories and git .sample files in <git-common-dir>/hooks
-cmd_detect.go	hooksOfClone	if err == nil && info.Mode().Perm()&0o111 != 0	nesting	filesystem adapter: lists a hook only when stat succeeds and the hook file is executable
-cmd_detect.go	hooksOfClone	info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: checks executable permission bits to detect active hooks in <git-common-dir>/hooks
+cmd_detect.go	hooksOfClone	info.Mode().Perm()&0o111 != 0	branch	filesystem adapter: reads the executable bits of a file in <git-common-dir>/hooks for core.HooksThatRun
 cmd_detect.go	inspectBranchRules	if r.Parameters != nil	nesting	DTO mapping: copies required_status_checks into core.BranchRule only when rule parameters are non-nil
 cmd_detect.go	inspectBranchRules	r.Parameters != nil	branch	DTO mapping: copies required_status_checks into core.BranchRule only when rule parameters are non-nil
 cmd_detect.go	inspectBranchRules	range r.Parameters.RequiredStatusChecks	nesting	DTO mapping: converts each ruleset status check DTO into core.BranchRuleCheck

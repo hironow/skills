@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/goccy/go-json"
@@ -148,16 +149,13 @@ func hooksOfClone(root string) []string {
 	if err != nil {
 		return nil
 	}
-	var hooks []string
+	var files []core.HookFile
 	for _, e := range entries {
-		if e.IsDir() || strings.HasSuffix(e.Name(), ".sample") {
-			continue
-		}
-		if info, err := e.Info(); err == nil && info.Mode().Perm()&0o111 != 0 {
-			hooks = append(hooks, filepath.Join(dir, e.Name()))
+		if info, err := e.Info(); err == nil {
+			files = append(files, core.HookFile{Path: filepath.Join(dir, e.Name()), Dir: e.IsDir(), Executable: info.Mode().Perm()&0o111 != 0})
 		}
 	}
-	return hooks
+	return core.HooksThatRun(runtime.GOOS, files)
 }
 
 func detectPRBots(root string, add func(string, string)) {

@@ -52,8 +52,10 @@ func runSetupWithConfig(root string, cfg *core.Config, stdout, stderr io.Writer)
 			_ = os.Chmod(p, 0o755) //nolint:gosec // G302: hook and shim scripts must be executable
 		}
 	}
+	if err := useHooksOfTBD(root, stderr); err != nil {
+		return err
+	}
 	settings := [][2]string{
-		{"core.hooksPath", ".githooks"},
 		{"pull.rebase", "true"},
 		{"rebase.autoStash", "true"},
 		{"fetch.prune", "true"},
@@ -93,5 +95,15 @@ func runSetupWithConfig(root string, cfg *core.Config, stdout, stderr io.Writer)
 	if cfg.Mode == "queue" {
 		fmt.Fprintln(stdout, "  trunk に入れるときは git land（= .tbd/bin/tbd land）")
 	}
+	return nil
+}
+
+// useHooksOfTBD warns as soon as the old value is gone: when another setting fails, the next run would not see it any more.
+func useHooksOfTBD(root string, stderr io.Writer) error {
+	before, _ := gitRun(defaultCmdTimeout, root, "config", "--show-scope", "--get-all", "core.hooksPath")
+	if _, err := gitRun(defaultCmdTimeout, root, "config", "core.hooksPath", ".githooks"); err != nil {
+		return fmt.Errorf("git config core.hooksPath: %w", err)
+	}
+	fmt.Fprint(stderr, core.IgnoredHooksWarning(root, string(before.stdout), hooksOfClone(root)))
 	return nil
 }

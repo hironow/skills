@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 )
@@ -66,6 +67,40 @@ func DetectTrunkFromSymbolicRef(raw, fallback string) string {
 		return s
 	}
 	return fallback
+}
+
+type HookFile struct {
+	Path            string
+	Dir, Executable bool
+}
+
+// HooksThatRun picks what git runs from the entries of a hooks folder. Windows has no executable bit, and git runs every hook there.
+func HooksThatRun(goos string, entries []HookFile) []string {
+	var hooks []string
+	for _, e := range entries {
+		if !e.Dir && !strings.HasSuffix(e.Path, ".sample") && (e.Executable || goos == "windows") {
+			hooks = append(hooks, e.Path)
+		}
+	}
+	return hooks
+}
+
+// IgnoredHooksWarning names what git ignores when the clone at root looks for hooks only in .githooks: the other folders that its
+// settings name, and the hooks in the clone's own folder. hooksPaths has one line for each setting: its scope, a tab, and the folder.
+// The setting of a worktree stays in force.
+func IgnoredHooksWarning(root, hooksPaths string, ofClone []string) string {
+	var ignored []string
+	for line := range strings.SplitSeq(hooksPaths, "\n") {
+		scope, dir, set := strings.Cut(strings.TrimSpace(line), "\t")
+		if set && scope != "worktree" && path.Clean(strings.TrimPrefix(dir, root+"/")) != ".githooks" {
+			ignored = append(ignored, "core.hooksPath="+dir)
+		}
+	}
+	if ignored = append(ignored, ofClone...); len(ignored) == 0 {
+		return ""
+	}
+	return "! 次の hook は、この clone では動かない（git は .githooks だけを見る）。皆に要る検査は .tbd/config.yaml の build.local_cmd に移す。" +
+		"自分だけの hook は、git の設定 hook.<名前>.event と hook.<名前>.command に書けば動く（Git 2.54 から）:\n" + strings.Join(ignored, "\n") + "\n"
 }
 
 type WorkflowFile struct {

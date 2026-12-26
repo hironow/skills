@@ -58,6 +58,38 @@ func TestFormatDetectReport(t *testing.T) {
 	}
 }
 
+func TestHooksThatRun(t *testing.T) {
+	entries := []HookFile{
+		{Path: "h/pre-commit", Executable: true}, {Path: "h/pre-push"}, {Path: "h/commit-msg.sample", Executable: true}, {Path: "h/lib", Dir: true, Executable: true},
+	}
+	for goos, want := range map[string][]string{"linux": {"h/pre-commit"}, "windows": {"h/pre-commit", "h/pre-push"}} {
+		if got := HooksThatRun(goos, entries); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", goos, got, want)
+		}
+	}
+}
+
+func TestIgnoredHooksWarning(t *testing.T) {
+	const own = "/r/.git/hooks/pre-commit"
+	for _, tc := range []struct {
+		name, hooksPaths string
+		ofClone          []string
+		want             string
+	}{
+		{"no hook", "", nil, ""},
+		{"only those of TBD", "local\t.githooks\n", nil, ""},
+		{"the same folder in other words", "global\t./.githooks/\nlocal\t/r/.githooks\n", nil, ""},
+		{"a folder that this worktree keeps", "worktree\t.mine\n", nil, ""},
+		{"those of the clone", "local\t.githooks\n", []string{own}, own + "\n"},
+		{"other folders too", "global\t~/hooks\nlocal\t\nlocal\t.husky/_\n", []string{own}, "core.hooksPath=~/hooks\ncore.hooksPath=.husky/_\n" + own + "\n"},
+	} {
+		message, hooks, _ := strings.Cut(IgnoredHooksWarning("/r", tc.hooksPaths, tc.ofClone), "\n")
+		if hooks != tc.want || (message == "") != (tc.want == "") {
+			t.Errorf("%s: %q about %q, want %q", tc.name, message, hooks, tc.want)
+		}
+	}
+}
+
 func TestDetectWorkflowTriggers(t *testing.T) {
 	for _, tc := range []struct {
 		doc  map[string]any
