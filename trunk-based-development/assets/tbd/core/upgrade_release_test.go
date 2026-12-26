@@ -128,6 +128,9 @@ func TestUpgradeStepsLeft(t *testing.T) {
 	if same := UpgradeStepsLeft(UpgradeOutcome{Mode: "queue"}); has(same, "commit") || !has(same, "apply-github") || !has(same, "tbd setup") {
 		t.Errorf("nothing changed, so there is nothing to commit:\n%s", strings.Join(same, "\n"))
 	}
+	if same := UpgradeStepsLeft(UpgradeOutcome{Mode: "direct"}); has(same, "git push origin") {
+		t.Errorf("nothing changed, so there is nothing to push:\n%s", strings.Join(same, "\n"))
+	}
 	if !queue.Open() || !(UpgradeOutcome{Drift: true}).Open() || (UpgradeOutcome{Changed: true}).Open() {
 		t.Error("only a conflict and drift need somebody")
 	}

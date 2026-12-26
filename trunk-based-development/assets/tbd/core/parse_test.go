@@ -702,7 +702,7 @@ func TestParseGitBatch(t *testing.T) {
 	if err != nil || len(got) != 3 || string(got["a"].Data) != "one\n2\n" || len(got["empty"].Data) != 0 || string(got["c"].Data) != "x" || got["c"].Mode != "100755" {
 		t.Errorf("ParseGitBatch = %q, %v", got, err)
 	}
-	for name, raw := range map[string]string{"cut off": raw[:len(raw)-2], "missing": "aa missing\n", "another object": "ff blob 1\nx\n", "nothing": "", "a bad size": "aa blob -1\nx\n"} {
+	for name, raw := range map[string]string{"cut off": raw[:len(raw)-2], "without its last newline": raw[:len(raw)-1], "missing": "aa missing\n", "another object": "ff blob 1\nx\n", "nothing": "", "a bad size": "aa blob -1\nx\n"} {
 		if _, err := ParseGitBatch([]byte(raw), blobs); err == nil {
 			t.Errorf("accepted an answer that is %s", name)
 		}

@@ -405,6 +405,7 @@ func TestWhatACheckedSubmissionWaitsFor(t *testing.T) {
 		{"its run gave no result", trainOf("", none), 2, "先に出した変更 1 の結果"},
 		{"it goes alone", alone(trainOf(""), "trunk", passed), 2, ""},
 		{"the trunk is frozen", frozen(trainOf("", passed)), 2, "trunk は凍結中（issue #9）"},
+		{"the trunk is frozen for the first", frozen(trainOf(passed)), 1, "trunk は凍結中（issue #9）"},
 		{"it left the line", trainOf(passed), 7, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

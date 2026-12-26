@@ -132,3 +132,24 @@ func TestALineCannotControlTheTerminal(t *testing.T) {
 		t.Errorf("Printable changed its input: %+v", line)
 	}
 }
+
+func TestCheckLine(t *testing.T) {
+	const first, tenth = "1-0123456789ab", "10-0123456789ab"
+	for name, tc := range map[string]struct {
+		refs LineRefs
+		old  Line
+		want string
+	}{
+		"a numbered change without a line": {LineRefs{Queued: []string{"0123456789ab", first}}, Line{}, "queue/" + first},
+		"the next number of the old line":  {LineRefs{Queued: []string{tenth}}, Line{Next: 10}, "queue/" + tenth},
+		"a number that the old line gave":  {LineRefs{Queued: []string{tenth}}, Line{Next: 11}, ""},
+		"a change without a number":        {LineRefs{Queued: []string{"0123456789ab"}}, Line{}, ""},
+		"an empty queue":                   {LineRefs{}, Line{}, ""},
+		"a numbered change next to a line": {LineRefs{Commit: "aaa", Queued: []string{first}}, Line{}, ""},
+	} {
+		err := tc.refs.CheckLine(tc.old, "queue/")
+		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want one with %q", name, err, tc.want)
+		}
+	}
+}
