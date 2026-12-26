@@ -202,8 +202,10 @@ func (l Line) Ask(c LineChange, plans []ApprovalPlan) Line {
 
 // Stop records that an attempt of the run of c stopped without a result, and that its author was told so.
 func (l Line) Stop(c LineChange, in RunAttempt) Line {
-	l = l.Report(c.Number, c.SHA, ResultNone)
-	return l.write(c.Number, c.SHA, ResultNone.words(), func(c *LineChange) { c.StoppedIn = &in })
+	return l.write(c.Number, c.SHA, ResultNone.words(), func(c *LineChange) {
+		c.report(ResultNone, nil)
+		c.StoppedIn = &in
+	})
 }
 
 // Pass records that c passed in run, unless another run told that before. The number of the run also keeps two runs that write at the

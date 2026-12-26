@@ -26,6 +26,7 @@ func TestTheTitleTellsWhatHappened(t *testing.T) {
 		"passed":                   {checked(ResultPassed), "変更 1: 検査に通った"},
 		"failed":                   {checked(ResultFailed), "変更 1: 検査に落ちた"},
 		"no result":                {checked(ResultNone), "変更 1: 検査が結果を出さずに止まった"},
+		"stopped":                  {untitled(trainOf("")).Stop(LineChange{Number: 1, SHA: "c1"}, RunAttempt{Run: 7, Attempt: 1}), "変更 1: 検査が結果を出さずに止まった"},
 		"asked":                    {untitled(trainOf("")).Ask(LineChange{Number: 1, SHA: "c1"}, []ApprovalPlan{{SHA: "c1"}}), "変更 1: 人の承認を待つ"},
 		"approved in part":         {untitled(trainOf(ResultAsked)).NoteApprovals(LineChange{Number: 1, SHA: "c1"}, []CommitApproval{{SHA: "c1", Requested: true}}), "変更 1: 承認を待つコミットが変わった"},
 		"checked again":            {untitled(trainOf(ResultNone)).Report(1, "c1", ""), "変更 1: 検査をやり直す"},
