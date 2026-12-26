@@ -38,6 +38,8 @@ func TestDecideGuardReadsAScriptThatTheCommandWrites(t *testing.T) {
 		{`echo 'git push origin "x" --force' > a.sh; chmod +x a.sh; ./a.sh`, DecisionBlock},
 		{`cd /tmp; echo 'git push origin "x" --force' > a.sh; cd /repo; bash ../tmp/a.sh`, DecisionBlock},
 		{`echo 'git push origin "x" --force' | tee /tmp/a.sh; . /tmp/a.sh`, DecisionBlock},
+		{`echo 'rm .githooks/x' > a.sh; echo ls | tee -a a.sh; bash a.sh`, DecisionAsk},
+		{`echo 'rm .githooks/x' > a.sh; echo ls | tee --append a.sh; bash a.sh`, DecisionAsk},
 		{`echo 'git push origin "x" --force' > /tmp/a.sh; cp /tmp/a.sh /tmp/b.sh; source /tmp/b.sh`, DecisionBlock},
 		{`echo 'git push origin "x" --force' > /tmp/a.sh; mv /tmp/a.sh /tmp/b; bash /tmp/b/a.sh`, DecisionBlock},
 		{`echo 'git push origin "x" $1' > /tmp/a.sh; bash /tmp/a.sh --force`, DecisionBlock},

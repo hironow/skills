@@ -117,6 +117,8 @@ func TestDecideGuardReadsRareSyntax(t *testing.T) {
 		{`echo "a\n"; v="b[$(ls .githooks)]"`, DecisionAllow},
 		{`a=--force; git push origin x "${!a@}"`, DecisionAllow},
 		{`export "d=x"; rm "$d.githooks/pre-push"`, DecisionAllow},
+		{`d=x; export d; rm "$d.githooks/pre-push"`, DecisionAllow},
+		{`d=x; readonly d; rm "$d.githooks/pre-push"`, DecisionAllow},
 		{`declare +r d=.githooks; d=docs; rm "$d/a"; ls .githooks`, DecisionAllow},
 		{`f() { rm "$1"; }; declare -x a=b; node a.js; ls .githooks`, DecisionAllow},
 		{"a=x; bash <<-E\n\tcat <<X\n\tsee .githooks $a\n\tX\n\tE", DecisionAllow},

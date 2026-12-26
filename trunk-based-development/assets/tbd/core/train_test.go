@@ -476,6 +476,9 @@ func TestTheRunThatPassedFirstAsksForDesignation(t *testing.T) {
 	if again.AsksForDesignation(7, again.Changes[0], "moved") {
 		t.Error("a run asks for a commit that is not on the trunk")
 	}
+	if retried := again.Report(1, "c1", ResultFailed).Pass(c, 9); retried.Changes[0].Result != ResultPassed {
+		t.Errorf("a run that passed after a failed attempt says nothing: %+v", retried.Changes[0])
+	}
 
 	now := again.Restack(Move{Change: again.Changes[0], Onto: "moved", Alone: true}, "n1", ReasonTrunkMoved, true, nil).Line
 	if got := now.Changes[0]; got.PassedIn != 0 {

@@ -90,6 +90,10 @@ func TestDecideGuardKnowsTheVariablesThatNameNoProgram(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`GIT_AUTHOR_DATE=2026-01-01 git commit -m "why git merge is refused"`, DecisionAllow},
 		{`export GIT_TERMINAL_PROMPT=0; git commit -m "why git merge is refused"`, DecisionAllow},
+		{`timeout -s KILL 60 grep -rn 'git merge x' docs`, DecisionAllow},
+		{`timeout -k 5 60 grep -rn 'git merge x' docs`, DecisionAllow},
+		{`git branch --sort committerdate`, DecisionAllow},
+		{`git branch --format '%(refname)'`, DecisionAllow},
 		{`GH_REPO=o/r gh issue comment 1 --body "git merge is refused"`, DecisionAllow},
 		{`GH_TOKEN=x gh issue create --title t --body "git merge is refused"`, DecisionAllow},
 		{`GIT_EDITOR=true git commit --amend -m "why git merge is refused"`, DecisionAllow},

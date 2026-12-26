@@ -167,6 +167,8 @@ func TestDecideGuardKnowsWhatFdReaches(t *testing.T) {
 		{`fd -H -e md -x sed -i s/a/b/`, DecisionAllow},
 		{`fd . .githooks -x cat`, DecisionAllow},
 		{`fd -H pre-push`, DecisionAllow},
+		{`fd -H -t d pre-push -X rm`, DecisionAllow},
+		{`fd -H --type directory pre-push -X rm`, DecisionAllow},
 
 		{`fd a "$d" -x cat; ls .githooks`, DecisionAllow},
 	})
