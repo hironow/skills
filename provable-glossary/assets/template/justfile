@@ -288,7 +288,8 @@ model-checks:
     for file in Spec/*.qnt; do
       checks+=("passes${tab}types${tab}$file")
     done
-    while IFS=' ' read -r file main; do
+    # read fails at the end of the file, also when it has just read a last line that no newline ends.
+    while IFS=' ' read -r file main || [[ -n "$file" ]]; do
       [[ -z "$file" || "$file" == \#* ]] && continue
       checks+=("passes${tab}script${tab}$file${tab}$main")
     done < Spec/tests.txt
@@ -456,7 +457,7 @@ migration-check:
     ids="$(lake exe claims terms)"
     fail=0
     total=0
-    while IFS=$'\t' read -r term _rest; do
+    while IFS=$'\t' read -r term _rest || [[ -n "$term" ]]; do
       [[ -z "$term" || "$term" == "term" ]] && continue
       total=$((total + 1))
       row="$(awk -F'\t' -v t="$term" '$1 == t' migration/mapping.tsv | head -1)"
