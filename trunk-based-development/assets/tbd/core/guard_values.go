@@ -273,8 +273,11 @@ func (s *evalState) addValue(name string, fields []string) {
 		fields = []string{""}
 	}
 	s.noteHooksSwitch(name + "=" + strings.Join(fields, " "))
-	if holdsShellCode(name) {
+	switch {
+	case holdsShellCode(name):
 		s.judgeTool(strings.Join(fields, " "))
+	case name == "BASH_ENV" || name == "ENV":
+		s.runFile(Word{Value: strings.Join(fields, " ")}, nil, false)
 	}
 	s.releases = s.releases || (name == "TBD_ADMIN_LAND" || name == "TBD_RELEASE_MANAGER") && strings.Join(fields, "") != ""
 	s.keepValue(name, fields)

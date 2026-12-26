@@ -272,6 +272,9 @@ func (s *evalState) judgeShell(args []Word) {
 			return
 		case v == "--rcfile" || v == "--init-file":
 			valueNext = true
+			for _, file := range args[i+1 : min(i+2, len(args))] {
+				s.runFile(file, nil, false)
+			}
 		case strings.HasPrefix(v, "--"):
 		case len(v) >= 2 && v[0] == '-' && strings.ContainsAny(v[1:], "cs"):
 			if code == nil && s.judgeInputCode(args[i+1:]) {

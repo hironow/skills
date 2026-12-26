@@ -50,6 +50,21 @@ func TestDecideGuardReadsTheShellCodeThatAProgramRuns(t *testing.T) {
 	})
 }
 
+func TestDecideGuardReadsTheStartFilesOfAShell(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`echo 'rm .githooks/x' > f; BASH_ENV=f bash -c ls`, DecisionAsk},
+		{`echo 'git merge x' > f; export BASH_ENV=f; ./run`, DecisionBlock},
+		{`echo 'rm .githooks/x' > f; ENV=f dash -ic ls`, DecisionAsk},
+		{`echo 'rm .githooks/x' > f; bash -i --rcfile f -c ls`, DecisionAsk},
+		{`echo 'rm .githooks/x' > f; bash --init-file f -ic ls`, DecisionAsk},
+
+		{`BASH_ENV=f bash -c 'ls .githooks'`, DecisionAllow},
+		{`ENV=test ./run; ls .githooks`, DecisionAllow},
+		{`bash -i --rcfile f -c 'ls .githooks'`, DecisionAllow},
+		{`bash --rcfile`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardReadsTheToolsThatVariablesAndSettingsName(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`GIT_EDITOR='rm .githooks/pre-push' git commit`, DecisionAsk},
