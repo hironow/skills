@@ -10,25 +10,20 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-// refuseOtherRefs makes the remote accept branches only, as the git proxy of a cloud session does.
-func (r queueLandRepo) refuseOtherRefs(t *testing.T) {
-	t.Helper()
-	writeFile(t, filepath.Join(r.bare, "hooks/pre-receive"), `#!/bin/sh
-while read -r _ _ ref; do
-  case $ref in refs/heads/*) ;; *) echo "push contains a ref outside refs/heads/*: $ref" >&2; exit 1 ;; esac
-done
-`, 0o755)
-}
-
 func TestATerminalPushesOnlyBranches(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
-	tt.refuseOtherRefs(t)
 	sub, err := tt.enterOnce(t)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, tt.errOut)
 	}
-	if got := tt.remoteRef(t, "refs/heads/"+tt.branchOf(sub)); got != sub.SHA {
+	branch := "refs/heads/" + tt.branchOf(sub)
+	for _, refused := range []string{":" + branch, "HEAD:" + core.OldLineRef, "HEAD:refs/tags/x"} {
+		if res, err := gitRun(gitFetchTimeout, tt.dir, "push", "origin", refused); err == nil {
+			t.Errorf("the remote takes %s from a cloud session: %s", refused, res.stderr)
+		}
+	}
+	if got := tt.remoteRef(t, branch); got != sub.SHA {
 		t.Errorf("the queue has %q, want %s", got, sub.SHA)
 	}
 }

@@ -24,11 +24,19 @@ type trainTerminal struct {
 	localBuild *string
 }
 
+// cloudRemote accepts what the git proxy of a cloud session accepts: no push that deletes a branch, or to a ref that is no branch.
+const cloudRemote = "git -c receive.denyDeletes=true -c receive.hideRefs=refs/tbd -c receive.hideRefs=refs/tags receive-pack"
+
+// newTrainTerminal works like a cloud session. The jobs, which may do more, have a worktree of their own.
 func newTrainTerminal(t *testing.T, gh submissionGH, file string, results ...core.Result) trainTerminal {
 	t.Helper()
 	r := newTrainRepo(t, gh, results...)
 	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
 	builds := filepath.Join(t.TempDir(), "builds")
+	r.root = filepath.Join(t.TempDir(), "job")
+	runGitOut(t, r.dir, "worktree", "add", "--quiet", "--detach", r.root)
+	runGitOut(t, r.dir, "config", "extensions.worktreeConfig", "true")
+	runGitOut(t, r.dir, "config", "--worktree", "remote.origin.receivepack", cloudRemote)
 	cfg := *r.cfg
 	cfg.Build.LocalCmd = "echo built >> '" + filepath.ToSlash(builds) + "'"
 	cfg.SensitivePathRes = []*regexp.Regexp{regexp.MustCompile("^guarded/")}

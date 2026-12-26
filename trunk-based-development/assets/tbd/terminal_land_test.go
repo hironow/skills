@@ -17,7 +17,7 @@ func (tt trainTerminal) clone(t *testing.T, name, message string) terminal {
 	t.Helper()
 	c := tt.terminal
 	c.root, c.stdout, c.stderr, c.poll = filepath.Join(t.TempDir(), name), &lockedBuffer{}, &lockedBuffer{}, 250*time.Millisecond
-	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", "--config", "commit.gpgSign=false", tt.bare, c.root)
+	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", "--config", "commit.gpgSign=false", "--config", "remote.origin.receivepack="+cloudRemote, tt.bare, c.root)
 	writeFile(t, filepath.Join(c.root, name+".txt"), name+"\n", 0o644)
 	runGitOut(t, c.root, "add", ".")
 	runGitOut(t, c.root, "commit", "--quiet", "-m", message)
@@ -126,7 +126,7 @@ func TestAnApprovedChangeJoinsTheOthersWhenItComesAgain(t *testing.T) {
 			return
 		}
 		tt.approveCommit(t, sub.SHA)
-		if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Return(sub, core.ReasonConflictBelow, "", state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
+		if _, err := pushWithLine(tt.trainRepo.root, "queue/", state.Commit, state.line.Return(sub, core.ReasonConflictBelow, "", state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -149,7 +149,7 @@ func TestAWithdrawnChangeDoesNotComeAgain(t *testing.T) {
 			submitted++
 			state := tt.state(t)
 			sub := state.line.Changes[0]
-			if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Return(sub, core.ReasonConflictBelow, "", state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
+			if _, err := pushWithLine(tt.trainRepo.root, "queue/", state.Commit, state.line.Return(sub, core.ReasonConflictBelow, "", state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
 				t.Error(err)
 			}
 		case strings.Contains(text, "出し直す"):
