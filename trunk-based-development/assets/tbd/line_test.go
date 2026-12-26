@@ -12,7 +12,7 @@ import (
 )
 
 // testLineRef is where the line is with the queue prefix of the tests.
-const testLineRef = core.LineRef
+const testLineRef = "refs/heads/queue/line"
 
 const lineTestSHA = "0123456789abcdef0123456789abcdef01234567"
 

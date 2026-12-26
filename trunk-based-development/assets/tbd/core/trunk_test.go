@@ -54,6 +54,7 @@ func TestAnAuditFindingNeedsMoreThanTheLimit(t *testing.T) {
 		{"a queue entry of 60 minutes", AuditBranchInput{Name: "queue/a", NowUnix: 60 * 60}, false},
 		{"a queue entry of 61 minutes", AuditBranchInput{Name: "queue/a", NowUnix: 61 * 60}, true},
 		{"a release branch of 90 days", AuditBranchInput{Name: "release/1", NowUnix: 90 * day, HasMergeBase: true, ReleaseMaxAge: 90}, false},
+		{"the branch that keeps the line", AuditBranchInput{Name: "queue/line", NowUnix: 91 * day}, false},
 		{"a release branch of 91 days", AuditBranchInput{Name: "release/1", NowUnix: 91 * day, HasMergeBase: true, ReleaseMaxAge: 90}, true},
 		{"a release branch without a common commit", AuditBranchInput{Name: "release/1", NowUnix: 91 * day, ReleaseMaxAge: 90}, false},
 	} {

@@ -485,7 +485,13 @@ type PrePushDecision struct {
 }
 
 func ClassifyPrePushRef(cfg *Config, ref PrePushRef, adminLand, releaseManager bool) PrePushDecision {
-	if strings.HasPrefix(ref.RemoteRef, "refs/tags/") || ref.RemoteRef == LineRef {
+	if strings.HasPrefix(ref.RemoteRef, "refs/tags/") {
+		return PrePushDecision{Action: PrePushSkip}
+	}
+	if line := LineBranch(cfg.QueuePrefix); ref.RemoteRef == "refs/heads/"+line {
+		if IsZeroSHA(ref.LocalSHA) {
+			return PrePushDecision{Action: PrePushReject, Reason: line + " は列の状態なので削除できない"}
+		}
 		return PrePushDecision{Action: PrePushSkip}
 	}
 	queueHead := "refs/heads/" + cfg.QueuePrefix

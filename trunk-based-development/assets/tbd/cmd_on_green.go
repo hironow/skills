@@ -42,6 +42,9 @@ func runOnGreen(args []string, stdout, stderr io.Writer) int {
 	default:
 		fmt.Fprintf(stdout, "last-green -> %s\n", short)
 	}
+	if err := retireOldLine(root); err != nil { // the next run tries again
+		fmt.Fprintf(stderr, "! TBD: 前の版の列を閉じられなかった: %v\n", err)
+	}
 
 	slug, err := resolveRepoSlug(root)
 	if err != nil {

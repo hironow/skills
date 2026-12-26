@@ -19,7 +19,7 @@ import (
 const lineWriteTries = 30
 
 var (
-	errLineMoved   = errors.New("another change wrote " + core.LineRef + " first")
+	errLineMoved   = errors.New("another change wrote the line first")
 	errPushRefused = errors.New("push が拒否された")
 )
 
@@ -30,19 +30,29 @@ type lineState struct {
 }
 
 func readLine(root, queuePrefix string) (lineState, error) {
-	res, err := gitRun(gitFetchTimeout, root, "ls-remote", "origin", core.LineRef, "refs/heads/*")
+	res, err := gitRun(gitFetchTimeout, root, "ls-remote", "origin", core.OldLineRef, "refs/heads/*")
 	if err != nil {
 		return lineState{}, gitFailure("ls-remote", res, err)
 	}
 	state := lineState{LineRefs: core.ParseLineRefs(string(res.stdout), queuePrefix), line: core.NewLine()}
-	if state.Commit == "" {
-		return state, nil
+	switch {
+	case state.Commit != "":
+		if state.line, err = showLine(root, state.Commit, lineRef(queuePrefix)); err != nil {
+			return lineState{}, err
+		}
+		return state, state.line.CheckVersion()
+	case state.Old != "":
+		old, err := showLine(root, state.Old, core.OldLineRef)
+		if err != nil {
+			return lineState{}, err
+		}
+		state.line, err = old.Successor()
+		return state, err
 	}
-	if state.line, err = showLine(root, state.Commit, core.LineRef); err != nil {
-		return lineState{}, err
-	}
-	return state, state.line.CheckVersion()
+	return state, nil
 }
+
+func lineRef(queuePrefix string) string { return "refs/heads/" + core.LineBranch(queuePrefix) }
 
 // showLine reads the line of a commit that ref had on the remote.
 func showLine(root, commit, ref string) (core.Line, error) {
@@ -62,6 +72,34 @@ func showLine(root, commit, ref string) (core.Line, error) {
 		return core.Line{}, fmt.Errorf("%s: %w", ref, err)
 	}
 	return line, nil
+}
+
+// retireOldLine stops the tbd before this one from writing its line. It runs when the trunk has this tbd, because until then the
+// jobs of the trunk still need that line.
+func retireOldLine(root string) error {
+	res, err := gitRun(gitFetchTimeout, root, "ls-remote", "origin", core.OldLineRef)
+	if err != nil {
+		return gitFailure("ls-remote", res, err)
+	}
+	commit := core.ParseLineRefs(string(res.stdout), "").Old
+	if commit == "" {
+		return nil
+	}
+	old, err := showLine(root, commit, core.OldLineRef)
+	if err != nil {
+		return err
+	}
+	retired, ok := old.Retire()
+	if !ok {
+		return nil
+	}
+	if commit, err = commitLine(root, commit, retired); err != nil {
+		return err
+	}
+	if res, err := gitRun(gitFetchTimeout, root, "push", "--no-verify", "--quiet", "origin", commit+":"+core.OldLineRef); err != nil {
+		return gitFailure("push "+core.OldLineRef, res, err)
+	}
+	return nil
 }
 
 // updateLine writes what change makes of the line, and computes it again when somebody else wrote meanwhile.
@@ -89,31 +127,31 @@ func pushLine(root, queuePrefix string, from lineState, line core.Line) (commit 
 	if err != nil {
 		return "", err
 	}
-	res, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", commit+":"+core.LineRef)
+	res, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", commit+":"+lineRef(queuePrefix))
 	if err == nil {
 		return commit, nil
 	}
 	if now, readErr := readLine(root, queuePrefix); readErr == nil && now.Commit != from.Commit {
 		return "", errLineMoved
 	}
-	return "", gitFailure("push "+core.LineRef, res, err)
+	return "", gitFailure("push "+lineRef(queuePrefix), res, err)
 }
 
 // pushWithLine pushes refs and the line that follows from. Either all of them move, or none. It leaves out the pre-push hook,
 // which knows only the commit that is checked out: terminal.check does the same checks before.
-func pushWithLine(root, from string, line core.Line, refs ...string) (output string, err error) {
+func pushWithLine(root, queuePrefix, from string, line core.Line, refs ...string) (output string, err error) {
 	commit, err := commitLine(root, from, line)
 	if err != nil {
 		return err.Error() + "\n", err
 	}
-	res, err := gitRun(gitFetchTimeout, root, append([]string{"push", "--no-verify", "--quiet", "--atomic", "origin", commit + ":" + core.LineRef}, refs...)...)
+	res, err := gitRun(gitFetchTimeout, root, append([]string{"push", "--no-verify", "--quiet", "--atomic", "origin", commit + ":" + lineRef(queuePrefix)}, refs...)...)
 	return string(res.stdout) + string(res.stderr), err
 }
 
 // pushMove is pushWithLine for a move that was decided on state. The error is errLineMoved when the line or a branch is
 // something else by now, and errPushRefused when it is not.
 func pushMove(root, queuePrefix string, state lineState, line core.Line, refs ...string) (output string, err error) {
-	output, err = pushWithLine(root, state.Commit, line, refs...)
+	output, err = pushWithLine(root, queuePrefix, state.Commit, line, refs...)
 	if err == nil {
 		return output, nil
 	}
@@ -128,7 +166,8 @@ func pushMove(root, queuePrefix string, state lineState, line core.Line, refs ..
 	}
 }
 
-// commitLine writes a commit that follows parent, so that a push of it is refused once parent is not the latest.
+// commitLine writes a commit that follows parent, so that a push of it is refused once parent is not the latest. It has no files:
+// GitHub reads the workflows of a push from its commit, so a push of the line starts none.
 func commitLine(root, parent string, line core.Line) (string, error) {
 	message, err := json.MarshalIndent(line, "", "  ")
 	if err != nil {

@@ -100,7 +100,7 @@ func (s settler) requeueApproved(body string, issue int) int {
 		}
 		return core.ExitOK
 	}
-	refs, err := s.gh.matchingHeadRefs(s.slug, s.cfg.QueuePrefix)
+	refs, err := s.queueHeads()
 	if err != nil {
 		fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
@@ -186,7 +186,7 @@ func (s settler) requeueCompleted(runID int64, attempt int) int {
 // requeueAnnounced handles a commit status, which only announces that the external check has ended. Anyone who can push
 // can write one, so the check itself is read again.
 func (s settler) requeueAnnounced(sha string) int {
-	refs, err := s.gh.matchingHeadRefs(s.slug, s.cfg.QueuePrefix)
+	refs, err := s.queueHeads()
 	if err != nil {
 		fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation

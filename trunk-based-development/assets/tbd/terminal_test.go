@@ -60,7 +60,7 @@ func (tt trainTerminal) conflictOnQueue(t *testing.T) string {
 	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", head)
 	line, c, _ := state.line.Join("another", "w", 0)
 	line = line.Stack(c.Number, core.Submission{SHA: sha, Base: below, Wording: "w"})
-	if out, err := pushWithLine(tt.dir, state.Commit, line, sha+":refs/heads/queue/"+core.SubmissionName(c.Number, sha)); err != nil {
+	if out, err := pushWithLine(tt.dir, "queue/", state.Commit, line, sha+":refs/heads/queue/"+core.SubmissionName(c.Number, sha)); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	return sha
@@ -99,7 +99,7 @@ func TestTheTerminalThatLosesPushesNoBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(string(pushed), "refs/heads/queue/"); got != 1 {
+	if got := strings.Count(string(pushed), "refs/heads/queue/2-"); got != 1 {
 		t.Errorf("pushed %d queue branches, want only the one that got a place:\n%s", got, pushed)
 	}
 }

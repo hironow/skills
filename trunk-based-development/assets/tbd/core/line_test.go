@@ -43,8 +43,8 @@ func TestReadableLine(t *testing.T) {
 
 func TestParseLineRefs(t *testing.T) {
 	const queued = "1-0123456789ab"
-	got := ParseLineRefs("aaa\trefs/heads/main\nbbb\t"+LineRef+"\nccc\trefs/heads/queue/"+queued+"\nddd\trefs/tags/v1\n", "queue/")
-	want := LineRefs{Commit: "bbb", Heads: map[string]string{"main": "aaa", "queue/" + queued: "ccc"}, Queued: []string{queued}}
+	got := ParseLineRefs("aaa\trefs/heads/main\neee\t"+OldLineRef+"\nbbb\trefs/heads/queue/line\nccc\trefs/heads/queue/"+queued+"\nddd\trefs/tags/v1\n", "queue/")
+	want := LineRefs{Commit: "bbb", Heads: map[string]string{"main": "aaa", "queue/line": "bbb", "queue/" + queued: "ccc"}, Queued: []string{queued}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -53,6 +53,37 @@ func TestParseLineRefs(t *testing.T) {
 	}
 	if err := got.CheckTrunk("master"); err == nil || !strings.Contains(err.Error(), "master") {
 		t.Errorf("err = %v, want one that names the missing trunk", err)
+	}
+}
+
+func TestParseLineRefsBeforeTheLineIsABranch(t *testing.T) {
+	got := ParseLineRefs("aaa\trefs/heads/main\neee\t"+OldLineRef+"\n", "queue/")
+	if want := (LineRefs{Old: "eee", Heads: map[string]string{"main": "aaa"}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestTheSuccessorOfAnOldLine(t *testing.T) {
+	old := NewLine()
+	old, _, _ = old.Join("p", "w", start)
+	old.Freeze, old.LastCommand = &Freeze{Issue: 9}, 5
+	want := Line{Version: LineVersion, Next: 2, Freeze: old.Freeze, LastCommand: 5}
+	retired, ok := old.Retire()
+	if !ok || retired.CheckVersion() == nil {
+		t.Errorf("an older tbd can still read %+v", retired)
+	}
+	if _, again := retired.Retire(); again {
+		t.Error("retired twice")
+	}
+	for name, l := range map[string]Line{"in use": old, "retired": retired} {
+		if got, err := l.Successor(); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, %v, want %+v", name, got, err, want)
+		}
+	}
+	for _, version := range []int{LineVersion - 1, retiredVersion + 1} {
+		if _, err := (Line{Version: version}).Successor(); err == nil {
+			t.Errorf("version %d is not known", version)
+		}
 	}
 }
 

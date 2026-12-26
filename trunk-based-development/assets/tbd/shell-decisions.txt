@@ -524,7 +524,11 @@ line.go	readLine	state.line.CheckVersion()	pingpong	pingpong: ParseLineRefs find
 line.go	pushLine	reflect.DeepEqual(from.line, line)	branch	I/O guard: writes nothing when the core changed nothing
 line.go	pushLine	now.Commit != from.Commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	pushLine	readErr == nil && now.Commit != from.Commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
-line.go	readLine	state.Commit == ""	branch	git adapter: the ref does not exist before the first change
+line.go	readLine	state.Commit != ""	branch	git adapter: ParseLineRefs says which ref has the line, and that one is fetched
+line.go	readLine	state.Old != ""	branch	git adapter: ParseLineRefs says which ref has the line, and that one is fetched
+line.go	readLine	old.Successor()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; Successor makes the first line of the branch from what was read
+line.go	retireOldLine	commit == ""	branch	git adapter: the ref does not exist in a repository that never had tbd 0.1.0-rc.4
+line.go	retireOldLine	old.Retire()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; Retire judges what was read from it
 line.go	pushMove	!reflect.DeepEqual(latest.LineRefs, state.LineRefs)	branch	I/O race check: tells a push that lost against another writer from a push that a rule refused
 main.go	run	len(args) == 0	branch	CLI usage: prints usage and returns ExitConfigError when invoked with no subcommand
 main.go	run	ok	branch	CLI dispatch: returns immediately when runCICommand handled the subcommand
@@ -538,6 +542,7 @@ ordered_json.go	writeJSONValue	i > 0	branch	JSON adapter: writes a comma between
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the members of an object
 ordered_json.go	writeJSONValue	if i > 0	nesting	JSON adapter: writes a comma between the items of an array
 settings.go	inspectClaudeSettings	canonicalJSON(gotRaw) != canonicalJSON(tmplRaw)	branch	JSON adapter: marks .claude/settings.json as FITTED when its canonicalized JSON differs from the default template
+settle.go	settler.queueHeads	r.Ref == lineRef(s.cfg.QueuePrefix)	branch	GitHub adapter: core.LineBranch names the one branch under the queue prefix that is no entry
 settle.go	settler.cancel	r.ID == 0	branch	gh adapter: starts the run when the queue entry has none yet
 settle.go	settler.cancel	r.ID == 0 || r.ID == s.job	branch	I/O guard: only a run that exists and is not this one can be cancelled
 settle.go	settler.cancel	r.ID == 0 || r.ID == s.job || r.Status == "completed"	branch	I/O guard: only a run that goes on and is not this one can be cancelled

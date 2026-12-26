@@ -126,7 +126,7 @@ func TestAnApprovedChangeJoinsTheOthersWhenItComesAgain(t *testing.T) {
 			return
 		}
 		tt.approveCommit(t, sub.SHA)
-		if _, err := pushWithLine(tt.dir, state.Commit, state.line.Drop(sub, state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
+		if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Drop(sub, state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
 			t.Error(err)
 		}
 	})

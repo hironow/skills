@@ -72,7 +72,7 @@ func TestLandNumbered(t *testing.T) {
 			line := core.NewLine()
 			line, _, _ = line.Join("p1", "w", 0)
 			line = line.Stack(1, core.Submission{SHA: r.other, Base: r.base})
-			if out, err := pushWithLine(r.dir, r.state(t).Commit, line, ":heads/"+r.queueBranch(1), r.other+":refs/heads/queue/"+core.SubmissionName(1, r.other)); err != nil {
+			if out, err := pushWithLine(r.dir, "queue/", r.state(t).Commit, line, ":heads/"+r.queueBranch(1), r.other+":refs/heads/queue/"+core.SubmissionName(1, r.other)); err != nil {
 				t.Fatalf("%v: %s", err, out)
 			}
 		}, left: []int{1}},

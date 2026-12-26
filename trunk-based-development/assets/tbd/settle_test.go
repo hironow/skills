@@ -74,7 +74,7 @@ func (m *madeTrain) queue(t *testing.T, from queueLandRepo, results []core.Resul
 		shas, refs = append(shas, sha), append(refs, sha+":refs/heads/queue/"+core.SubmissionName(n, sha))
 	}
 	if len(results) > 0 {
-		if out, err := pushWithLine(r.dir, "", line, refs...); err != nil {
+		if out, err := pushWithLine(r.dir, "queue/", "", line, refs...); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}

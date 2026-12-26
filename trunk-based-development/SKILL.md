@@ -88,7 +88,7 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
    - Rebases onto `origin/main`, runs the checks of the `pre-push` hook (policy, red gate, local build), pushes to `queue/<number>-<sha>`, and waits until the change is on the trunk.
    - **The merge train.** The change goes on top of the changes that wait already, and CI checks all of them at the same time. They land from the bottom up; a failure counts only when everything below has landed. When a change below is rejected or withdrawn, `tbd land` submits yours again under the same number, as often as needed. The working tree stays on `origin/main`.
    - A change that conflicts with one below it waits until that one has landed or left. `--no-wait` ends with `1` then; otherwise it returns after the push, and a commit comment says when the change has to be landed again.
-   - To withdraw a change, delete the queue branch that `tbd land` printed. The state is kept in the ref `refs/tbd/line`: never write or delete it by hand.
+   - To withdraw a change, delete the queue branch that `tbd land` printed. The branch `queue/line` keeps the state of the queue and is no change: never write or delete it by hand.
    - With an external check, `tbd land` goes on waiting for its result; when none comes in time, it ends with `4`.
    - On a rebase conflict, understand both changes, resolve, re-run the build, and re-review the combined diff.
    - Exit codes:
@@ -238,6 +238,8 @@ bash .tbd/bin/tbd drift [--runs-on '<label>'] [--light-runs-on '<label>']
 - Exit `0`: matches embedded templates (`TBD-DRIFT-SET` and `TBD-DRIFT-FITTED` lines list allowed per-repo overrides).
 - Exit `1`: drift found (`TBD-DRIFT-CHANGED`, `TBD-DRIFT-MISSING`, `TBD-DRIFT-EXTRA`, or `TBD-DRIFT-OUTDATED`). Fix managed files or register repo-owned scripts in `repo_files` in `.tbd/config.yaml`, then re-run. `<workflow>:actions/checkout` means that a step of a managed workflow, also in a job that the repository added, does not use the `actions/checkout` that `.tbd/tbd.lock` pins: write the lock's commit and version there. `gh` and `actions/checkout` move only with a newer release of `tbd`; never edit the lock.
 - Exit `2`: comparison could not run.
+
+**From `0.1.0-rc.4`.** That version keeps the state of the queue in the ref `refs/tbd/line`, which a git proxy that lets only branches through refuses (Claude Code on the web has one). Later versions keep it in the branch `queue/line`, and the first `tbd land` takes over the numbers and a freeze. The changes that `0.1.0-rc.4` has in the queue stay with it; land the ones that are left again after the upgrade. When the trunk has the new version, `tbd on-green` closes the old ref, and `0.1.0-rc.4` then says that `tbd` has to be updated.
 
 ### CLI subcommands and workflow layers
 

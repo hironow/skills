@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,6 +78,12 @@ func (s settler) read() (state lineState, line core.Line, now int64, err error) 
 	at := time.Now()
 	commands, err := s.gh.freezeCommands(s.slug, at.Add(-commandMemory), s.cfg.Policy.AgentLogins)
 	return state, state.line.Obey(commands), at.Unix(), err
+}
+
+// queueHeads returns the branches in the queue as GitHub knows them, without the one that keeps the line.
+func (s settler) queueHeads() ([]ghMatchingRef, error) {
+	refs, err := s.gh.matchingHeadRefs(s.slug, s.cfg.QueuePrefix)
+	return slices.DeleteFunc(refs, func(r ghMatchingRef) bool { return r.Ref == lineRef(s.cfg.QueuePrefix) }), err
 }
 
 func (s settler) readState() (lineState, error) {

@@ -161,6 +161,8 @@ type AuditBranchInput struct {
 func ClassifyAuditBranch(cfg *Config, in AuditBranchInput) (string, bool) {
 	ageMin := (in.NowUnix - in.CommitTS) / 60
 	switch {
+	case in.Name == LineBranch(cfg.QueuePrefix):
+		return "", false
 	case strings.HasPrefix(in.Name, cfg.QueuePrefix):
 		if ageMin > 60 {
 			hint := "承認待ちなら /tbd approve <sha>"

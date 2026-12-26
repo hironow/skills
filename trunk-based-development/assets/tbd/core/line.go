@@ -8,15 +8,20 @@ import (
 )
 
 const (
-	LineRef     = "refs/tbd/line"
+	// OldLineRef is where tbd 0.1.0-rc.4 keeps the line. A git proxy that lets only branches through refuses it.
+	OldLineRef  = "refs/tbd/line"
 	LineVersion = 2
+	// retiredVersion stops every tbd that still writes to OldLineRef.
+	retiredVersion = LineVersion + 1
+
+	lineName = "line"
 
 	forgetAfter = 30 * 24 * 60 * 60
 	// leaseTime is longer than a push takes, and short enough to wait for a terminal that died.
 	leaseTime = 20
 )
 
-// Line holds every change that has a number, the submitted ones in the order in which they were submitted. Its JSON is the message of a commit on LineRef.
+// Line holds every change that has a number, the submitted ones in the order in which they were submitted. Its JSON is the message of a commit on LineBranch.
 type Line struct {
 	Version int          `json:"version"`
 	Next    int          `json:"next"`
@@ -60,6 +65,9 @@ const (
 	JoinTaken
 )
 
+// LineBranch is the branch that keeps the line. The rules that let queue branches in let it in too.
+func LineBranch(queuePrefix string) string { return queuePrefix + lineName }
+
 func NewLine() Line { return Line{Version: LineVersion, Next: 1} }
 
 func (l Line) Lend(number int, now int64) Line {
@@ -74,16 +82,40 @@ func (l Line) IsLeased(number int, now int64) bool {
 
 func (l Line) CheckVersion() error {
 	if l.Version != LineVersion {
-		return fmt.Errorf("%s の形式が version %d で、この tbd は version %d しか読めない。tbd を更新する", LineRef, l.Version, LineVersion)
+		return fmt.Errorf("列の形式が version %d で、この tbd は version %d しか読めない。tbd を更新する", l.Version, LineVersion)
 	}
 	return nil
 }
 
-// LineRefs is what git ls-remote says about LineRef and the branches.
+// Successor is the first line on LineBranch when l is on OldLineRef. It leaves the changes behind: the tbd that submitted them
+// still lands them from the old line, and a change that both lines had would look withdrawn to one when the other lands it.
+func (l Line) Successor() (Line, error) {
+	if l.Version != retiredVersion {
+		if err := l.CheckVersion(); err != nil {
+			return Line{}, err
+		}
+	}
+	next := NewLine()
+	next.Next, next.Freeze, next.LastCommand = l.Next, l.Freeze, l.LastCommand
+	return next, nil
+}
+
+// Retire returns the line to leave on OldLineRef, and false when an older tbd cannot write there any more.
+func (l Line) Retire() (Line, bool) {
+	if l.Version != LineVersion {
+		return l, false
+	}
+	l.Version = retiredVersion
+	return l, true
+}
+
+// LineRefs is what git ls-remote says about OldLineRef and the branches.
 type LineRefs struct {
-	// Commit is on LineRef, and Heads has the commit of every branch.
+	// Commit is on LineBranch, and Heads has the commit of every branch.
 	Commit string
-	Heads  map[string]string
+	// Old is the commit on OldLineRef. It is empty as soon as there is a Commit.
+	Old   string
+	Heads map[string]string
 	// Queued has the names of the queue branches without the prefix.
 	Queued []string
 }
@@ -94,14 +126,17 @@ func ParseLineRefs(lsRemote, queuePrefix string) LineRefs {
 		sha, ref, _ := strings.Cut(row, "\t")
 		branch, isBranch := strings.CutPrefix(ref, "refs/heads/")
 		switch {
-		case ref == LineRef:
-			refs.Commit = sha
+		case ref == OldLineRef:
+			refs.Old = sha
 		case isBranch:
 			refs.Heads[branch] = sha
-			if name, ok := strings.CutPrefix(branch, queuePrefix); ok {
+			if name, ok := strings.CutPrefix(branch, queuePrefix); ok && name != lineName {
 				refs.Queued = append(refs.Queued, name)
 			}
 		}
+	}
+	if refs.Commit = refs.Heads[LineBranch(queuePrefix)]; refs.Commit != "" {
+		refs.Old = ""
 	}
 	return refs
 }

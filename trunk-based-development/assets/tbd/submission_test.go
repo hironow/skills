@@ -142,7 +142,7 @@ var queueGH = newFakeGH("queue", func(c ghCall) {
 		}
 	case strings.HasSuffix(endpoint, "/rerun-failed-jobs"):
 		if remote, err := os.ReadFile(c.file("no-rerun")); err == nil {
-			_ = exec.Command("git", "--git-dir", string(remote), "update-ref", "refs/tbd/line", "refs/tbd/meanwhile").Run()
+			_ = exec.Command("git", "--git-dir", string(remote), "update-ref", "refs/heads/queue/line", "refs/tbd/meanwhile").Run()
 			os.Exit(1)
 		}
 		fmt.Print("{}")

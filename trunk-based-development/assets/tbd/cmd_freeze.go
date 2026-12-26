@@ -56,7 +56,7 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 // landUnnumberedAfterFreeze lands the commits without a place in the line whose checks have passed. Their runs can have read the
 // line while the freeze stood, also a run that is about to end.
 func (s settler) landUnnumberedAfterFreeze(line core.Line) error {
-	refs, err := s.gh.matchingHeadRefs(s.slug, s.cfg.QueuePrefix)
+	refs, err := s.queueHeads()
 	for _, r := range refs {
 		branch, sha := strings.TrimPrefix(r.Ref, "refs/heads/"), r.Object.SHA
 		if !line.FreesUnnumbered(s.changeOf(branch, sha)) {
