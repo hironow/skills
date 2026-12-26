@@ -204,7 +204,7 @@
 | リリース | `release` | version | tbd の 1 つの版。OS と CPU ごとの tbd と、それを固定する lock からなる。 |  |  |
 | 外から取る物 | `external` | version | リポジトリで tbd が動くのに要るが、リリースには入っていない物。gh と actions/checkout。 | リリース |  |
 | lock | `lock` | version | リポジトリが使うリリースとその tbd の sha256、外から取る物の版とハッシュを書いたファイル (.tbd/tbd.lock)。リリースが作り、人は直さない。 | リリース, 外から取る物 |  |
-| 入口の script | `shim` | version | lock が示す tbd を取り、sha256 が合う時だけ動かす script (.tbd/bin/tbd)。 | lock |  |
+| 入口の script | `shim` | version | 同じ .tbd/ にある lock が示す tbd を取り、sha256 が合う時だけ動かす script (.tbd/bin/tbd)。 | lock |  |
 | 雛形 | `template` | version | リリースがリポジトリに置くファイルの元。tbd の中にある。 | リリース | 入口の script |
 | リポジトリ自身の変更 | `ownChange` | version | リポジトリのファイルが、使っているリリースの雛形と違うこと。 | 雛形 |  |
 | drift | `drift` | version | リポジトリの部品が、lock が示すリリースと合わないこと。リポジトリに合わせて直してよい部品の違いは、数えるだけで不合格にしない。 | lock, 雛形 | リポジトリ自身の変更 |
@@ -224,4 +224,6 @@
 | 証明済み | 使っているリリースの雛形とリポジトリの workflow の両方を lock の SHA にそろえて比べ、そろえた内容を書くなら、lock と違う SHA は残らず、直していないファイルは新しい雛形になり、直したファイルは、そのまま残るか、両方の変更を合わせるか、競合になる | 版上げ, 外から取る物, リポジトリ自身の変更, 雛形, lock, 競合 | Lean: `Glossary.TbdRelease.aligning_both_leaves_one_pin` |
 | 反例あり | lock の項目が増える版上げで、lock と入口の script を別の commit に分けても、順番を選べば、どの commit でも tbd は動く | 版上げ, lock, 入口の script | Lean (否定を証明): `Glossary.TbdRelease.no_order_keeps_every_commit_running` |
 | 証明済み | lock と入口の script を 1 つの commit で替えるなら、lock の項目が増えても、どの commit でも tbd は動く | 版上げ, lock, 入口の script | Lean: `Glossary.TbdRelease.one_commit_keeps_running` |
+| 反例あり | 入口の script が、いま居るフォルダの lock を読んでも、別のリリースを使う worktree で tbd は動く | lock, 入口の script, リリース | Lean (否定を証明): `Glossary.TbdRelease.reading_the_lock_here_stops_in_another_release` |
+| 証明済み | 入口の script が、同じ .tbd/ にある lock を読むなら、どのフォルダに居て動かしても tbd は動く | lock, 入口の script, リリース | Lean: `Glossary.TbdRelease.reading_its_own_lock_runs_anywhere` |
 

@@ -242,6 +242,50 @@ func TestShimTBDContract(t *testing.T) {
 	testShimDownloadsAndVerify(t, repo, payloadPath, payloadSHA, runShim)
 	testShimInvalidLocks(t, repo, payloadSHA, runShim)
 	testShimWithTheAwkOfDebian12(t, repo, payloadSHA, runShim)
+	testShimReadsTheLockNextToIt(t, repo, payloadSHA)
+}
+
+// The hook of an agent starts the script of its clone in the folder where the agent works, which can be a worktree on another
+// release or no repository at all.
+func testShimReadsTheLockNextToIt(t *testing.T, repo, payloadSHA string) {
+	t.Helper()
+	lock := makeLockText(payloadSHA)
+	writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), lock, 0o644)
+	cache := t.TempDir()
+	writeExec(t, filepath.Join(cache, "tbd", "0.1.0", payloadSHA, "tbd"), "#!/usr/bin/env bash\necho \"FROM_CLONE $*\"\n")
+	worktree := func(lock string) string {
+		dir := t.TempDir()
+		runGitOut(t, dir, "init", "-q")
+		if err := os.Mkdir(filepath.Join(dir, ".tbd"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, ".tbd", "tbd.lock"), lock, 0o644)
+		return dir
+	}
+	script := filepath.Join(repo, ".tbd", "bin", "tbd")
+	shim, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(repo, `.tbd\bin\tbd`), string(shim), 0o644)
+	writeExec(t, filepath.Join(cache, "tbd", "0.1.0", payloadSHA, "tbd.exe"), "#!/usr/bin/env bash\necho \"FROM_CLONE $*\"\n")
+	windows := t.TempDir()
+	writeExec(t, filepath.Join(windows, "uname"), "#!/usr/bin/env bash\nif [ \"$1\" = -s ]; then echo MINGW64_NT-10.0; else echo x86_64; fi\n")
+	for _, tc := range []struct{ name, dir, script, bin string }{
+		{"in a worktree whose lock has a key more", worktree(lock + "later=1\n"), script, ""},
+		{"in a worktree whose lock has a key less", worktree(strings.Replace(lock, "gh_version=", "# gh_version=", 1)), script, ""},
+		{"outside every repository", t.TempDir(), script, ""},
+		{"by a path from the top", repo, ".tbd/bin/tbd", ""},
+		{"by its name alone", filepath.Dir(script), "tbd", ""},
+		{"by a path with backslashes on Windows", repo, `.tbd\bin\tbd`, windows},
+	} {
+		t.Run("runs the tbd of its own lock "+tc.name, func(t *testing.T) {
+			run := newShimRunner(t, tc.dir, t.TempDir(), tc.script)
+			if code, out, errOut := run(tc.bin, []string{"XDG_CACHE_HOME=" + cache}, "guard-tool"); code != 0 || out != "FROM_CLONE guard-tool\n" {
+				t.Errorf("code=%d out=%q err=%q", code, out, errOut)
+			}
+		})
+	}
 }
 
 func testShimAgentIgnoresOverride(t *testing.T, repo, fakeBin string, runShim shimRunFunc) {
@@ -325,7 +369,7 @@ func testShimInvalidLocks(t *testing.T, repo, payloadSHA string, runShim shimRun
 		for i, content := range badLocks {
 			writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), content, 0o644)
 			code, _, errOut := runShim("", []string{"XDG_CACHE_HOME=" + t.TempDir()}, "version")
-			if code != 2 || !strings.Contains(errOut, "invalid") {
+			if code != 2 || !strings.Contains(errOut, "invalid") || !strings.Contains(errOut, "git pull --rebase") {
 				t.Fatalf("case %d: code=%d err=%q", i, code, errOut)
 			}
 		}

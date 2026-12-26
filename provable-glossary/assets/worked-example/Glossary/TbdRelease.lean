@@ -32,7 +32,7 @@ def terms : List (Entry Term Ctx) := [
     gloss := "リポジトリが使うリリースとその tbd の sha256、外から取る物の版とハッシュを書いたファイル (.tbd/tbd.lock)。リリースが作り、人は直さない。",
     defDeps := [release, external], anchors := [tbd "core/lock.go" "type Lock struct {"] },
   { id := shim, label := "入口の script", context := .version,
-    gloss := "lock が示す tbd を取り、sha256 が合う時だけ動かす script (.tbd/bin/tbd)。",
+    gloss := "同じ .tbd/ にある lock が示す tbd を取り、sha256 が合う時だけ動かす script (.tbd/bin/tbd)。",
     defDeps := [lock], anchors := [tbd "templates/shim/tbd" "missing $lock"] },
   { id := template, label := "雛形", context := .version,
     gloss := "リリースがリポジトリに置くファイルの元。tbd の中にある。",
@@ -221,6 +221,19 @@ theorem one_commit_keeps_running : OneCommitKeepsRunning := by
   intro added
   simp [Checkout.starts]
 
+/-- 入口の script `own` を、別の commit の worktree `here` に居て動かす。`pick` は、どちらの lock を読むか。 -/
+def runs (pick : Checkout → Checkout → Checkout) (own here : Checkout) : Bool :=
+  Checkout.starts { lock := (pick own here).lock, known := own.known }
+
+theorem reading_the_lock_here_stops_in_another_release :
+    ¬ ∀ own here : Checkout, own.starts = true → here.starts = true → runs (fun _ here => here) own here = true :=
+  fun h => absurd (h ⟨releaseLock [], releaseLock []⟩ ⟨releaseLock [0], releaseLock [0]⟩ (by decide) (by decide)) (by decide)
+
+def ReadingItsOwnLockRunsAnywhere : Prop :=
+  ∀ own here : Checkout, own.starts = true → runs (fun own _ => own) own here = true
+
+theorem reading_its_own_lock_runs_anywhere : ReadingItsOwnLockRunsAnywhere := fun _ _ starts => starts
+
 def claims : List (Claim Term) := [
   -- リポジトリ自身の変更
   { about := [upgrade, ownChange, template],
@@ -258,7 +271,16 @@ def claims : List (Claim Term) := [
         (shimFirst (releaseLock []) (releaseLock added)).starts = true) no_order_keeps_every_commit_running },
   { about := [upgrade, lock, shim],
     statement := "lock と入口の script を 1 つの commit で替えるなら、lock の項目が増えても、どの commit でも tbd は動く",
-    verdict := .proved, evidence := .lean "Glossary.TbdRelease.one_commit_keeps_running" OneCommitKeepsRunning one_commit_keeps_running }
+    verdict := .proved, evidence := .lean "Glossary.TbdRelease.one_commit_keeps_running" OneCommitKeepsRunning one_commit_keeps_running },
+  { about := [lock, shim, release],
+    statement := "入口の script が、いま居るフォルダの lock を読んでも、別のリリースを使う worktree で tbd は動く",
+    verdict := .counterexample, evidence := .leanRefutes "Glossary.TbdRelease.reading_the_lock_here_stops_in_another_release"
+      (∀ own here : Checkout, own.starts = true → here.starts = true → runs (fun _ here => here) own here = true)
+      reading_the_lock_here_stops_in_another_release },
+  { about := [lock, shim, release],
+    statement := "入口の script が、同じ .tbd/ にある lock を読むなら、どのフォルダに居て動かしても tbd は動く",
+    verdict := .proved, evidence := .lean "Glossary.TbdRelease.reading_its_own_lock_runs_anywhere"
+      ReadingItsOwnLockRunsAnywhere reading_its_own_lock_runs_anywhere }
 ]
 
 def book : Book Term Ctx :=

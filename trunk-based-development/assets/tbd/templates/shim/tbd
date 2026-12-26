@@ -5,9 +5,6 @@ if [ -n "${TBD_BIN:-}" ] && [ -z "${TBD_AGENT:-}" ] && [ -z "${CLAUDECODE:-}" ];
   [ -x "$TBD_BIN" ] || fail "TBD_BIN is not executable: $TBD_BIN"
   exec "$TBD_BIN" "$@"
 fi
-root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "not inside a git repository"
-lock="$root/.tbd/tbd.lock"
-[ -f "$lock" ] || fail "missing $lock"
 case "$(uname -s)" in
   Linux) os=linux; ext="" ;;
   Darwin) os=darwin; ext="" ;;
@@ -19,6 +16,11 @@ case "$(uname -m)" in
   aarch64|arm64) arch=arm64 ;;
   *) fail "unsupported arch: $(uname -m)" ;;
 esac
+self=${BASH_SOURCE[0]}
+if [ "$os" = windows ]; then self=${self//\\//}; fi
+case "$self" in */*) ;; *) self="./$self" ;; esac
+lock="${self%/*}/../tbd.lock"
+[ -f "$lock" ] || fail "missing $lock"
 keys="version release_repo tag_prefix"
 keys="$keys sha256_linux_amd64 sha256_linux_arm64 sha256_darwin_arm64 sha256_windows_amd64"
 keys="$keys gh_version gh_sha256_linux_amd64 gh_sha256_linux_arm64 actions_checkout_version actions_checkout_sha"
@@ -34,7 +36,7 @@ parsed=$(awk -v key="sha256_${os}_${arch}" -v keys="$keys" '
     for (k in known) if (!(k in val)) exit 2
     if (length(val[key]) != 64 || val[key] !~ /^[0-9a-f]+$/) exit 2
     printf "%s\n%s\n%s\n%s\n", val["version"], val["release_repo"], val["tag_prefix"], val[key]
-  }' "$lock") || fail "invalid $lock"
+  }' "$lock") || fail "invalid $lock: it does not fit $self. Both have to come from one commit: see git status, then git pull --rebase"
 IFS=$'\n' read -r -d '' ver repo prefix sha < <(printf '%s\0' "$parsed") || true
 [ -n "${sha:-}" ] || fail "missing digest for ${os}/${arch}"
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/tbd/${ver}/${sha}"
