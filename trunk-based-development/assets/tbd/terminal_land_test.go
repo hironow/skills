@@ -27,6 +27,7 @@ func (tt trainTerminal) clone(t *testing.T, name, message string) terminal {
 
 // check plays CI until stop is closed: it checks all submissions at the same time, and rejects what has a "bad" commit. It
 // returns how many it checked at once. The first check begins when a second submission is there: the terminals can be slow.
+// The goroutine of the test has to call it. A failure ends only the goroutine that sees it, and the terminals would wait on.
 func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 	t.Helper()
 	var jobs sync.WaitGroup
@@ -39,6 +40,9 @@ func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 		case <-stop:
 			return most
 		case <-time.After(100 * time.Millisecond):
+		}
+		if t.Failed() {
+			t.FailNow()
 		}
 		if file, err := os.Stat(filepath.Join(tt.bare, testLineRef)); err == nil && !file.ModTime().Equal(written) {
 			written = file.ModTime()
@@ -57,6 +61,10 @@ func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 			jobs.Go(func() {
 				time.Sleep(time.Duration(3-c.Number%3) * 200 * time.Millisecond)
 				if err := gitFetchCommit(tt.dir, c.SHA); err != nil {
+					_, line := tt.queueLandRepo.readLine(t)
+					if slices.ContainsFunc(line.Changes, func(now core.LineChange) bool { return now.SHA == c.SHA }) {
+						t.Error(err)
+					}
 					return
 				}
 				result := core.ResultPassed
@@ -82,17 +90,17 @@ func TestTerminalsLandTogether(t *testing.T) {
 	}
 	runGitOut(t, terminals[1].root, "commit", "--quiet", "--amend", "-m", "feat: a bad change #2")
 
-	stop, most := make(chan struct{}), make(chan int)
-	go func() { most <- tt.check(t, stop) }()
-	codes := make([]int, len(terminals))
+	stop, codes := make(chan struct{}), make([]int, len(terminals))
 	var landing sync.WaitGroup
 	for i, l := range terminals {
 		landing.Go(func() { codes[i] = l.land() })
 	}
-	landing.Wait()
-	close(stop)
-	if n := <-most; n < 2 {
-		t.Errorf("at most %d change was checked at a time", n)
+	go func() {
+		landing.Wait()
+		close(stop)
+	}()
+	if most := tt.check(t, stop); most < 2 {
+		t.Errorf("at most %d change was checked at a time", most)
 	}
 
 	if want := []int{core.ExitOK, core.ExitViolation, core.ExitOK}; !slices.Equal(codes, want) {

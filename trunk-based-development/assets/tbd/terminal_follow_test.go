@@ -270,17 +270,17 @@ func TestAnApprovalComesWhileTheTerminalLooks(t *testing.T) {
 	}
 	tt.reports(t, sub, core.ResultAsked)
 	tt.setRun(t, "in_progress", "")
-	approved := make(chan struct{})
+	looked, ended := tt.callsTo(t, "/tbd-queue.yaml/runs?"), make(chan int, 1)
 	go func() {
-		defer close(approved)
-		for looked := tt.callsTo(t, "/tbd-queue.yaml/runs?"); tt.callsTo(t, "/tbd-queue.yaml/runs?") == looked; {
-			time.Sleep(10 * time.Millisecond)
-		}
-		tt.lands(t, sub)
-		tt.ends(t, "success", landJobs())
+		code, _ := tt.follow(c, sub)
+		ended <- code
 	}()
-	code, _ := tt.follow(c, sub)
-	<-approved
+	for tt.callsTo(t, "/tbd-queue.yaml/runs?") == looked {
+		time.Sleep(10 * time.Millisecond)
+	}
+	tt.lands(t, sub)
+	tt.ends(t, "success", landJobs())
+	code := <-ended
 	if says := tt.out.String() + tt.errOut.String(); code != core.ExitOK || !strings.Contains(says, "✓ trunk に入った") {
 		t.Errorf("exit %d in\n%s", code, says)
 	}
