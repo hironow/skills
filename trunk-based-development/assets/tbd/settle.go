@@ -98,7 +98,7 @@ func (s settler) readState() (lineState, error) {
 
 // push makes the next move of line, which follows state.
 func (s settler) push(state lineState, line core.Line, now int64) (core.Move, error) {
-	move := line.Settle(state.Heads[s.cfg.Trunk], state.Queued, now)
+	move := line.Settle(state.Heads[s.cfg.Trunk], state.Queued)
 	switch move.Kind {
 	case "":
 		_, err := pushLine(s.root, s.cfg.QueuePrefix, state, line)
@@ -117,7 +117,7 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 	case err != nil:
 		return core.Move{}, err
 	case red:
-		return s.pushRefs(state, line.Drop(c, state.Queued, now))
+		return s.pushRefs(state, line.Return(c, core.ReasonTrunkRed, "", state.Queued, now))
 	case move.Kind == core.MoveRestack:
 		return s.restack(state, line, move, now)
 	}
@@ -188,7 +188,6 @@ func (s settler) tell(m core.Move) {
 		s.cancel(c)
 	case core.MoveSetAside:
 		fmt.Fprintf(s.stdout, "⏸ 変更 %d は人を待つ。queue には残し、ほかの変更は先に進める: %s\n", c.Number, c.SHA)
-	case core.MoveDrop:
 	case core.MoveRestack:
 		now, _ := m.Line.Fate(c)
 		fmt.Fprintf(s.stdout, "… 変更 %d を積み直した（%s）: %s → %s\n", c.Number, now.Reason.Words(), c.SHA, now.SHA)
@@ -198,13 +197,6 @@ func (s settler) tell(m core.Move) {
 		fmt.Fprintf(s.stdout, "✗ 変更 %d を出した人に差し戻した（%s）: %s\n", c.Number, now.WhyReturned(), c.SHA)
 		s.cancel(c)
 		s.comment(c, "⚠ この変更を差し戻した（"+now.WhyReturned()+"）。もう一度 `tbd land` を実行する（中身が同じなら、承認は書いた時から 24 時間、そのまま効く）")
-	}
-	for _, d := range m.Dropped {
-		fmt.Fprintf(s.stdout, "… 変更 %d は出し直しになる（trunk か、下に積んだ変更が変わった）: %s\n", d.Number, d.SHA)
-		s.cancel(d)
-		if d.Unwatched {
-			s.comment(d, "⚠ このコミットは trunk に入れられない（trunk か、下に積んだ変更が変わった）。`tbd land` をもう一度実行する（中身が同じなら、承認は書いた時から 24 時間、そのまま効く）")
-		}
 	}
 }
 

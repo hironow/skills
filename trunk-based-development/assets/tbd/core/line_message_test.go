@@ -7,7 +7,7 @@ import (
 
 func TestTheTitleTellsWhatHappened(t *testing.T) {
 	t.Parallel()
-	settle := func(l Line, trunk string) Line { return l.Settle(trunk, queuedSubmissions(l), start).Line }
+	settle := func(l Line, trunk string) Line { return l.Settle(trunk, queuedSubmissions(l)).Line }
 	obey := func(l Line, verb, sha string) Line {
 		return l.Obey([]FreezeCommand{{ID: 7, Issue: 9, Verb: verb, SHA: sha}})
 	}
@@ -33,7 +33,7 @@ func TestTheTitleTellsWhatHappened(t *testing.T) {
 		"rejected":                 {settle(untitled(trainOf(ResultFailed)), "trunk"), "変更 1: 不合格なので queue から外した"},
 		"marked as withdrawn":      {marked(untitled(trainOf("")), 1), "変更 1: 取り下げる"},
 		"withdrawn before it went": {marked(waiting, 1), "変更 1: 取り下げる"},
-		"withdrawn":                {untitled(trainOf("")).Settle("trunk", nil, start).Line, "変更 1: 取り下げられた"},
+		"withdrawn":                {untitled(trainOf("")).Settle("trunk", nil).Line, "変更 1: 取り下げられた"},
 		"restacked":                {restacked(untitled(trainOf(""))), "変更 1: 積み直した（trunk が先に進んだ）"},
 		"returned":                 {untitled(trainOf("")).Return(LineChange{Number: 1, SHA: "c1"}, ReasonTrunkRed, "", nil, start).Line, "変更 1: 出した人に差し戻した（trunk が赤い）"},
 		"set aside":                {settle(untitled(trainOf(ResultNone)), "trunk"), "変更 1: 人を待つ。ほかの変更は先に進む"},

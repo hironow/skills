@@ -225,7 +225,7 @@ func (s settler) pushUnnumbered(branch, sha string) (landed bool, err error) {
 		return false, fmt.Errorf("trunk が赤いので反映しない。%s は queue に残してある", branch)
 	case core.MoveLand:
 		refs = append(refs, sha+":refs/heads/"+s.cfg.Trunk)
-	case core.MoveDrop, core.MoveReject, core.MoveRestack, core.MoveReturn:
+	case core.MoveReturn, core.MoveReject, core.MoveRestack:
 	default:
 		fmt.Fprintf(s.stdout, "⏸ %sなので反映していない。%s は queue に残してある\n", line.WhyFrozen(sha), branch)
 		s.askForDesignation(line, branch, sha)
@@ -235,7 +235,7 @@ func (s settler) pushUnnumbered(branch, sha string) (landed bool, err error) {
 	switch {
 	case errors.Is(err, errPushRefused):
 		return false, fmt.Errorf("%w。%s は queue に残してある: %s", err, branch, strings.TrimSpace(output))
-	case err == nil && kind == core.MoveDrop:
+	case err == nil && kind == core.MoveReturn:
 		return false, fmt.Errorf("検査中に trunk が先に進んだので、%s を queue から外した", sha)
 	default:
 		return err == nil, err

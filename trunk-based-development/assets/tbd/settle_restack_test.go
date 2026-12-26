@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,6 +15,42 @@ import (
 func (r *trainRepo) noRuns(t *testing.T) {
 	t.Helper()
 	writeFile(t, r.run, "", 0o600)
+}
+
+func TestAJobRestacksWhatIsOnTopOfARejectedChange(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), core.ResultFailed, "", core.ResultPassed)
+	r.noRuns(t)
+	runGitOut(t, r.dir, "config", "user.useConfigOnly", "true")
+	runGitOut(t, r.dir, "config", "--unset-all", "user.email")
+	author := runGitOut(t, r.dir, "log", "-1", "--format=%an <%ae> %ad", r.shas[1])
+	if err := r.settle(); err != nil {
+		t.Fatal(err)
+	}
+	state := r.state(t)
+	if len(state.line.Changes) != 2 || len(state.Queued) != 2 {
+		t.Fatalf("the line is %+v, with the branches %q", state.line.Changes, state.Queued)
+	}
+	base := r.base
+	for i, c := range state.line.Changes {
+		n := i + 2
+		if c.Number != n || c.Base != base || c.Result != "" || !c.Restacked || c.Reason != core.ReasonBelowChanged || c.SHA == r.shas[n-1] {
+			t.Errorf("change %d is %+v, want a new commit on %s", n, c, base)
+		}
+		if got := runGitOut(t, r.bare, "show", "--format=%P", "--name-only", c.SHA); got != base+"\n\nchange-"+strconv.Itoa(n)+".txt" {
+			t.Errorf("the commit of change %d is %q", n, got)
+		}
+		if got := r.remoteRef(t, "refs/heads/queue/"+core.SubmissionName(n, c.SHA)); got != c.SHA {
+			t.Errorf("the branch of change %d is at %q", n, got)
+		}
+		base = c.SHA
+	}
+	if got := runGitOut(t, r.bare, "log", "-1", "--format=%an <%ae> %ad", state.line.Changes[0].SHA); got != author {
+		t.Errorf("the author is %q, want %q", got, author)
+	}
+	if got := strings.Count(r.bodies(t), `"ref":"queue/`); got != 2 {
+		t.Errorf("%d runs started, want one for each of the two:\n%s", got, r.bodies(t))
+	}
 }
 
 func TestTheNextJobDoesWhatADeadOneLeftUndone(t *testing.T) {
@@ -63,8 +100,9 @@ func TestOnlyAJobDeletesBranches(t *testing.T) {
 	if err := r.settle(); err != nil {
 		t.Fatal(err)
 	}
-	if state := r.state(t); len(state.Queued) != 1 || state.Heads[branch] == "" {
-		t.Errorf("in the queue: %q, want only %s", state.Queued, branch)
+	state := r.state(t)
+	if want := core.SubmissionName(2, state.line.Changes[0].SHA); len(state.Queued) != 2 || state.Heads["queue/"+want] == "" || state.Heads[branch] == "" {
+		t.Errorf("in the queue: %q, want %s and %s", state.Queued, want, branch)
 	}
 }
 

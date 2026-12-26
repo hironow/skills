@@ -10,14 +10,14 @@ import (
 
 // TestRandomTrainWalks plays glossary/Spec/tbd_merge_train.qnt with the functions tbd runs, and with submissions that are alone.
 func TestRandomTrainWalks(t *testing.T) {
-	var landed, urgent int
+	var landed, urgent, restacked, returned int
 	for seed := range uint64(2000) {
 		w := trainWalk{t: t, rng: rand.New(rand.NewPCG(seed, 2)), line: NewLine(), trunk: "0", below: map[string]string{}, by: map[string]int{}}
 		w.play()
-		landed, urgent = landed+w.landed, urgent+w.urgent
+		landed, urgent, restacked, returned = landed+w.landed, urgent+w.urgent, restacked+w.restacked, returned+w.returned
 	}
-	if landed < 4000 || urgent < 500 {
-		t.Fatalf("only %d changes landed, %d of them during a freeze: the walks prove too little", landed, urgent)
+	if landed < 4000 || urgent < 500 || restacked < 2000 || returned < 100 {
+		t.Fatalf("only %d changes landed, %d of them during a freeze, %d got a new base, %d were returned: the walks prove too little", landed, urgent, restacked, returned)
 	}
 }
 
@@ -39,7 +39,7 @@ type trainWalk struct {
 	below                        map[string]string
 	by                           map[string]int
 	jobs, commands, made, landed int
-	urgent                       int
+	urgent, restacked, returned  int
 }
 
 func (w *trainWalk) play() {
@@ -107,7 +107,7 @@ func (w *trainWalk) command(verb, sha string) {
 // commit makes a commit of change i on top of base.
 func (w *trainWalk) commit(base string, i int) string {
 	w.made++
-	sha := fmt.Sprintf("%040d", w.made)
+	sha := fmt.Sprintf("%012d%028d", w.made, 0)
 	w.below[sha], w.by[sha] = base, i
 	return sha
 }
@@ -121,7 +121,7 @@ func (w *trainWalk) submit(i int) {
 	if outcome != JoinWaiting {
 		return
 	}
-	s := Submission{Base: line.Tail(w.trunk), Alone: w.line.Freeze != nil || c.needsApproval && !c.approved}
+	s := Submission{Base: line.Tail(w.trunk), Alone: w.line.Freeze != nil || c.needsApproval && !c.approved, Urgent: c.urgent}
 	if s.Alone {
 		s.Base = w.trunk
 	}
@@ -165,7 +165,7 @@ func (w *trainWalk) settle() {
 	}
 	w.jobs--
 	for {
-		m := w.line.Settle(w.trunk, w.queued, start)
+		m := w.line.Settle(w.trunk, w.queued)
 		if m.Kind == "" {
 			return
 		}
@@ -180,7 +180,9 @@ func (w *trainWalk) settle() {
 			c.gone = true
 		case MoveWithdraw:
 			c.gone = true
-		case MoveDrop, MoveSetAside, MoveRestack, MoveReturn:
+		case MoveRestack:
+			m = w.restack(m, c)
+		case MoveReturn, MoveSetAside:
 		}
 		w.line = m.Line
 		w.queued = slices.DeleteFunc(w.queued, func(name string) bool { return slices.Contains(m.Branches, name) })
@@ -194,6 +196,22 @@ func (w *trainWalk) settle() {
 			}
 		}
 	}
+}
+
+// restack puts the change on its new base, or finds a conflict.
+func (w *trainWalk) restack(m Move, c *walkedSubmission) Move {
+	if w.rng.IntN(20) == 0 {
+		w.returned++
+		c.asked = false
+		return w.line.Return(m.Change, ReasonConflictBelow, "", w.queued, start)
+	}
+	if w.line.WhyFrozen(m.Change.SHA) != "" && !m.Change.Urgent {
+		w.t.Fatalf("change %d gets a new base during a freeze", c.number)
+	}
+	w.restacked++
+	c.sha = w.commit(m.Onto, w.by[m.Change.SHA])
+	w.queued = append(w.queued, SubmissionName(c.number, c.sha))
+	return w.line.Restack(m, c.sha, ReasonTrunkMoved, true, w.queued)
 }
 
 func (w *trainWalk) land(entry LineChange, c *walkedSubmission) {

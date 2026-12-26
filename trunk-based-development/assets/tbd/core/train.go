@@ -32,8 +32,6 @@ const (
 	MoveLand     MoveKind = "land"
 	MoveReject   MoveKind = "reject"
 	MoveWithdraw MoveKind = "withdraw"
-	// MoveDrop gives up a submission that can never land, because its base is not the trunk. The change is submitted again.
-	MoveDrop MoveKind = "drop"
 	// MoveRestack gives a submission a new base, because its base is not what it follows now.
 	MoveRestack MoveKind = "restack"
 	// MoveReturn gives a change back to its author, because it cannot be restacked.
@@ -47,8 +45,6 @@ type Move struct {
 	Kind MoveKind
 	// Change is the change that the move is about, as it was before.
 	Change LineChange
-	// Dropped lose their submission, because they are on top of Change or because their base is not the trunk.
-	Dropped []LineChange
 	// Onto is the commit that a MoveRestack puts the change on, Below is the number of the change that made it, and Alone is that of
 	// the new Submission.
 	Onto  string
@@ -201,44 +197,76 @@ func (c LineChange) WaitsForPerson() bool {
 }
 
 // Settle returns the next move that clears the line. trunk is the commit of the trunk, and queued has the names of the
-// submissions whose queue branch exists.
-func (l Line) Settle(trunk string, queued []string, now int64) Move {
+// submissions whose queue branch exists. What is next to land goes first: a new base for the others would be wrong after it.
+func (l Line) Settle(trunk string, queued []string) Move {
 	if i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.SHA != "" && (c.Withdrawn || !c.queued(queued)) }); i >= 0 {
-		return l.move(MoveWithdraw, l.Changes[i], queued, now)
+		return l.leave(MoveWithdraw, l.Changes[i], MoveWithdraw.words(), queued)
 	}
-	train := l.Train()
-	for _, c := range l.Changes {
-		if c.SHA == "" || !c.Alone && c.Number != train[0].Number {
-			continue
+	if l.Freeze != nil {
+		return l.settleFrozen(trunk, queued)
+	}
+	below := LineChange{SHA: trunk}
+	for i, c := range l.Train() {
+		switch {
+		case c.Base != below.SHA:
+			return Move{Kind: MoveRestack, Change: c, Onto: below.SHA, Below: below.Number}
+		case i == 0:
+			if kind := l.verdict(c); kind != "" {
+				return l.take(kind, c, queued)
+			}
 		}
-		if kind := l.nextMove(c, trunk, len(train)); kind != "" {
-			return l.move(kind, c, queued, now)
+		below = c
+	}
+	return l.settleAlone(below, trunk, queued)
+}
+
+// settleAlone returns the next move for a submission that nothing is below. last is the end of the train.
+func (l Line) settleAlone(last LineChange, trunk string, queued []string) Move {
+	for _, c := range l.Changes {
+		switch {
+		case c.SHA == "" || !c.Alone || c.Result == "" || c.WaitsForPerson():
+			continue
+		case c.Base != trunk, c.Result == ResultPassed && last.SHA != trunk:
+			return Move{Kind: MoveRestack, Change: c, Onto: last.SHA, Below: last.Number}
+		}
+		if kind := l.verdict(c); kind != "" {
+			return l.take(kind, c, queued)
 		}
 	}
 	return Move{}
 }
 
-// Drop gives up a submission that may not land although Settle says so.
-func (l Line) Drop(c LineChange, queued []string, now int64) Move {
-	return l.move(MoveDrop, c, queued, now)
+// settleFrozen returns the next move during a freeze. What does not wait for its end goes alone on the trunk: nobody can designate
+// it on top of a change that waits.
+func (l Line) settleFrozen(trunk string, queued []string) Move {
+	for _, c := range l.Changes {
+		if c.SHA == "" || c.Base != trunk || c.WaitsForPerson() {
+			continue
+		}
+		if kind := l.verdict(c); kind != "" {
+			return l.take(kind, c, queued)
+		}
+	}
+	for _, c := range l.Changes {
+		if c.SHA != "" && c.Base != trunk && !c.WaitsForPerson() && !l.waitsForUnfreeze(c) && (!c.Alone || c.Result != "") {
+			return Move{Kind: MoveRestack, Change: c, Onto: trunk, Alone: true}
+		}
+	}
+	return Move{}
 }
 
-// nextMove says what is to be done with a submission that nothing is below. inTrain is the length of the train.
-func (l Line) nextMove(c LineChange, trunk string, inTrain int) MoveKind {
-	designated := l.Freeze != nil && l.WhyFrozen(c.SHA) == ""
+// waitsForUnfreeze reports whether a change does not go on before the freeze ends.
+func (l Line) waitsForUnfreeze(c LineChange) bool { return !c.Urgent && l.WhyFrozen(c.SHA) != "" }
+
+// verdict says what the result of a submission on the trunk means for it.
+func (l Line) verdict(c LineChange) MoveKind {
 	switch {
-	case c.WaitsForPerson(), c.Alone && c.Result == "":
-		return ""
-	case c.Base != trunk:
-		return MoveDrop
 	case c.Result == ResultFailed:
 		return MoveReject
 	case c.Result == ResultNone, c.Result == ResultAsked:
 		return MoveSetAside
-	case c.Result != ResultPassed, l.Freeze != nil && !designated:
+	case c.Result != ResultPassed, l.WhyFrozen(c.SHA) != "":
 		return ""
-	case c.Alone && !designated && inTrain > 0:
-		return MoveDrop
 	default:
 		return MoveLand
 	}
@@ -251,7 +279,7 @@ func (l Line) MoveUnnumbered(sha string, queued, onTop, red bool) MoveKind {
 	case !queued:
 		return MoveWithdraw
 	case !onTop:
-		return MoveDrop
+		return MoveReturn
 	case red:
 		return MoveSetAside
 	case l.WhyFrozen(sha) != "":
@@ -264,42 +292,14 @@ func (l Line) MoveUnnumbered(sha string, queued, onTop, red bool) MoveKind {
 // FreesUnnumbered reports whether c has no place in the line and no freeze stops it any more.
 func (l Line) FreesUnnumbered(c LineChange) bool { return c.Number == 0 && l.WhyFrozen(c.SHA) == "" }
 
-// move takes c off the train together with everything on top of it.
-func (l Line) move(kind MoveKind, c LineChange, queued []string, now int64) Move {
-	m := Move{Kind: kind, Change: c, Line: l.sayOf(c.Number, kind.words())}
-	m.Line.Changes = nil
-	var gone []string
-	for _, o := range l.Changes {
-		switch {
-		case o.Number == c.Number:
-			if kind != MoveLand {
-				gone = append(gone, o.SHA)
-			}
-			m.take(kind, o, queued, now)
-		case o.SHA != "" && slices.Contains(gone, o.Base):
-			gone = append(gone, o.SHA)
-			m.take(MoveDrop, o, queued, now)
-		default:
-			m.Line.Changes = append(m.Line.Changes, o)
-		}
+// take makes a move that does not need a new commit.
+func (l Line) take(kind MoveKind, c LineChange, queued []string) Move {
+	if kind == MoveSetAside {
+		aside := c
+		aside.Alone, aside.Unwatched = true, true
+		return l.leave(kind, c, kind.words(), queued, aside)
 	}
-	return m
-}
-
-func (m *Move) take(kind MoveKind, c LineChange, queued []string, now int64) {
-	if !c.queued(queued) {
-		return
-	}
-	switch kind {
-	case MoveSetAside:
-		c.Alone, c.Unwatched = true, true
-		m.Line.Changes = append(m.Line.Changes, c)
-		return
-	case MoveDrop:
-		m.Dropped = append(m.Dropped, c)
-		m.Line.Changes = append(m.Line.Changes, LineChange{Number: c.Number, Patch: c.Patch, Since: now})
-	}
-	m.Branches = append(m.Branches, SubmissionName(c.Number, c.SHA))
+	return l.leave(kind, c, kind.words(), queued)
 }
 
 // leave takes the submission of c out of the queue, and puts what stays of c in its place.

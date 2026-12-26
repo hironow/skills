@@ -47,7 +47,7 @@ func (c IssueComment) rewritten() bool { return c.UpdatedAt != c.CreatedAt }
 // Request asks for the approval. It ends with the line that the person copies.
 func (p ApprovalPlan) Request(commitURL, branch, runURL string) string {
 	return fmt.Sprintf("%s\nコミット: %s （queue: `%s`、検証: %s）\n理由（id は .tbd/checkpoints.txt）:\n%s\n"+
-		"admin / maintain の人が差分を確認し、承認するなら、次の 1 行だけをそのままコピーして、この issue にコメントする。queue の検証をやり直して trunk に入る。承認は 24 時間有効で、出し直しても中身が同じなら引き継ぐ。\n```\n%s\n```",
+		"admin / maintain の人が差分を確認し、承認するなら、次の 1 行だけをそのままコピーして、この issue にコメントする。queue の検証をやり直して trunk に入る。承認は 24 時間有効で、積み直しや出し直しの後も、中身が同じなら引き継ぐ。\n```\n%s\n```",
 		p.title(), commitURL, branch, runURL, p.Why, p.command())
 }
 

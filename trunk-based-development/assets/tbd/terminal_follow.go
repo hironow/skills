@@ -29,7 +29,7 @@ func (t terminal) land() int {
 		if !again {
 			return code
 		}
-		fmt.Fprintf(t.stdout, "… trunk か、下に積んだ変更が変わった。番号 %d のまま、積み直して出し直す\n", sub.Number)
+		fmt.Fprintf(t.stdout, "… 番号 %d のまま、手元のコミットで出し直す\n", sub.Number)
 		c.checked = false
 	}
 	return t.explain(err)
@@ -77,6 +77,7 @@ func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 		var fate core.Fate
 		switch sub, fate = state.line.Fate(sub); fate {
 		case core.FateReturned:
+			fmt.Fprintf(t.stdout, "… 変更 %d は差し戻された（%s）\n", sub.Number, sub.WhyReturned())
 			return core.ExitOK, true
 		case core.FateRestacked:
 			fmt.Fprintf(t.stdout, "… 変更 %d は積み直された（%s）。続けて待つ: %s\n", sub.Number, sub.Reason.Words(), t.branchOf(sub))
@@ -151,7 +152,7 @@ func (f *follower) standIn(state lineState, own core.LineChange) (stuck core.Lin
 			f.reportSilent(c)
 		}
 	}
-	move := state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())
+	move := state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued)
 	switch {
 	case move.Kind == "", !f.longSince(string(move.Kind) + " " + move.Change.SHA):
 		return stuck

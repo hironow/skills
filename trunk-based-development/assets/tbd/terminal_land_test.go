@@ -126,7 +126,7 @@ func TestAnApprovedChangeJoinsTheOthersWhenItComesAgain(t *testing.T) {
 			return
 		}
 		tt.approveCommit(t, sub.SHA)
-		if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Drop(sub, state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
+		if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Return(sub, core.ReasonConflictBelow, "", state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -149,7 +149,7 @@ func TestAWithdrawnChangeDoesNotComeAgain(t *testing.T) {
 			submitted++
 			state := tt.state(t)
 			sub := state.line.Changes[0]
-			if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Drop(sub, state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
+			if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Return(sub, core.ReasonConflictBelow, "", state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
 				t.Error(err)
 			}
 		case strings.Contains(text, "出し直す"):

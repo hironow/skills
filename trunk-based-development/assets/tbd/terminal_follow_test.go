@@ -28,6 +28,12 @@ func (tt trainTerminal) lands(t *testing.T, sub core.LineChange) {
 	tt.leaves(t, sub)
 }
 
+func (tt trainTerminal) returns(t *testing.T, sub core.LineChange) {
+	t.Helper()
+	tt.updateLine(t, func(l core.Line) core.Line { return l.Return(sub, core.ReasonConflictBelow, "変更 1", nil, 0).Line })
+	runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
+}
+
 // restacks puts sub on top of so many of the commits in the queue, as a job does.
 func (tt trainTerminal) restacks(t *testing.T, sub core.LineChange, onto int) core.LineChange {
 	t.Helper()
@@ -89,12 +95,7 @@ func TestFollow(t *testing.T) {
 			runGitOut(t, tt.dir, "config", "rebase.autoStash", "false")
 			writeFile(t, filepath.Join(tt.dir, "mine.txt"), "more\n", 0o644)
 		}, says: "git pull --rebase", left: 1},
-		{name: "it lost its place", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
-			tt.updateLine(t, func(l core.Line) core.Line {
-				return l.Drop(sub, []string{core.SubmissionName(sub.Number, sub.SHA)}, 0).Line
-			})
-			runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
-		}, again: true},
+		{name: "it was returned", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) { tt.returns(t, sub) }, again: true, says: "衝突する: 変更 1"},
 		{name: "it got a new base, and then it landed", results: []core.Result{"", ""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			out := tt.out
 			tt.stdout = writerFunc(func(text string) {
@@ -164,10 +165,11 @@ func TestFollow(t *testing.T) {
 		}), code: core.ExitNoResult, says: "実行が見つからない", left: 1},
 		{name: "the run of the change before it died", results: []core.Result{""}, arrange: noPatience(func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			tt.ends(t, "failure", landJobs(failedBuild))
-		}), again: true, left: 1},
+		}), code: core.ExitNoResult, says: "変更 2 は積み直された（下に積んだ変更が変わった）", left: 2},
 		{name: "a branch before it was deleted, and no job noticed", results: []core.Result{""}, arrange: noPatience(func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/queue/"+core.SubmissionName(1, tt.shas[0]))
-		}), again: true},
+			tt.ends(t, "failure", landJobs(failedBuild))
+		}), code: core.ExitNoResult, says: "変更 2 は積み直された（下に積んだ変更が変わった）", left: 1},
 		{name: "it passed, and the job that lands died", arrange: noPatience(func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.reports(t, sub, passed)
 			tt.ends(t, "success", landJobs())
@@ -242,13 +244,11 @@ func TestNobodyWatchesAfterTheTerminalGaveUp(t *testing.T) {
 	}
 }
 
-func TestTheTerminalGoesOnWhenItsChangeIsDroppedMeanwhile(t *testing.T) {
+func TestTheTerminalGoesOnWhenItsChangeIsReturnedMeanwhile(t *testing.T) {
 	t.Parallel()
 	tt, c, sub := passedBehindADeadJob(t)
 	before := tt.remoteRef(t, testLineRef)
-	tt.updateLine(t, func(l core.Line) core.Line {
-		return l.Drop(sub, []string{core.SubmissionName(sub.Number, sub.SHA)}, 0).Line
-	})
+	tt.updateLine(t, func(l core.Line) core.Line { return l.Return(sub, core.ReasonConflictTrunk, "", nil, 0).Line })
 	after := tt.remoteRef(t, testLineRef)
 	runGitOut(t, tt.bare, "update-ref", testLineRef, before)
 	tt.duringThePush(t, "[ -e won ] || { git update-ref "+testLineRef+" "+after+" && git update-ref -d refs/heads/"+tt.branchOf(sub)+"; }\n: > won")

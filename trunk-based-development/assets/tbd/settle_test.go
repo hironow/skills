@@ -66,7 +66,9 @@ func (m *madeTrain) queue(t *testing.T, from queueLandRepo, results []core.Resul
 	line, refs := core.NewLine(), []string(nil)
 	for i, result := range results {
 		n := i + 1
-		runGitOut(t, r.dir, "commit", "--allow-empty", "-m", fmt.Sprintf("feat: change %d #2", n))
+		writeFile(t, filepath.Join(r.dir, fmt.Sprintf("change-%d.txt", n)), "x\n", 0o644)
+		runGitOut(t, r.dir, "add", ".")
+		runGitOut(t, r.dir, "commit", "-m", fmt.Sprintf("feat: change %d #2", n))
 		sha := headOf(t, r.dir)
 		result, unwatched := strings.CutSuffix(string(result), "*")
 		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", nil, time.Now().Unix())
@@ -131,24 +133,24 @@ func TestSettlePushesEveryMove(t *testing.T) {
 		wantErr                      string
 	}{
 		{name: "lands all that passed", results: []core.Result{passed, passed, ""}, landed: 2, left: []int{3}, postlands: 1},
-		{name: "the first failed", results: []core.Result{failed, passed, "*"}, comments: 2, cancels: 2},
-		{name: "the first has no result", results: []core.Result{none, ""}, left: []int{1}, cancels: 1},
+		{name: "the first failed", results: []core.Result{failed, passed, "*"}, left: []int{2, 3}, comments: 1, cancels: 2},
+		{name: "the first has no result", results: []core.Result{none, ""}, left: []int{1, 2}, cancels: 1},
 		{name: "a person deleted the second branch", results: []core.Result{passed, passed, ""}, arrange: func(t *testing.T, r *trainRepo) {
 			runGitOut(t, r.bare, "branch", "--delete", "--force", "queue/"+core.SubmissionName(2, r.shas[1]))
-		}, landed: 1, cancels: 2, postlands: 1},
+		}, landed: 1, left: []int{3}, cancels: 2, postlands: 1},
 		{name: "somebody writes the line during the push", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
 			r.writeLineDuringThePush(t, func(l core.Line) core.Line { l, _, _ = l.Join("new", "w", nil, time.Now().Unix()); return l })
 		}, landed: 1, postlands: 1},
 		{name: "the freeze is only in a comment", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) { r.write(t, "freeze") }, left: []int{1}},
 		{name: "the trunk is red", results: []core.Result{passed, ""}, arrange: func(t *testing.T, r *trainRepo) {
 			r.turnRed(t)
-		}, cancels: 2},
+		}, cancels: 2, comments: 2},
 		{name: "a rule of the trunk refuses the first", results: []core.Result{passed, passed}, arrange: func(t *testing.T, r *trainRepo) {
 			r.refuseMain(t, "GH013: a rule")
-		}, left: []int{1}, comments: 1, cancels: 1},
+		}, left: []int{1, 2}, comments: 1, cancels: 1},
 		{name: "a terminal does not land", results: []core.Result{passed}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 0 }, left: []int{1}},
-		{name: "its own run is one of those that it stops", results: []core.Result{failed, ""}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 7 }, comments: 1},
-		{name: "the runs have ended", results: []core.Result{failed, passed}, arrange: func(t *testing.T, r *trainRepo) { r.setRun(t, "completed", "success") }, comments: 1},
+		{name: "its own run is one of those that it stops", results: []core.Result{failed, ""}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 7 }, left: []int{2}, comments: 1},
+		{name: "the runs have ended", results: []core.Result{failed, passed}, arrange: func(t *testing.T, r *trainRepo) { r.setRun(t, "completed", "success") }, left: []int{2}, comments: 1},
 		{name: "the comments cannot be read", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) { writeFile(t, r.comments, "not json", 0o600) }, left: []int{1}, wantErr: "comments"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

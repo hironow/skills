@@ -579,8 +579,6 @@ settle.go	settler.settle	lost < lineWriteTries	branch	I/O race check: a limited 
 settle.go	settler.settle	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
 settle.go	settler.settle	move.Kind == core.MoveLand	branch	orchestration: only a landing needs the red gate and the ref of the trunk
 settle.go	settler.settle	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
-settle.go	settler.tell	d.Unwatched	branch	orchestration: core decided that no terminal waits, so a comment tells the author
-settle.go	settler.tell	if d.Unwatched	nesting	orchestration: core decided that no terminal waits, so a comment tells the author
 settle.go	settler.tell	switch m.Kind	switch	presentation: one message for each kind of core.Move
 settle.go	settler.settle	if move.Kind == core.MoveLand	nesting	orchestration: only a landing needs the red gate and the ref of the trunk
 settle.go	settler.settle	landed.SHA != ""	branch	the workflows after a landing start only when something landed
@@ -633,7 +631,7 @@ terminal_follow.go	follower.sayOnce	!f.said[text]	branch	presentation: the same 
 terminal_follow.go	follower.standIn	!f.longSince(string(move.Kind) + " " + move.Change.SHA)	branch	I/O timing: a job of CI gets time to do its part first
 terminal_follow.go	follower.standIn	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
 terminal_follow.go	follower.standIn	range state.line.Unreported(own)	nesting	orchestration: core.Unreported decided
-terminal_follow.go	follower.standIn	state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued, time.Now().Unix())	pingpong	orchestration: the line is read between the two decisions
+terminal_follow.go	follower.standIn	state.line.Settle(state.Heads[f.cfg.Trunk], state.Queued)	pingpong	orchestration: the line is read between the two decisions
 terminal_follow.go	follower.standIn	time.Since(f.looked) >= f.patience/5	branch	I/O timing: GitHub limits how often runs can be read
 terminal_follow.go	follower.startsLate	tried || !c.Restacked	branch	orchestration: only a commit that a job pushed can lack its run, and the terminal starts it once
 terminal_follow.go	terminal.askForRerun	run.Conclusion != "success"	branch	presentation: gh run rerun --failed refuses a run without a failed job

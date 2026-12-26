@@ -61,6 +61,6 @@ func (k MoveKind) words() string {
 	case MoveSetAside:
 		return "人を待つ。ほかの変更は先に進む"
 	default:
-		return "出し直しになった"
+		return string(k)
 	}
 }

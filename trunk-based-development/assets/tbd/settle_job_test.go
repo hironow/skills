@@ -64,7 +64,7 @@ func TestLandNumbered(t *testing.T) {
 		}, wantErr: "取り下げ済み"},
 		{name: "somebody deletes its branch during the push", results: []core.Result{"", passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			r.duringThePush(t, "[ -e deleted ] && git update-ref -d refs/heads/"+r.queueBranch(1)+"\n: > deleted")
-		}, wantErr: "取り下げ済み"},
+		}, left: []int{2}, wantErr: "取り下げ済み"},
 		{name: "a freeze begins during the push", results: []core.Result{passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			r.writeLineDuringThePush(t, freezeLine)
 		}, left: []int{1}, says: "次を待つ: trunk は凍結中", notices: 1},
@@ -76,10 +76,10 @@ func TestLandNumbered(t *testing.T) {
 				t.Fatalf("%v: %s", err, out)
 			}
 		}, left: []int{1}},
-		{name: "main moved", results: []core.Result{"*"}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.moveMain(t) }, says: "出し直しになる", comments: 1, moved: true},
+		{name: "main moved", results: []core.Result{"*"}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.moveMain(t) }, left: []int{1}, says: "積み直した（trunk が先に進んだ）", moved: true},
 		{name: "main moves during the push", results: []core.Result{"*"}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			r.duringThePush(t, "grep -q ' refs/heads/main$' && git update-ref refs/heads/main "+r.other)
-		}, says: "出し直しになる", comments: 1, comment: "もう一度実行する", moved: true},
+		}, left: []int{1}, says: "積み直した（trunk が先に進んだ）", moved: true},
 		{name: "a rule refuses it", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			r.refuseMain(t, "GH013: a rule")
 		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "管理者が規則を確かめてから"},
@@ -179,8 +179,8 @@ func TestLandUnnumbered(t *testing.T) {
 			if landed, kept := state.Heads["main"] == sha, state.Heads[branch] != ""; landed != tc.landed || kept != tc.kept {
 				t.Errorf("landed %v, want %v; its branch is kept: %v, want %v\n%s", landed, tc.landed, kept, tc.kept, says)
 			}
-			if dropped := state.line.Changes[0].SHA == ""; dropped != tc.landed {
-				t.Errorf("the change in the line has to be submitted again: %v, want %v", dropped, tc.landed)
+			if restacked, want := state.line.Changes[0].Base == sha, tc.landed && state.line.Freeze == nil; restacked != want {
+				t.Errorf("the change in the line is on top of it: %v, want %v", restacked, want)
 			}
 			got := [2]int{r.callsTo(t, "/issues/9/comments\n"), r.callsTo(t, "/deploy.yaml/dispatches\n")}
 			if want := [2]int{tc.notices, map[bool]int{true: 1}[tc.landed]}; got != want {
@@ -245,10 +245,10 @@ func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
 		// result is the one of the first change that is left.
 		result core.Result
 	}{
-		{name: "the first one failed", results: []core.Result{"", ""}, number: 1, do: reject, comments: 1},
+		{name: "the first one failed", results: []core.Result{"", ""}, number: 1, do: reject, left: []int{2}, queued: 1, comments: 1},
 		{name: "the second one failed", results: []core.Result{"", ""}, number: 2, do: reject, left: []int{1, 2}, queued: 2},
 		{name: "a commit without a number failed", results: []core.Result{""}, do: reject, left: []int{1}, queued: 1, comments: 1},
-		{name: "the first one has no result", results: []core.Result{"", ""}, number: 1, do: stop, left: []int{1}, queued: 1, comments: 1, result: core.ResultNone},
+		{name: "the first one has no result", results: []core.Result{"", ""}, number: 1, do: stop, left: []int{1, 2}, queued: 2, comments: 1, result: core.ResultNone},
 		{name: "a commit without a number has no result", results: []core.Result{""}, do: stop, left: []int{1}, queued: 2, comments: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -386,7 +386,7 @@ func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 		checked             bool // the check of the trunk was started before
 		code                int
 	}{
-		{name: "before it wrote a result", results: []core.Result{"", ""}, left: []int{1}, comments: 1},
+		{name: "before it wrote a result", results: []core.Result{"", ""}, left: []int{1, 2}, comments: 1},
 		{name: "before it cleared the line", results: []core.Result{passed, passed}, landed: 2, postlands: 1},
 		{name: "after it said that it has no result", results: []core.Result{none}, jobs: saidSo, left: []int{1}},
 		{name: "after the landing", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
