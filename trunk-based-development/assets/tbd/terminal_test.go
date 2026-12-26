@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -202,7 +203,7 @@ func TestSubmit(t *testing.T) {
 			if got := tt.remoteRef(t, "refs/heads/queue/"+core.SubmissionName(sub.Number, sub.SHA)); got != sub.SHA {
 				t.Errorf("the queue branch is %q, want %s", got, sub.SHA)
 			}
-			if last := after.line.Changes[len(after.line.Changes)-1]; last != sub {
+			if last := after.line.Changes[len(after.line.Changes)-1]; !reflect.DeepEqual(last, sub) {
 				t.Errorf("the line ends with %+v, want %+v", last, sub)
 			}
 			if got := headOf(t, tt.dir); got != head {

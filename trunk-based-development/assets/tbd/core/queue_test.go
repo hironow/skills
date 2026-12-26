@@ -162,3 +162,29 @@ func TestRunIsComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedChecks(t *testing.T) {
+	jobs := func(conclusions ...string) (jobs []WorkflowJob) {
+		for i, name := range []string{"build", "lint", VerifyCheckContext, RejectJobName} {
+			if i < len(conclusions) {
+				jobs = append(jobs, WorkflowJob{Name: name, Conclusion: conclusions[i]})
+			}
+		}
+		return jobs
+	}
+	for _, tc := range []struct {
+		name string
+		jobs []WorkflowJob
+		want []string
+	}{
+		{"one check failed", jobs("failure", "success", "failure", ""), []string{"build"}},
+		{"two checks failed", jobs("failure", "timed_out", "failure"), []string{"build", "lint"}},
+		{"one failed, and that stopped the other", jobs("cancelled", "failure", "failure"), []string{"lint"}},
+		{"only the policy refuses it", jobs("success", "skipped", "failure"), []string{VerifyCheckContext}},
+		{"nothing is known", nil, nil},
+	} {
+		if got := FailedChecks(tc.jobs); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

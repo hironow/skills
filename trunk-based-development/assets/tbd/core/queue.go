@@ -98,9 +98,24 @@ type JobStep struct {
 }
 
 type WorkflowJob struct {
-	ID    int64
-	Name  string
-	Steps []JobStep
+	ID         int64
+	Name       string
+	Conclusion string
+	Steps      []JobStep
+}
+
+// FailedChecks returns the names of the jobs that rejected a commit. The verify job fails with every other one, so its name counts
+// only when it failed alone: then a rule refuses the commit.
+func FailedChecks(jobs []WorkflowJob) (names []string) {
+	for _, j := range jobs {
+		if j.Name != VerifyCheckContext && (j.Conclusion == "failure" || j.Conclusion == "timed_out") {
+			names = append(names, StripTerminalControls(j.Name))
+		}
+	}
+	if len(names) == 0 && slices.ContainsFunc(jobs, func(j WorkflowJob) bool { return j.Name == VerifyCheckContext && j.Conclusion == "failure" }) {
+		return []string{VerifyCheckContext}
+	}
+	return names
 }
 
 // WaitReason is what a failed queue run waits for. It is one thing at a time, so that whatever comes starts the run again.

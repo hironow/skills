@@ -1,6 +1,7 @@
 package core
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -215,14 +216,14 @@ func TestStepsLeaveTheirInputAlone(t *testing.T) {
 	line.Stack(4, Submission{SHA: "c4", Base: "c3"})
 	line.Withdraw(1)
 	line.Report(1, "c1", ResultFailed).Settle("trunk", queuedSubmissions(line), start+1)
-	if !slices.Equal(before, line.Changes) {
+	if !reflect.DeepEqual(before, line.Changes) {
 		t.Fatalf("got %+v, want %+v", line.Changes, before)
 	}
 }
 
 func TestOnlyTheRunOfTheSubmissionReports(t *testing.T) {
 	line := trainOf("")
-	if got := line.Report(1, "older", ResultPassed); !slices.Equal(got.Changes, line.Changes) {
+	if got := line.Report(1, "older", ResultPassed); !reflect.DeepEqual(got.Changes, line.Changes) {
 		t.Errorf("an old run wrote its result: %+v", got.Changes)
 	}
 }
@@ -448,5 +449,20 @@ func TestUnwatch(t *testing.T) {
 	}
 	if got, fate := line.Unwatch(LineChange{Number: 2, SHA: "old"}); fate != FateDropped || got.Changes[1].Unwatched {
 		t.Errorf("fate %d, changes %+v, want that a newer submission stays watched", fate, got.Changes)
+	}
+}
+
+func TestTheLineNamesTheFailedChecksOfTheLastRun(t *testing.T) {
+	failed := trainOf("", "").Report(2, "c2", ResultFailed, "build")
+	for name, tc := range map[string]struct {
+		line Line
+		want []string
+	}{
+		"it failed":            {failed, []string{"build"}},
+		"the run starts again": {failed.Report(2, "c2", ""), nil},
+	} {
+		if got := tc.line.Changes[1].FailedChecks; !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }

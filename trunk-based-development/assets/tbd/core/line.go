@@ -57,6 +57,8 @@ type LineChange struct {
 	// Withdrawn means that a person gave the change up. It never lands, and the next job takes it out of the queue.
 	Withdrawn bool   `json:"withdrawn,omitempty"`
 	Result    Result `json:"result,omitempty"`
+	// FailedChecks are the names of the jobs that failed when Result is ResultFailed.
+	FailedChecks []string `json:"failedChecks,omitempty"`
 }
 
 type JoinOutcome int

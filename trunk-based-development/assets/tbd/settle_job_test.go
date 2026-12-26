@@ -472,3 +472,28 @@ func withoutNumber(t *testing.T, r *trainRepo) {
 	runGitOut(t, r.bare, "branch", "--move", r.queueBranch(1), r.branch)
 	r.updateLine(t, func(l core.Line) core.Line { l.Changes = nil; return l })
 }
+
+func TestARejectedChangeNamesItsFailedChecks(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for name, tc := range map[string]struct {
+		jobs, says string
+		want       []string
+	}{
+		"GitHub tells":         {jobs: landJobs(failedBuild, `{"id":3,"name":"tbd-verify","conclusion":"failure"}`), want: []string{"queue-build"}},
+		"GitHub does not tell": {jobs: "not json", says: "落ちた検査の名前を読めない"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, "", "")
+			r.job = 7
+			writeFile(t, r.jobs, tc.jobs, 0o600)
+			if err := r.reject(r.queueBranch(2), r.shas[1]); err != nil {
+				t.Fatal(err)
+			}
+			if c := r.state(t).line.Changes[1]; c.Result != core.ResultFailed || !slices.Equal(c.FailedChecks, tc.want) || !strings.Contains(r.errOut.String(), tc.says) {
+				t.Errorf("the line says %+v, want the checks %q; the log says %s", c, tc.want, r.errOut)
+			}
+		})
+	}
+}

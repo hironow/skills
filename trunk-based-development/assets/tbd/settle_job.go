@@ -35,8 +35,8 @@ func jobSettler(stdout, stderr io.Writer) (settler, error) {
 }
 
 // report records how the run of a submission ended, and clears the line.
-func (s settler) report(c core.LineChange, result core.Result) error {
-	err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line { return l.Report(c.Number, c.SHA, result) })
+func (s settler) report(c core.LineChange, result core.Result, failedChecks ...string) error {
+	err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line { return l.Report(c.Number, c.SHA, result, failedChecks...) })
 	if err != nil {
 		return fmt.Errorf("変更 %d の結果を列に書けない: %w", c.Number, err)
 	}
@@ -78,13 +78,23 @@ func (s settler) land(branch, sha string) error {
 func (s settler) reject(branch, sha string) error {
 	c := s.changeOf(branch, sha)
 	if c.Number != 0 {
-		return s.report(c, core.ResultFailed)
+		return s.report(c, core.ResultFailed, s.failedChecks()...)
 	}
 	s.comment(c, "✗ queue で不合格のため trunk に入れなかった: "+currentRunURL(s.slug))
 	if res, err := gitRun(gitFetchTimeout, s.root, "push", "--quiet", "origin", "--delete", "refs/heads/"+branch); err != nil {
 		return gitFailure("push --delete "+branch, res, err)
 	}
 	return nil
+}
+
+// failedChecks returns the names of the jobs of this run that failed.
+func (s settler) failedChecks() []string {
+	attempt, _ := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
+	jobs, err := s.gh.listAttemptJobs(s.slug, s.job, max(attempt, 1))
+	if err != nil {
+		fmt.Fprintf(s.stderr, "! TBD: 落ちた検査の名前を読めない: %v\n", err)
+	}
+	return core.FailedChecks(jobs)
 }
 
 // stopWithoutResult tells the author that the run stopped before it could tell, and lets the other changes go on.

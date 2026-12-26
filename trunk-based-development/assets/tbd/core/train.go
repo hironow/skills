@@ -163,9 +163,9 @@ func (l Line) Stack(number int, s Submission) Line {
 }
 
 // Report records how the run of a submission ended, or with an empty result that it starts again.
-func (l Line) Report(number int, sha string, result Result) Line {
+func (l Line) Report(number int, sha string, result Result, failedChecks ...string) Line {
 	return l.write(number, sha, result.words(), func(c *LineChange) {
-		c.Result = result
+		c.Result, c.FailedChecks = result, failedChecks
 		c.Unwatched = c.Unwatched || c.WaitsForPerson()
 	})
 }

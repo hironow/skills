@@ -596,7 +596,7 @@ type ghJob struct {
 }
 
 func (j ghJob) workflowJob() core.WorkflowJob {
-	wj := core.WorkflowJob{ID: j.ID, Name: j.Name, Steps: make([]core.JobStep, len(j.Steps))}
+	wj := core.WorkflowJob{ID: j.ID, Name: j.Name, Conclusion: j.Conclusion, Steps: make([]core.JobStep, len(j.Steps))}
 	for i, s := range j.Steps {
 		wj.Steps[i] = core.JobStep{Name: s.Name, Conclusion: s.Conclusion}
 	}
