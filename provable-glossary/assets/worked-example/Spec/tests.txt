@@ -34,4 +34,5 @@ Spec/tbd_line_move.qnt retire_first
 Spec/tbd_red.qnt unread_is_no_result
 Spec/tbd_merge_train.qnt merge_train
 Spec/tbd_merge_train.qnt runner_dies
+Spec/tbd_merge_train.qnt conflicts
 Spec/tbd_sticky_approval.qnt sticky

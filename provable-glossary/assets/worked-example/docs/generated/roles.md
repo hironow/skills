@@ -84,7 +84,8 @@
 |---|---|---|---|
 | 反例あり | 凍結を解いた job が列を見なくても、検査に通った変更が列に取り残されることはない | merge train, 凍結 | Quint 反例: `Spec/tbd_merge_train.qnt` `unfreeze_only.nobodyIsLeft` |
 | 反例あり | 凍結中に、ほかの変更の上に積んだコミットを指定してそのまま反映しても、取り下げた変更は反映されない | merge train, 凍結, 指定, 取り下げ | Quint 反例: `Spec/tbd_merge_train.qnt` `designated_on_top.withdrawnNeverLands` |
-| 証明済み | 検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は上に積んだ変更ごと外すなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い | merge train, 反映, 取り下げ, 凍結 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
+| 反例あり | 凍結中に、反映を待つ変更の上に積まれた特急をそのままにしても、特急が取り残されることはない | merge train, 凍結, 特急 | Quint 反例: `Spec/tbd_merge_train.qnt` `urgent_stays.nobodyIsLeft` |
+| 証明済み | 検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は外し、下が変わった変更は積み直し、凍結中の特急と、一度でも指定された変更は trunk の真上に移し、検査の無い変更の検査はどの job も起動するなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い | merge train, 反映, 取り下げ, 凍結, 積み直し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
 | 反例あり | 赤の印が読めない時に、赤でないとみなして検査を進めても、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_green.onlyFixesPassInRed` |
 | 証明済み | 赤の印が読めない時は結果なしで終えるなら、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint + TLC 全状態: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesPassInRed` |
 | 反例あり | 赤の印を検査の時にだけ読んでも、赤の間に反映されるのは直しだけである | 赤, 反映 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesLandInRed` |

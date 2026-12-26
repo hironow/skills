@@ -141,16 +141,18 @@
 |---|---|---|---|---|---|
 | trunk | `trunk` | queue | 変更を入れる先のブランチ (main)。同時に 1 つの変更しか進められない。 |  |  |
 | 変更 | `change` | queue | tbd land で出す、ひと続きのコミット。先頭の SHA で表す。 | trunk |  |
-| 変更番号 | `changeNumber` | queue | 変更が最初に列へ入った順の番号。出し直して SHA が変わっても、番号は変わらない。 | 変更 |  |
+| 変更番号 | `changeNumber` | queue | 変更が最初に列へ入った順の番号。積み直して SHA が変わっても、番号は変わらない。 | 変更 |  |
 | 列 | `line` | queue | 順番待ち、検査中、反映待ちの変更の並び。承認待ちと結果なしの変更は、残っていても、ほかの変更を待たせない。 | 変更 | 変更番号 |
 | 検査の結果 | `checkResult` | queue | 1 つの SHA を、その時の trunk に対して検査した合否。遅れて届くことがある。 | 変更, trunk |  |
-| 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。rebase して別の SHA で出し直す。 | 検査の結果, trunk |  |
+| 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。 | 検査の結果, trunk | 積み直し |
 | 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。 |  |  |
 | 承認 | `approval` | queue | 承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。 | 変更, 承認できる人 |  |
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
-| 取り下げ | `withdrawal` | queue | 反映の前に、queue の枝を消して変更をやめること。枝を消しても、動いている run は止まらない。 | 変更, 反映 |  |
-| merge train | `mergeTrain` | queue | 先に入った変更の上に積んで、同時に検査する変更の並び。下の変更が抜けたら、上の変更は積み直して検査し直す。言葉は GitLab に合わせた。 | 変更, 列, 検査の結果 | 追い越し |
+| 取り下げ | `withdrawal` | queue | 反映の前に変更をやめること。tbd withdraw で列に印を付けるか、queue の枝を消す。印を付けた端末か、次に動く job が、列から外す。 | 変更, 反映, 列 |  |
+| merge train | `mergeTrain` | queue | 先に入った変更の上に積んで、同時に検査する変更の並び。下の変更が抜けたら、上の変更は積み直して検査し直す。言葉は GitLab に合わせた。 | 変更, 列, 検査の結果 | 追い越し, 積み直し |
+| 積み直し | `restack` | queue | trunk か、下に積んだ変更が変わった時に、job が変更のコミットを新しい下の上に作り直すこと。SHA が変わり、検査はやり直しになる。言葉は Graphite の restack に合わせた。 | merge train, trunk |  |
+| 差し戻し | `returnToAuthor` | queue | 衝突などで積み直せない変更を列から外し、理由を付けて、出した人に返すこと。入れるなら、出した人がもう一度出す。 | 積み直し, 列 | 取り下げ |
 | sticky approval | `stickyApproval` | queue | rebase で SHA が変わっても、中身が同じコミットになら使える承認。言葉は Gerrit に合わせた。 | 承認, 追い越し |  |
 | 赤 | `trunkRed` | incident | trunk-red の issue が開いている間、直しのほかは検査に合格させないこと。直しは、revert か、その issue を参照するコミットだけの変更。 | trunk, 変更 | 検査の結果 |
 | 凍結 | `freeze` | incident | 障害の間、指定した SHA のほかは反映しないこと。承認できる人が宣言し、列に書いた時に始まり、終わる。 | 反映, 列, 承認できる人 | 指定 |
@@ -175,9 +177,12 @@
 | 反例あり | 取り下げた変更を列に残したままにしても、上に積んだ変更が列に取り残されることはない | merge train, 取り下げ | Quint 反例: `Spec/tbd_merge_train.qnt` `withdrawn_stays.nobodyIsLeft` |
 | 反例あり | 凍結を解いた job が列を見なくても、検査に通った変更が列に取り残されることはない | merge train, 凍結 | Quint 反例: `Spec/tbd_merge_train.qnt` `unfreeze_only.nobodyIsLeft` |
 | 反例あり | 凍結中に、ほかの変更の上に積んだコミットを指定してそのまま反映しても、取り下げた変更は反映されない | merge train, 凍結, 指定, 取り下げ | Quint 反例: `Spec/tbd_merge_train.qnt` `designated_on_top.withdrawnNeverLands` |
-| 証明済み | 検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は上に積んだ変更ごと外すなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い | merge train, 反映, 取り下げ, 凍結 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
+| 反例あり | 積み直しを、変更を出した端末に任せても、端末がもう待っていない変更が取り残されることはない | merge train, 積み直し | Quint 反例: `Spec/tbd_merge_train.qnt` `terminals_restack.nobodyIsLeft` |
+| 反例あり | 積み直した job だけが検査を起動しても、runner が落ちた時に、検査の無い変更が取り残されることはない | 積み直し, 検査の結果 | Quint 反例: `Spec/tbd_merge_train.qnt` `pusher_starts.nobodyIsLeft` |
+| 反例あり | 凍結中に、反映を待つ変更の上に積まれた特急をそのままにしても、特急が取り残されることはない | merge train, 凍結, 特急 | Quint 反例: `Spec/tbd_merge_train.qnt` `urgent_stays.nobodyIsLeft` |
+| 証明済み | 検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は外し、下が変わった変更は積み直し、凍結中の特急と、一度でも指定された変更は trunk の真上に移し、検査の無い変更の検査はどの job も起動するなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い | merge train, 反映, 取り下げ, 凍結, 積み直し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
 | 証明済み | runner が落ちても、落ちた run の終わりに動く job が、結果なしと書いて残りを片付け、人の操作で動いた job が落ちた時は人がやり直すなら、同じことが成り立つ | merge train, 反映 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `runner_dies.mergeTrainHolds` |
-| 証明済み | 同じ規則なら、変更を出し直す回数は、不合格、取り下げ、結果なしで列から外れたほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである | merge train, 追い越し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
+| 証明済み | 同じ規則なら、凍結が無い時、trunk が赤い時と、GitHub が job の push を断った時を除けば、差し戻すのは衝突した変更だけで、1 つの変更を積み直す回数は、不合格、取り下げ、差し戻しで列から外れたか、結果なしで人を待ったほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである。自分が結果なしで人を待った変更は、もう 1 回増える | merge train, 積み直し, 差し戻し, 追い越し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `conflicts.mergeTrainHolds` |
 | 反例あり | コミットの題名だけを見て承認を引き継いでも、反映されるのは、承認した人が見た中身だけである | sticky approval | Quint 反例: `Spec/tbd_sticky_approval.qnt` `title_only.onlyApprovedContentLands` |
 | 反例あり | 承認されたコミットの親から後に同じ中身が入ったかを見なくても、1 つの承認で反映されるのは 1 回だけである | sticky approval, 反映 | Quint 反例: `Spec/tbd_sticky_approval.qnt` `used_again.oneLandingPerApproval` |
 | 反例あり | 承認されたコミットの下にあったコミットを確かめなくても、それが抜けたまま反映されることはない | sticky approval, merge train | Quint 反例: `Spec/tbd_sticky_approval.qnt` `without_below.approvedAsSeen` |
