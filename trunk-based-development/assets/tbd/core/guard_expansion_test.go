@@ -38,6 +38,18 @@ func TestDecideGuardFindsAGuardRailThatIsSpelledInAnyCase(t *testing.T) {
 	})
 }
 
+func TestDecideGuardKnowsThatAVariableCanBeEmpty(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`rm "$x.githooks/pre-push"`, DecisionAsk},
+		{`rm "${x}.githooks/pre-push"`, DecisionAsk},
+		{`rm "docs/$x/../../$x.githooks/pre-push"`, DecisionAsk},
+
+		{`rm "a$x.githooks/pre-push"`, DecisionAllow},
+		{`rm "$x.githooks.md"`, DecisionAllow},
+		{`rm -r "$x.git"`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardFollowsANameThatIsComputed(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`n=f; declare "$n=--force"; git push origin "x" $f`, DecisionBlock},

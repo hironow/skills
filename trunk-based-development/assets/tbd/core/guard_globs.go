@@ -77,13 +77,16 @@ func isGuardDir(name string) bool {
 }
 
 // canName reports whether part of a path can stand for a name. What only the
-// run knows can be anything, but a pattern has to spell the dot of a hidden name.
+// run knows can be anything, also nothing, but a pattern has to spell the dot of
+// a hidden name.
 func (g guardPaths) canName(part, name string) bool {
 	known, _, isUnknown := strings.Cut(part, "$")
-	if isUnknown {
-		if known == "." {
-			return false
-		}
+	switch {
+	case isUnknown && known == ".":
+		return false
+	case isUnknown && known == "" && strings.HasSuffix(part, name):
+		return true
+	case isUnknown:
 		part = known + "*"
 	}
 	if !hasPattern(part) {
