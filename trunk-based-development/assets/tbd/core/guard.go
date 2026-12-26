@@ -301,6 +301,7 @@ type evalState struct {
 	guardPaths
 	workDirs
 	variableNames
+	compiledPatterns
 	humanText        *regexp.Regexp
 	remoteBranches   map[RemoteBranchKey]string
 	collectOnly      bool
@@ -312,7 +313,6 @@ type evalState struct {
 	railFiles        map[string][]string
 	searched         []string
 	railsFound       map[string][]foundFile
-	patterns         map[string]*regexp.Regexp
 	runsUnseenCode   bool
 	otherCommands    int
 	exceedsLimit     bool
@@ -368,8 +368,11 @@ type evalState struct {
 
 func newEvalState(in GuardInput, collectOnly bool) *evalState {
 	s := &evalState{
-		guardPaths:     newGuardPaths(in.GOOS, in.DotGitDirs),
-		variableNames:  newVariableNames(),
+		guardPaths:    newGuardPaths(in.GOOS, in.DotGitDirs),
+		variableNames: newVariableNames(),
+
+		compiledPatterns: make(compiledPatterns),
+
 		written:        newWrittenFiles(),
 		listed:         make(map[string]bool),
 		knownOutputs:   make(map[string]bool),
@@ -378,7 +381,6 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		remoteBranches: in.RemoteBranches,
 		railFiles:      in.RailFiles,
 		railsFound:     make(map[string][]foundFile),
-		patterns:       make(map[string]*regexp.Regexp),
 		collectOnly:    collectOnly,
 		seenDirs:       make(map[string]bool),
 		seenRemotes:    make(map[RemoteBranchKey]bool),
@@ -398,13 +400,15 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 	return s
 }
 
-// compiled returns a pattern that many commands of a script need, and compiles it
-// only once.
-func (s *evalState) compiled(pattern string) *regexp.Regexp {
-	re, isKnown := s.patterns[pattern]
+// compiledPatterns holds the patterns that many commands of a script need.
+type compiledPatterns map[string]*regexp.Regexp
+
+// compiled returns a pattern, and compiles it only once.
+func (p compiledPatterns) compiled(pattern string) *regexp.Regexp {
+	re, isKnown := p[pattern]
 	if !isKnown {
 		re = regexp.MustCompile(pattern)
-		s.patterns[pattern] = re
+		p[pattern] = re
 	}
 	return re
 }

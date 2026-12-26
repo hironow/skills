@@ -110,11 +110,7 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 	if !s.spend(len(code)) {
 		return
 	}
-	code, hasUnread := s.judgeProgramCalls(name, s.withRealNames(s.withPlainQuotes(name, code)))
-	runsPrograms := hasUnread || s.compiled(patRunsPrograms).MatchString(withoutLongTexts(code))
-	if runsPrograms {
-		s.judgeHeldCommands(code)
-	}
+	code, runsPrograms := s.judgePrograms(name, s.withRealNames(s.withPlainQuotes(name, code)))
 	if !namesGuardDir(code) {
 		return
 	}
@@ -138,6 +134,18 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 		}
 	}
 	s.writeNamedRails(names)
+}
+
+// judgePrograms judges the commands that a code in another language can run. It
+// returns the code without the calls that it could read, and whether that has
+// others.
+func (s *evalState) judgePrograms(name, code string) (rest string, hasCalls bool) {
+	rest, hasUnread := s.judgeProgramCalls(name, code)
+	hasCalls = hasUnread || s.compiled(patRunsPrograms).MatchString(withoutLongTexts(rest))
+	if hasCalls {
+		s.judgeHeldCommands(rest)
+	}
+	return rest, hasCalls
 }
 
 // judgeHeldCommands judges the texts and the lists of a code that can be the

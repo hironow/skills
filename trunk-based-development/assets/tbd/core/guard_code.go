@@ -304,19 +304,29 @@ func (s *evalState) judgeShell(args []Word) {
 // judgeInputCode judges the code that a shell reads from its input. It reports
 // false when the command alone does not tell the whole input.
 func (s *evalState) judgeInputCode(args []Word) bool {
+	code, isWhole := wholeInput(s.ownInputs)
+	if !isWhole {
+		return false
+	}
+	before := s.otherCommands
+	s.judgeShellCode([]Word{{Value: code}}, operands(args)...)
+	s.runsUnseenCode = s.runsUnseenCode || s.otherCommands > before
+	return true
+}
+
+// wholeInput returns the text that a here-document or a here-string gives to a
+// command. It reports false when the redirects alone do not tell the whole text.
+func wholeInput(redirects []Redirect) (text string, isWhole bool) {
 	var input Redirect
-	for _, r := range s.ownInputs {
+	for _, r := range redirects {
 		if !r.IsWrite && !r.isOtherInput {
 			input = r
 		}
 	}
 	if input.Text == "" || input.Target.HasExpansion && input.IsHereString || len(input.heredoc.Expansions) > 0 || input.heredoc.HasExpansion {
-		return false
+		return "", false
 	}
-	before := s.otherCommands
-	s.judgeShellCode([]Word{{Value: input.Text}}, operands(args)...)
-	s.runsUnseenCode = s.runsUnseenCode || s.otherCommands > before
-	return true
+	return input.Text, true
 }
 
 // shellCode returns the code that a shell takes with -c: its first operand
