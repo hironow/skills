@@ -140,7 +140,7 @@ func (s *evalState) listDirectory(args []Word) {
 	flags, dirs := splitFlags(args, noFlagTakesValue)
 	s.listPlainFile(".")
 	for _, file := range dirs {
-		s.listNamed(file, slices.Contains(flags, "-d"))
+		s.listNamed(file)
 	}
 	if !anyLineMatches(flags, `^-[a-zA-Z0-9]*[aA]|^--(almost-)?all$`) {
 		return
@@ -156,12 +156,12 @@ func (s *evalState) listDirectory(args []Word) {
 
 // listNamed lists an argument of ls. A directory stands there with a name behind
 // it: who passes on what is in a guard rail means its files.
-func (s *evalState) listNamed(file Word, showsItself bool) {
+func (s *evalState) listNamed(file Word) {
 	for _, rail := range s.railsLike(file.Value) {
 		s.list(rail)
 	}
 	name := path.Base(file.Value)
-	showsItself = showsItself || hasPattern(name) || path.Ext(strings.TrimLeft(name, ".")) != ""
+	showsItself := hasPattern(name) || path.Ext(strings.TrimLeft(name, ".")) != ""
 	switch isRail := s.canBeGuardPath(resolvePath(s.goos, s.cwd, slashPath(s.goos, file.Value))); {
 	case isRail && showsItself:
 		s.list(file.Value)

@@ -110,7 +110,7 @@ func (s *evalState) enterDirectory(w Word) {
 	for _, dir := range dirs {
 		s.noteVisit(dir)
 	}
-	if len(dirs) == 0 || w.HasExpansion || hasExpansionText(w.Value) {
+	if len(dirs) == 0 || hasExpansionText(w.Value) {
 		s.cwdUnresolved = true
 		return
 	}

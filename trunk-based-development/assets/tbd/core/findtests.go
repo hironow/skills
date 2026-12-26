@@ -113,7 +113,7 @@ func (e *findTests) test(when answer) answer {
 	at, name := e.at, e.next()
 	e.at++
 	argument, isKnown := "", true
-	if e.at < len(e.words) && !strings.HasPrefix(e.next(), "-") && !slices.Contains([]string{"(", ")", "!", ",", ""}, e.next()) {
+	if !strings.HasPrefix(e.next(), "-") && !slices.Contains([]string{"(", ")", "!", ",", ""}, e.next()) {
 		argument, isKnown = e.next(), !strings.Contains(e.next(), "$")
 	}
 	switch name {

@@ -67,7 +67,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 			s.printed, s.passesInput = outer, passedInput
 			s.endProcess(leave())
 			s.keepOutput(ev.Words[0].Value, output)
-			s.knownOutputs[ev.Words[0].Value] = len(output) > 0 && s.printsKnownText(ev.Body)
+			s.knownOutputs[ev.Words[0].Value] = s.printsKnownText(ev.Body)
 		case EventPipeline:
 			s.pipelines++
 			enter()

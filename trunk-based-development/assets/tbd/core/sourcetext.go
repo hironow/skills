@@ -58,7 +58,7 @@ func liftedSubstitutions(file *syntax.File) map[syntax.Node]bool {
 		case *syntax.TestClause:
 			lift(n)
 		case *syntax.CallExpr:
-			if len(n.Args) > 0 && (isDataCommand(n.Args[0].Lit()) || isSearchCommand(n.Args[0].Lit()) || n.Args[0].Lit() == "test" || n.Args[0].Lit() == "[") {
+			if len(n.Args) > 0 && liftsSubstitutions(n.Args[0].Lit()) {
 				for _, arg := range n.Args[1:] {
 					lift(arg)
 				}
@@ -123,7 +123,7 @@ func (f ScriptFacts) linesWithout(ranges []byteRange) []string {
 		breaks := part.breaks
 		pos := part.at.start
 		for _, r := range append(slices.Clip(ranges), byteRange{part.at.end, part.at.end}) {
-			if r.start < part.at.start || r.end < pos {
+			if r.start < part.at.start {
 				continue
 			}
 			stop := min(max(r.start, pos), part.at.end)

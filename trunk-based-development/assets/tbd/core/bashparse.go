@@ -44,7 +44,7 @@ func parseBash(src string, isInner bool) ScriptFacts {
 			b.src = part.src
 			facts.Events = append(facts.Events, b.walkStmts(part.file.Stmts)...)
 		}
-		facts.UnknownNames, facts.sharesFunctions, facts.TooLarge = b.unknownNames, b.sharesFunctions, b.exceedsBraces || b.nestsTooDeep
+		facts.UnknownNames, facts.sharesFunctions = b.unknownNames, b.sharesFunctions
 		return facts
 	}
 	starts, code := commandStarts(file), blankComments(src)
@@ -862,9 +862,6 @@ func (b *astBuilder) heredocClosed(r *syntax.Redirect, delim string) bool {
 }
 
 func wordIsQuoted(w *syntax.Word) bool {
-	if w == nil {
-		return false
-	}
 	for _, p := range w.Parts {
 		switch v := p.(type) {
 		case *syntax.SglQuoted, *syntax.DblQuoted:

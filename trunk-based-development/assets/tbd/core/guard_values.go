@@ -162,7 +162,7 @@ func (s *evalState) noteFilledText(words []Word) {
 		s.commandLines = append(s.commandLines, joinWords(words[idx:], wordSource))
 	}
 	for _, w := range words {
-		if len(w.Expansions) == 0 && w.wasFilled && s.humanText.MatchString(w.Value) {
+		if w.wasFilled && s.humanText.MatchString(w.Value) {
 			s.commandLines = append(s.commandLines, w.Value)
 		}
 	}

@@ -136,9 +136,9 @@ func (s *evalState) readsKnownList() bool {
 
 // replaceInput notes that exec without a command gives the shell another input.
 // Redirects alone print their file inside $( ).
-func (s *evalState) replaceInput(wrappers []Word, redirects []Redirect) {
+func (s *evalState) replaceInput(redirects []Redirect) {
 	s.passesInput = s.passesInput || !s.hasOwnInput && slices.ContainsFunc(redirects, func(r Redirect) bool { return isStandardInput(r.Target.Value) })
-	if len(wrappers) > 0 && readsFile(redirects) {
+	if readsFile(redirects) {
 		s.knowsInput = false
 	}
 }
@@ -215,7 +215,7 @@ func allMatch(texts []string, pattern string) bool {
 // listsOnlyFiles reports whether a command prints nothing but names of files,
 // and the guard lists each guard rail among them.
 func listsOnlyFiles(words []Word) bool {
-	if len(words) == 0 || slices.ContainsFunc(words, func(w Word) bool { return w.wasSplit && w.HasExpansion && !isOnlyPattern(w) }) {
+	if slices.ContainsFunc(words, func(w Word) bool { return w.HasExpansion && !isOnlyPattern(w) }) {
 		return false
 	}
 	name, args := words[0].Value, words[1:]

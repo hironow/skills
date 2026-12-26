@@ -218,7 +218,7 @@ func (g guardPaths) repoRoot(p string) string {
 		}
 		dir = parentDir(dir)
 	}
-	if root != "" && !g.isWorktree(root) && g.namesGuardRail(parentDir(root)) {
+	if !g.isWorktree(root) && g.namesGuardRail(parentDir(root)) {
 		return ""
 	}
 	return root

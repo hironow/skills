@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -90,9 +91,7 @@ func braceSequence(elems []*syntax.Word, limit int) []string {
 	if steps >= uint(limit) {
 		return []string{"{" + strings.Join(ends, "..") + "}"}
 	}
-	if first > last {
-		step = -step
-	}
+	step *= cmp.Compare(last, first)
 	var texts []string
 	for i := range int(steps) + 1 {
 		at := first + i*step

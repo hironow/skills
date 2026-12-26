@@ -79,7 +79,7 @@ func (b *astBuilder) convertNumber(expr syntax.ArithmExpr) (Word, bool) {
 		return b.convertNumber(x.X)
 	case *syntax.UnaryArithm:
 		number, ok := b.convertNumber(x.X)
-		if !ok || x.Post || x.Op != syntax.Minus || number.HasExpansion {
+		if !ok || x.Op != syntax.Minus || number.HasExpansion {
 			return Word{}, false
 		}
 		number.Value = "-" + number.Value

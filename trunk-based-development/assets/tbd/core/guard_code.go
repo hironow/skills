@@ -93,14 +93,14 @@ func (s *evalState) fileNames(texts []string) []string {
 // input for the name of a file, unless it is a flag.
 func (s *evalState) takesOnlyFiles(command []Word) bool {
 	idx, _ := findCommand(s.goos, command)
-	if idx > 0 || len(command) == 0 {
+	if idx >= len(command) {
 		return false
 	}
-	switch nameAt(s.goos, command, 0) {
+	switch nameAt(s.goos, command, idx) {
 	case "git", "find", "awk", "gawk", "mawk":
 		return false
 	case "sed":
-		scripts := sedScripts(command[1:])
+		scripts := sedScripts(command[idx+1:])
 		if len(scripts) == 0 || slices.ContainsFunc(scripts, func(script string) bool { return strings.Contains(script, "{}") }) {
 			return false
 		}

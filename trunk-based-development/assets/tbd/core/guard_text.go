@@ -276,7 +276,7 @@ func messageFiles(commands []spelledCommand) []string {
 func (t scriptText) textsInside(c spelledCommand) []byteRange {
 	var texts []byteRange
 	for _, w := range c.args {
-		if w.wasSplit || liftsSubstitutions(c.name) {
+		if w.wasSplit {
 			continue
 		}
 		var inside []byteRange

@@ -458,7 +458,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.inputs = appendTexts(s.inputs, ev.Redirects)
 	}
 	if idx >= len(ev.Words) {
-		s.replaceInput(wrappers, ev.Redirects)
+		s.replaceInput(ev.Redirects)
 		return
 	}
 	cmd := ev.Words[idx]
