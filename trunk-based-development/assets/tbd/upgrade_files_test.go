@@ -15,7 +15,7 @@ import (
 func newUpgradeTarget(t *testing.T, files map[string]string) string {
 	t.Helper()
 	repo := initTestRepo(t)
-	runGitOut(t, repo, "config", "core.autocrlf", "false")
+	addGitConfig(t, repo, "[core]\n\tautocrlf = false\n")
 	for name, text := range files {
 		mode := os.FileMode(0o644)
 		if core.Executable(name) {

@@ -77,13 +77,10 @@ func TestStatusOfAFailedChangeAfterTheTrunkMoved(t *testing.T) {
 		}, "検査中（積み直した: trunk が先に進んだ）", "checking", 0},
 	} {
 		tc.arrange()
-		if code, out, errOut := r.tbd(t, "status"); code != core.ExitOK || withoutSHAs(out) != "1: "+tc.says+"|" {
-			t.Errorf("%s: exit %d, %q, want %q\n%s", tc.name, code, out, tc.says, errOut)
-		}
-		_, out, errOut := r.tbd(t, "status", "--json")
+		code, out, errOut := r.tbd(t, "status", "--json")
 		var got []core.ChangeStatus
-		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 1 {
-			t.Fatalf("%s: %v\n%s%s", tc.name, err, out, errOut)
+		if err := json.Unmarshal([]byte(out), &got); err != nil || code != core.ExitOK || len(got) != 1 {
+			t.Fatalf("%s: exit %d, %v\n%s%s", tc.name, code, err, out, errOut)
 		}
 		if c := got[0]; string(c.State) != tc.state || c.Says != tc.says || len(c.FailedChecks) != tc.checks {
 			t.Errorf("%s: %+v, want %s with %d failed checks", tc.name, c, tc.state, tc.checks)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ import (
 func (tt trainTerminal) clone(t *testing.T, name, message string) terminal {
 	t.Helper()
 	c := tt.terminal
-	c.root, c.stdout, c.stderr, c.poll = filepath.Join(t.TempDir(), name), &lockedBuffer{}, &lockedBuffer{}, 250*time.Millisecond
+	c.root, c.stdout, c.stderr, c.poll = filepath.Join(t.TempDir(), name), &lockedBuffer{}, &lockedBuffer{}, time.Second
 	runGitOut(t, "", "clone", "--quiet", "--config", "user.name="+name, "--config", "user.email="+name+"@example.com", "--config", "commit.gpgSign=false", "--config", "remote.origin.receivepack="+cloudRemote, tt.bare, c.root)
 	writeFile(t, filepath.Join(c.root, name+".txt"), name+"\n", 0o644)
 	runGitOut(t, c.root, "add", ".")
@@ -31,14 +32,19 @@ func (tt trainTerminal) check(t *testing.T, stop <-chan struct{}) (most int) {
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
 	seen, patience := map[string]bool{}, time.Now().Add(time.Minute)
+	var unchecked []core.LineChange
+	var written time.Time
 	for {
 		select {
 		case <-stop:
 			return most
 		case <-time.After(100 * time.Millisecond):
 		}
-		_, line := tt.queueLandRepo.readLine(t)
-		unchecked := slices.DeleteFunc(line.Changes, func(c core.LineChange) bool { return c.SHA == "" || c.Result != "" })
+		if file, err := os.Stat(filepath.Join(tt.bare, testLineRef)); err == nil && !file.ModTime().Equal(written) {
+			written = file.ModTime()
+			_, line := tt.queueLandRepo.readLine(t)
+			unchecked = slices.DeleteFunc(line.Changes, func(c core.LineChange) bool { return c.SHA == "" || c.Result != "" })
+		}
 		most = max(most, len(unchecked))
 		if most < 2 && time.Now().Before(patience) {
 			continue

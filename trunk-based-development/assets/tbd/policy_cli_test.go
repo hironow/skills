@@ -4,30 +4,53 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
+// emptyRepos makes the two repositories that initTestRepo copies.
+var emptyRepos = sync.OnceValues(func() (fs.FS, error) {
+	dir := filepath.Join(sharedDir, "empty")
+	for _, args := range [][]string{{"--bare", filepath.Join(dir, "remote.git")}, {filepath.Join(dir, "work")}} {
+		if res, err := gitRun(defaultCmdTimeout, "", append([]string{"init", "--initial-branch=main"}, args...)...); err != nil {
+			return nil, gitFailure("init", res, err)
+		}
+	}
+	return os.DirFS(dir), nil
+})
+
 func initTestRepo(t *testing.T) string {
 	t.Helper()
-	bare := filepath.Join(t.TempDir(), "remote.git")
-	repo := filepath.Join(t.TempDir(), "work")
-	runGitOut(t, "", "init", "--bare", "--initial-branch=main", bare)
-	runGitOut(t, "", "init", "--initial-branch=main", repo)
-	config, err := os.OpenFile(filepath.Join(repo, ".git/config"), os.O_APPEND|os.O_WRONLY, 0)
+	empty, err := emptyRepos()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fmt.Fprintf(config, "[user]\n\tname = Test User\n\temail = test@example.com\n[commit]\n\tgpgSign = false\n[remote \"origin\"]\n\turl = \"%s\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n", filepath.ToSlash(bare))
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, empty); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(dir, "work")
+	addGitConfig(t, repo, fmt.Sprintf("[user]\n\tname = Test User\n\temail = test@example.com\n[commit]\n\tgpgSign = false\n[remote \"origin\"]\n\turl = \"%s\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n", filepath.ToSlash(filepath.Join(dir, "remote.git"))))
+	return repo
+}
+
+func addGitConfig(t *testing.T, repo, text string) {
+	t.Helper()
+	config, err := os.OpenFile(filepath.Join(repo, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = config.WriteString(text)
 	if err := errors.Join(err, config.Close()); err != nil {
 		t.Fatal(err)
 	}
-	return repo
 }
 
 func runGitOut(t *testing.T, dir string, args ...string) string {

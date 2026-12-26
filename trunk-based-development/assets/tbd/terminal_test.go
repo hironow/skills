@@ -35,8 +35,8 @@ func newTrainTerminal(t *testing.T, gh submissionGH, file string, results ...cor
 	builds := filepath.Join(t.TempDir(), "builds")
 	r.root = filepath.Join(t.TempDir(), "job")
 	runGitOut(t, r.dir, "worktree", "add", "--quiet", "--detach", r.root)
-	runGitOut(t, r.dir, "config", "extensions.worktreeConfig", "true")
-	runGitOut(t, r.dir, "config", "--worktree", "remote.origin.receivepack", cloudRemote)
+	addGitConfig(t, r.dir, "[extensions]\n\tworktreeConfig = true\n")
+	writeFile(t, filepath.Join(r.dir, ".git", "config.worktree"), "[remote \"origin\"]\n\treceivepack = "+cloudRemote+"\n", 0o600)
 	cfg := *r.cfg
 	cfg.Build.LocalCmd = "echo built >> '" + filepath.ToSlash(builds) + "'"
 	cfg.SensitivePathRes = []*regexp.Regexp{regexp.MustCompile("^guarded/")}
