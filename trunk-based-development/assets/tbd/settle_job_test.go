@@ -427,6 +427,10 @@ func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 			r.approve(t)
 			r.agentsUseOwner(t)
 		}, result: asked, not: "/rerun-failed-jobs"},
+		{name: "approved through a GitHub App", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) {
+			r.approve(t)
+			throughAnApp(t, r.approvals)
+		}, result: asked, not: "/rerun-failed-jobs"},
 		{name: "approved, and a part of the run gave no result", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) {
 			r.approve(t)
 			writeFile(t, r.jobs, landJobs(rejectAskedNoResult), 0o600)

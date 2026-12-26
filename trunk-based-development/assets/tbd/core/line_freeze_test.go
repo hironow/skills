@@ -68,6 +68,7 @@ func TestFreezeCommandOf(t *testing.T) {
 		{"edited", comment(func(c *IssueComment) { c.UpdatedAt = "2026-12-23T00:01:00Z" }), FreezeCommand{}},
 		{"a bot", comment(func(c *IssueComment) { c.UserType = "Bot" }), FreezeCommand{}},
 		{"an agent", comment(func(c *IssueComment) { c.UserLogin = "agent" }), FreezeCommand{}},
+		{"through a GitHub App", comment(func(c *IssueComment) { c.App = &struct{}{} }), FreezeCommand{}},
 	} {
 		if got, ok := FreezeCommandOf(tc.comment, []string{"agent"}); got != tc.want || ok != (tc.want != FreezeCommand{}) {
 			t.Errorf("%s: %+v (%v), want %+v", tc.name, got, ok, tc.want)

@@ -220,6 +220,16 @@ func (r submittedRepo) agentsUseOwner(t *testing.T) {
 	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\npolicy:\n  agent_logins: [owner]\n", 0o644)
 }
 
+// throughAnApp makes the comments in a file of the fake gh those of an agent in the cloud: it writes as the person who started it.
+func throughAnApp(t *testing.T, file string) {
+	t.Helper()
+	comments, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, strings.ReplaceAll(string(comments), `"user":`, `"performed_via_github_app":{"id":1},"user":`), 0o600)
+}
+
 func freezeLine(l core.Line) core.Line {
 	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}})
 }

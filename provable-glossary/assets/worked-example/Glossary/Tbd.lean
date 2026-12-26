@@ -43,7 +43,7 @@ def terms : List (Entry Term Ctx) := [
     gloss := "検査の後に trunk が進み、その結果では反映できなくなること。",
     defDeps := [checkResult, trunk], assoc := [restack], anchors := [tbd "core/train.go" "case c.Base != below.SHA:"] },
   { id := approver, label := "承認できる人", context := .queue,
-    gloss := "GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。",
+    gloss := "GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。GitHub App を通したコメントは、本人のアカウントでも、その人が書いたと数えない。",
     anchors := [tbd "core/policy.go" "func CanApprovePermission("] },
   { id := approval, label := "承認", context := .queue,
     gloss := "承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。",
@@ -108,6 +108,26 @@ theorem permission_hides_the_approver :
   intro ⟨_, h⟩
   exact absurd ((h .write).symm.trans (h .maintain)) (by decide)
 
+/-- GitHub が返す、コメントを書いたアカウントの種類 (user.type)。 -/
+inductive AccountType where
+  | user | bot
+  deriving DecidableEq, Repr
+
+/-- コメントを書く者。クラウドの agent は、始めた人のアカウントで、GitHub App を通して書く。 -/
+inductive Writer where
+  | person | cloudAgent | workflow
+  deriving DecidableEq, Repr
+
+def Writer.account : Writer → AccountType
+  | .person | .cloudAgent => .user
+  | .workflow => .bot
+
+/-- 人とクラウドの agent は同じアカウントに見えるので、アカウントからどう判定しても、片方を間違える。 -/
+theorem account_hides_the_agent :
+    ¬ ∃ judge : AccountType → Bool, ∀ w : Writer, judge w.account = decide (w = .person) := by
+  intro ⟨_, h⟩
+  exact absurd ((h .person).symm.trans (h .cloudAgent)) (by decide)
+
 def order (main invariant : String) : QuintRef := { file := "Spec/tbd_order.qnt", main, invariant }
 def wait (main invariant : String) : QuintRef := { file := "Spec/tbd_wait.qnt", main, invariant }
 def frozen (main invariant : String) : QuintRef := { file := "Spec/tbd_freeze.qnt", main, invariant }
@@ -136,6 +156,11 @@ def claims : List (Claim Term) := [
     verdict := .counterexample, evidence := .leanRefutes "Glossary.Tbd.permission_hides_the_approver"
       (∃ judge : Permission → Bool, ∀ r : RepositoryRole, judge r.permission = r.isApprover)
       permission_hides_the_approver },
+  { about := [approver, approval, designation],
+    statement := "コメントを書いたアカウントだけを読んでも、人が書いた承認や指定を、クラウドの agent が書いた物と見分けられる",
+    verdict := .counterexample, evidence := .leanRefutes "Glossary.Tbd.account_hides_the_agent"
+      (∃ judge : AccountType → Bool, ∀ w : Writer, judge w.account = decide (w = .person))
+      account_hides_the_agent },
   -- 取り下げ
   { about := [withdrawal, landing],
     statement := "承認で run をやり直す時にだけ queue の枝を確かめても、取り下げた変更は反映されない",

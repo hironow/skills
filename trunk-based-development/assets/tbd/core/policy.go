@@ -115,13 +115,15 @@ type IssueComment struct {
 	Issue     int
 	UserLogin string
 	UserType  string
+	// App is set when the comment came through a GitHub App: an agent in the cloud writes that way, as the person who started it.
+	App       *struct{}
 	CreatedAt string
 	UpdatedAt string
 	Body      string
 }
 
 func (c IssueComment) byPerson(agentLogins []string) bool {
-	return c.UserType == "User" && c.UserLogin != "" && !slices.ContainsFunc(agentLogins, func(l string) bool { return strings.EqualFold(l, c.UserLogin) })
+	return c.UserType == "User" && c.UserLogin != "" && c.App == nil && !slices.ContainsFunc(agentLogins, func(l string) bool { return strings.EqualFold(l, c.UserLogin) })
 }
 
 func CanApprovePermission(perm string) bool {

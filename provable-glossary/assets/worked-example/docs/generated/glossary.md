@@ -145,7 +145,7 @@
 | 列 | `line` | queue | 順番待ち、検査中、反映待ちの変更の並び。承認待ちと結果なしの変更は、残っていても、ほかの変更を待たせない。 | 変更 | 変更番号 |
 | 検査の結果 | `checkResult` | queue | 1 つの SHA を、その時の trunk に対して検査した合否。遅れて届くことがある。 | 変更, trunk |  |
 | 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。 | 検査の結果, trunk | 積み直し |
-| 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。 |  |  |
+| 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。GitHub App を通したコメントは、本人のアカウントでも、その人が書いたと数えない。 |  |  |
 | 承認 | `approval` | queue | 承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。 | 変更, 承認できる人 |  |
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
@@ -168,6 +168,7 @@
 | 証明済み | 先に入った変更が列にいる間は後の変更を反映しないなら、承認が要らない変更は、列に入った順に反映される | 変更番号, 列, 反映 | Quint + TLC 全状態: `Spec/tbd_order.qnt` `ordered.firstInFirstOut` |
 | 反例あり | 出し直すたびに SHA ごとの承認を取り直しても、追い越されて無駄になる承認は 3 件までである | 承認, 追い越し, 列 | Quint 反例: `Spec/tbd_order.qnt` `ordered.atMostThreeWasted` |
 | 反例あり | GitHub が古い形で返す権限 (permission) だけを読んでも、承認できる人を見分けられる | 承認できる人, 承認 | Lean (否定を証明): `Glossary.Tbd.permission_hides_the_approver` |
+| 反例あり | コメントを書いたアカウントだけを読んでも、人が書いた承認や指定を、クラウドの agent が書いた物と見分けられる | 承認できる人, 承認, 指定 | Lean (否定を証明): `Glossary.Tbd.account_hides_the_agent` |
 | 反例あり | 承認で run をやり直す時にだけ queue の枝を確かめても、取り下げた変更は反映されない | 取り下げ, 反映 | Quint 反例: `Spec/tbd_withdraw.qnt` `asked_on_restart.withdrawnNeverLands` |
 | 反例あり | land の job が queue の枝を見てから trunk を進めるなら、取り下げた変更は反映されない | 取り下げ, 反映 | Quint 反例: `Spec/tbd_withdraw.qnt` `look_then_push.withdrawnNeverLands` |
 | 証明済み | trunk を進める push で queue の枝も一緒に消し、枝が無ければ両方とも断られるなら、人が run をやり直しても、取り下げた変更は反映されない | 取り下げ, 反映 | Quint + TLC 全状態: `Spec/tbd_withdraw.qnt` `with_entry.withdrawnNeverLands` |

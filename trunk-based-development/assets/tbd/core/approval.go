@@ -23,6 +23,8 @@ func Approvals(comments []IssueComment, since string, now time.Time, agentLogins
 			continue
 		}
 		switch {
+		case c.App != nil:
+			a.Why = "GitHub App を通したコメントは、本人のアカウントでも人の承認と数えない。GitHub の画面で書く"
 		case !c.byPerson(agentLogins):
 			a.Why = "agent のアカウントは承認できない"
 		case c.rewritten():

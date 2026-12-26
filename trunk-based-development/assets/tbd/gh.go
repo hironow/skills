@@ -393,9 +393,10 @@ type ghCommentItem struct {
 		Login string `json:"login"`
 		Type  string `json:"type"`
 	} `json:"user"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-	Body      string `json:"body"`
+	App       *struct{} `json:"performed_via_github_app"`
+	CreatedAt string    `json:"created_at"`
+	UpdatedAt string    `json:"updated_at"`
+	Body      string    `json:"body"`
 }
 
 func (c *ghClient) issueComments(slug string, issueNum int) ([]core.IssueComment, error) {
@@ -446,6 +447,7 @@ func (c *ghClient) listComments(slug, list string) ([]core.IssueComment, error) 
 			Issue:     core.IssueOfURL(it.IssueURL),
 			UserLogin: it.User.Login,
 			UserType:  it.User.Type,
+			App:       it.App,
 			CreatedAt: it.CreatedAt,
 			UpdatedAt: it.UpdatedAt,
 			Body:      it.Body,

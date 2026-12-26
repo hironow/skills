@@ -32,7 +32,7 @@ func (s settler) obeyFreezeCommand(issue int, commentID int64) int {
 	}
 	i := slices.IndexFunc(commands, func(c core.FreezeCommand) bool { return c.ID == commentID })
 	if i < 0 {
-		fmt.Fprintln(s.stdout, "::notice::admin / maintain の人のコメントではないか、書き直されたコメントなので、効かない")
+		fmt.Fprintln(s.stdout, "::notice::admin / maintain の人のコメントではないか、GitHub App を通したコメントか、書き直されたコメントなので、効かない")
 		return core.ExitOK
 	}
 	if s.cfg.Mode != "queue" {

@@ -98,19 +98,20 @@ func TestQueueVerifyTakesAnApprovalOfTheSameContent(t *testing.T) {
 	runGitOut(t, "", "clone", "--quiet", "--branch", "queue/x", "file://"+filepath.ToSlash(bare), job.dir)
 
 	for _, tc := range []struct {
-		name, person, sha string
-		age               time.Duration
-		want              int
+		name, person, app, sha string
+		age                    time.Duration
+		want                   int
 	}{
-		{"the approved commit is gone", "owner", strings.Repeat("1", 40), time.Hour, core.ExitAwaiting},
-		{"the person may not approve", "guest", approved, time.Hour, core.ExitAwaiting},
-		{"an account of the agents", "agent", approved, time.Hour, core.ExitAwaiting},
-		{"the approval is too old", "owner", approved, 25 * time.Hour, core.ExitAwaiting},
-		{"the same content", "owner", approved, time.Hour, core.ExitOK},
+		{"the approved commit is gone", "owner", "null", strings.Repeat("1", 40), time.Hour, core.ExitAwaiting},
+		{"the person may not approve", "guest", "null", approved, time.Hour, core.ExitAwaiting},
+		{"an account of the agents", "agent", "null", approved, time.Hour, core.ExitAwaiting},
+		{"through a GitHub App", "owner", `{"id":1,"slug":"claude"}`, approved, time.Hour, core.ExitAwaiting},
+		{"the approval is too old", "owner", "null", approved, 25 * time.Hour, core.ExitAwaiting},
+		{"the same content", "owner", "null", approved, time.Hour, core.ExitOK},
 	} {
 		writeFile(t, filepath.Join(ghDir, "comments"), fmt.Sprintf(`[
-			{"user":{"login":%[3]q,"type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":"/tbd `+`approve %[2]s"}
-		]`, time.Now().Add(-tc.age).UTC().Format(time.RFC3339), tc.sha, tc.person), 0o600)
+			{"user":{"login":%[3]q,"type":"User"},"performed_via_github_app":%[4]s,"created_at":%[1]q,"updated_at":%[1]q,"body":"/tbd `+`approve %[2]s"}
+		]`, time.Now().Add(-tc.age).UTC().Format(time.RFC3339), tc.sha, tc.person, tc.app), 0o600)
 		if code, out := job.tbdOutput(t, "queue-verify"); code != tc.want {
 			t.Errorf("%s: exit %d, want %d\n%s", tc.name, code, tc.want, out)
 		}

@@ -32,6 +32,7 @@ func TestApprovals(t *testing.T) {
 		{name: "in capitals", change: func(c *IssueComment) { c.Body = "/tbd approve " + strings.ToUpper(sha) }},
 		{name: "rewritten", change: func(c *IssueComment) { c.UpdatedAt = "2026-12-18T12:00:00Z" }, wantInWhy: "書き直され"},
 		{name: "an agent, spelled in another way", change: func(c *IssueComment) { c.UserLogin = "Agent" }, wantInWhy: "agent"},
+		{name: "through a GitHub App", change: func(c *IssueComment) { c.App = &struct{}{} }, wantInWhy: "GitHub App"},
 	} {
 		c := IssueComment{UserLogin: "alice", UserType: "User", CreatedAt: written, UpdatedAt: written, Body: "/tbd approve " + sha}
 		tc.change(&c)
@@ -52,7 +53,7 @@ func TestTheRequestOffersALineThatApproves(t *testing.T) {
 	plan := ApprovalPlan{SHA: "abcdef1234567890abcdef1234567890abcdef12", Short: "abcdef1"}
 	const asked = "2026-12-18T11:00:00Z"
 	now := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
-	request := IssueComment{UserType: "Bot", CreatedAt: asked, UpdatedAt: asked, Body: plan.Request("https://github.com/o/r/commit/x", "queue/x", "run")}
+	request := IssueComment{UserType: "Bot", App: &struct{}{}, CreatedAt: asked, UpdatedAt: asked, Body: plan.Request("https://github.com/o/r/commit/x", "queue/x", "run")}
 	lines := strings.Split(request.Body, "\n")
 	i := slices.IndexFunc(lines, func(l string) bool { return ApprovalSHA(l) != "" })
 	if i < 0 || ApprovalSHA(lines[i]) != plan.SHA {
