@@ -186,14 +186,15 @@ func (s *evalState) writeNamedRails(texts []string) {
 }
 
 // withPlainQuotes writes the texts of Perl and Ruby that stand in quotes such as
-// q(a), qw(a b) and %x{a} in quotes that other languages have too.
+// q(a), qw(a b) and %x{a} in quotes that other languages have too, and a value in
+// a text of Ruby as a shell does: there #{a} would start a comment.
 func (s *evalState) withPlainQuotes(name, code string) string {
 	pattern := ""
 	switch name {
 	case "perl":
 		pattern = patPerlQuotes
 	case "ruby":
-		pattern = patRubyQuotes
+		pattern, code = patRubyQuotes, strings.ReplaceAll(code, "#{", "${")
 	default:
 		return code
 	}
@@ -369,7 +370,7 @@ func wordOfItem(item string) (word string, isKnown bool) {
 		return `"$argument"`, false
 	}
 	text := unescape(item[start+1 : len(item)-1])
-	hasValues := strings.ContainsAny(item[:start], "fF") && strings.Contains(text, "{") || strings.Contains(text, "$") || strings.Contains(text, "#{")
+	hasValues := strings.ContainsAny(item[:start], "fF") && strings.Contains(text, "{") || strings.Contains(text, "$")
 	return quoteWord(text), !hasValues
 }
 

@@ -132,10 +132,13 @@ func TestDecideGuardPutsThePartsOfACommandTogether(t *testing.T) {
 		{`python3 -c 'os.system("git " "push --force")'`, DecisionBlock},
 		{`node -e 'spawnSync("git", ["push"].concat("--force"))'`, DecisionBlock},
 		{`python3 -c 'os.system("rm " + root + "/.githooks/pre-push")'`, DecisionAsk},
+		{`ruby -e 'system("rm -r #{dir}")'; ls .githooks`, DecisionAsk},
+		{"ruby -e '`rm -r #{dir}`'; ls .githooks", DecisionAsk},
 
 		{`python3 -c 'subprocess.run(["git", "push"] + refs, env={"X": "--force"})'`, DecisionAllow},
 		{`python3 -c 'subprocess.run(["git", "status"] + args); print("--force")'`, DecisionAllow},
 		{`python3 -c 'os.system("git push origin " + ref)'`, DecisionAllow},
+		{`ruby -e 'system("rm docs/#{name}")'; ls .githooks`, DecisionAllow},
 	})
 }
 
