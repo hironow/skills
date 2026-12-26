@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -323,6 +324,26 @@ func TestUpgradeToAVersionRunsItsOwnTBD(t *testing.T) {
 		w := newUpgradeWorld(t)
 		w.nextRelease(upgradeRelease("2.0.0"), "linux/amd64 2.0.0", code)
 		w.wants(code, w.u.toRelease(w.repo, "2.0.0"), "the new tbd says", "and warns")
+	}
+}
+
+// Somebody can stop the new release at any moment, and only the checkout says how far it came.
+func TestUpgradeToAVersionThatStopsHalfWayIsNotUnchanged(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]func(w *upgradeWorld){
+		"it changed a file":        func(w *upgradeWorld) { w.write(shimPath, "half") },
+		"it added a file":          func(w *upgradeWorld) { w.write(".tbd/later", "half") },
+		"the checkout is unusable": func(w *upgradeWorld) { w.write(".git/HEAD", "half") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t)
+			w.nextRelease(upgradeRelease("2.0.0"), "linux/amd64 2.0.0", 0)
+			w.u.run = func(string, string, ...string) (cmdResult, error) {
+				write(w)
+				return cmdResult{stdout: []byte("the new tbd says\n"), exitCode: -1}, context.DeadlineExceeded
+			}
+			w.wants(core.ExitViolation, w.u.toRelease(w.repo, "2.0.0"), "the new tbd says", "git status", "git restore", context.DeadlineExceeded.Error())
+		})
 	}
 }
 

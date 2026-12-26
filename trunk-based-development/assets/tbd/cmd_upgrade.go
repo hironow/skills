@@ -51,17 +51,23 @@ type upgrader struct {
 	run func(bin, dir string, args ...string) (cmdResult, error)
 }
 
+// errMayHaveWritten also covers what a person changed in the meantime, so it does not tell anybody to undo everything.
+var errMayHaveWritten = errors.New("ファイルを書きかけたかもしれない。git status を見て、tbd の書いた変更だけを git restore と git clean で戻す")
+
 // toRelease gets the wanted release and has its tbd upgrade the repository at root: the parts and the checks of a release
 // are its own, and this tbd may be older.
 func (u upgrader) toRelease(root, wanted string) int {
 	res, err := u.runNewer(root, wanted)
 	fmt.Fprintf(u.stdout, "%s", res.stdout)
 	fmt.Fprintf(u.stderr, "%s", res.stderr)
-	if err != nil {
-		fmt.Fprintf(u.stderr, "tbd upgrade: %v\n", err)
-		return core.ExitConfigError
+	if err == nil {
+		return res.exitCode
 	}
-	return res.exitCode
+	fmt.Fprintf(u.stderr, "tbd upgrade: %v\n", err)
+	if errors.Is(err, errMayHaveWritten) {
+		return core.ExitViolation
+	}
+	return core.ExitConfigError
 }
 
 func (u upgrader) runNewer(root, wanted string) (cmdResult, error) {
@@ -100,10 +106,14 @@ func (u upgrader) runNewer(root, wanted string) (cmdResult, error) {
 		return cmdResult{}, err
 	}
 	res, err := u.run(bin, root, "upgrade", "--lock", lockPath)
-	if res.exitCode < 0 {
-		return res, fmt.Errorf("tbd %s を動かせない: %w", wanted, err)
+	if res.exitCode >= 0 {
+		return res, nil
 	}
-	return res, nil
+	// It did not start, or something stopped it. The checkout was clean before, so it says whether files may be written.
+	if _, changed := managedTree(root); changed != nil {
+		return res, fmt.Errorf("tbd %s が途中で止まった（%w）。%w", wanted, err, errMayHaveWritten)
+	}
+	return res, fmt.Errorf("tbd %s を動かせない: %w", wanted, err)
 }
 
 // toThisRelease moves the repository at root to the release of this tbd, whose lock is the file at lockPath.
