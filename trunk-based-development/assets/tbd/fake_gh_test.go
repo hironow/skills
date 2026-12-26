@@ -10,7 +10,7 @@ import (
 )
 
 // fakeGHs says what each fake gh does. The test program itself plays them: it starts under the name gh. A program that the
-// tests build is new to the virus scanner of Windows in each run, and the scanner took such a small one for a virus (#192).
+// tests build is new to the virus scanner of Windows in each run, and the scanner took such a small one for a virus.
 var fakeGHs = map[string]func(ghCall){}
 
 // fakeGH is the name of a fake in fakeGHs.
