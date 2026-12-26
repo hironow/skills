@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -259,6 +260,39 @@ func TestLandUnnumbered(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A person or tbd land can take a change out of the queue at any time.
+func TestNothingLandsThatLeftTheQueueAfterTheJobReadIt(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	check := func(t *testing.T, r *trainRepo, err error) {
+		t.Helper()
+		if got := r.remoteRef(t, "refs/heads/main"); got != r.base || !errors.Is(err, errLineMoved) {
+			t.Errorf("main = %s, want %s; err = %v", got, r.base, err)
+		}
+	}
+	t.Run("with a number", func(t *testing.T) {
+		t.Parallel()
+		r := newTrainRepo(t, gh, core.ResultPassed)
+		state, line, now, err := r.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.queueBranch(1))
+		_, err = r.push(state, line, now)
+		check(t, r, err)
+	})
+	t.Run("without a number", func(t *testing.T) {
+		t.Parallel()
+		r := newTrainRepo(t, gh)
+		branch, sha := r.pushUnnumberedCommit(t)
+		bare, answer := filepath.ToSlash(r.bare), filepath.Join(t.TempDir(), "answer")
+		writeFile(t, answer, "#!/bin/sh\n\"$@\" || exit\ngit --git-dir='"+bare+"' update-ref -d refs/heads/"+branch+"\n", 0o755)
+		runGitOut(t, r.dir, "config", "remote.origin.uploadpack", "'"+filepath.ToSlash(answer)+"' git-upload-pack")
+		_, err := r.pushUnnumbered(branch, sha)
+		check(t, r, err)
+	})
 }
 
 func TestNothingLeavesTheQueueWithoutATrunk(t *testing.T) {
