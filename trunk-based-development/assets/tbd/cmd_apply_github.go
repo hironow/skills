@@ -25,15 +25,10 @@ func runApplyGitHub(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd apply-github: %v\n", err)
 		return core.ExitConfigError
 	}
-	var slug string
-	if len(args) == 0 {
-		slug, err = resolveRepoSlug(root)
-		if err != nil {
-			fmt.Fprintf(stderr, "tbd apply-github: %v\n", err)
-			return core.ExitConfigError
-		}
-	} else {
-		slug = args[0]
+	slug, err := repoSlugFrom(args, root)
+	if err != nil {
+		fmt.Fprintf(stderr, "tbd apply-github: %v\n", err)
+		return core.ExitConfigError
 	}
 
 	gh := newGHClient()

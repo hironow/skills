@@ -14,10 +14,11 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "TBD-HUMAN-CHECK guard-release ✗ TBD: リリース操作はリリース担当の人が自分の端末で行う")
 		return core.ExitViolation
 	}
-	if len(args) == 0 {
+	if len(args) < 1 {
 		fmt.Fprintln(stderr, "usage: tbd release <tag|cut|pick|retire> ...")
 		return core.ExitConfigError
 	}
+	command, args := args[0], args[1:]
 	root, err := currentRepoRoot()
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd release: %v\n", err)
@@ -36,15 +37,15 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	gh := newGHClient()
 	trunk := "origin/" + cfg.Trunk
 
-	switch args[0] {
+	switch command {
 	case "tag":
-		return releaseTag(root, cfg, gh, slug, trunk, args[1:], stdout, stderr)
+		return releaseTag(root, cfg, gh, slug, trunk, args, stdout, stderr)
 	case "cut":
-		return releaseCut(root, cfg, gh, slug, trunk, args[1:], stdout, stderr)
+		return releaseCut(root, cfg, gh, slug, trunk, args, stdout, stderr)
 	case "pick":
-		return releasePick(root, cfg, trunk, args[1:], stdout, stderr)
+		return releasePick(root, cfg, trunk, args, stdout, stderr)
 	case "retire":
-		return releaseRetire(root, args[1:], stdout, stderr)
+		return releaseRetire(root, args, stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, "usage: tbd release <tag|cut|pick|retire> ...")
 		return core.ExitConfigError

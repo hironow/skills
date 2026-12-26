@@ -121,6 +121,14 @@ func decodePaginatedObjects[T any](raw []byte) ([]T, error) {
 	}
 }
 
+// repoSlugFrom returns the repository that the first argument names, or the one of repoRoot without an argument.
+func repoSlugFrom(args []string, repoRoot string) (string, error) {
+	if len(args) > 0 {
+		return args[0], nil
+	}
+	return resolveRepoSlug(repoRoot)
+}
+
 func resolveRepoSlug(repoRoot string) (string, error) {
 	if env := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); env != "" {
 		return env, nil

@@ -20,7 +20,6 @@ cmd_apply_github.go	runApplyGitHub	i < 4	branch	polling: sleeps 1s between up to
 cmd_apply_github.go	runApplyGitHub	if err == nil && !cur.HasPullRequests	nesting	polling: stops polling once GitHub GET repo confirms has_pull_requests is false
 cmd_apply_github.go	runApplyGitHub	if i < 4	nesting	polling: sleeps 1s between up to 5 eventual-consistency polls after disabling pull requests
 cmd_apply_github.go	runApplyGitHub	info.DefaultBranch != cfg.Trunk	branch	GitHub API guard: refuses to apply rulesets when the repository default branch does not match cfg.Trunk
-cmd_apply_github.go	runApplyGitHub	len(args) == 0	branch	CLI input: resolves the repository slug from origin/env when no positional slug is passed
 cmd_apply_github.go	runApplyGitHub	len(args) > 1	branch	CLI usage: accepts at most one optional owner/repo slug argument
 cmd_apply_github.go	runApplyGitHub	len(manual) > 0	branch	report: prints the manual follow-up section only when one or more API steps could not be applied
 cmd_apply_github.go	runApplyGitHub	prsOff	branch	report: selects success message versus manual-follow-up warning after PR-disable polling finishes
@@ -107,7 +106,6 @@ cmd_audit.go	runAudit	core.QueueMedianFinding(median, hasMedian)	pingpong	pingpo
 cmd_audit.go	runAudit	len(args) != 0	branch	CLI usage: audit takes no positional arguments
 cmd_audit.go	syncAuditIssue	len(openAudits) > 0	branch	DTO mapping: records whether an open tbd-audit issue already exists before calling core.PlanAuditIssueSync
 cmd_audit.go	syncAuditIssue	openExists	branch	DTO mapping: selects the first open tbd-audit issue as the existing title/body input for core.PlanAuditIssueSync
-cmd_badge.go	runBadge	len(args) == 0	branch	CLI input: attempts resolveRepoSlug when no positional slug is provided
 cmd_badge.go	runBadge	len(args) > 1	branch	CLI usage: accepts at most one optional owner/repo slug argument
 cmd_badge.go	writeBadge	slug == ""	branch	report: prints placeholder owner/repo in Markdown snippet when repository slug is unknown
 cmd_build.go	runBuild	len(args) != 1	branch	CLI usage: build requires exactly one stage argument
@@ -439,8 +437,8 @@ cmd_release.go	releaseTag	len(args) > 2	branch	CLI usage: release tag accepts at
 cmd_release.go	releaseTag	slug == ""	branch	GitHub API guard: refuses to tag when repository slug is unknown so green builds cannot be verified
 cmd_release.go	releaseTag	slug == "" || gh.greenRunsCount(slug, sha) == 0	branch	orchestration: gates tag creation on a known slug and at least one green workflow run
 cmd_release.go	releaseTag	strings.TrimSpace(string(res.stdout)) != ""	branch	git adapter: treats non-empty git branch -r --contains output as the commit residing on a release branch
-cmd_release.go	runRelease	len(args) == 0	branch	CLI usage: release requires a subcommand (tag, cut, pick, retire)
-cmd_release.go	runRelease	switch args[0]	switch	CLI dispatch: routes to releaseTag, releaseCut, releasePick, or releaseRetire
+cmd_release.go	runRelease	len(args) < 1	branch	CLI usage: release requires a subcommand (tag, cut, pick, retire)
+cmd_release.go	runRelease	switch command	switch	CLI dispatch: routes to releaseTag, releaseCut, releasePick, or releaseRetire
 cmd_report_flaky.go	runReportFlaky	len(args) != 0	branch	CLI usage: report-flaky takes no positional arguments
 cmd_report_flaky.go	runReportFlaky	len(openNums) > 0	branch	orchestration: appends a comment to the existing open flaky-test issue instead of creating a duplicate
 cmd_report_flaky.go	runReportFlaky	sha == ""	branch	env/event: falls back to GITHUB_SHA when SHA env var is empty (line 27)
@@ -502,6 +500,7 @@ exec.go	limitedBuffer.Write	rem > 0	branch	I/O guard: drops bytes once the captu
 exec.go	runExec	dir != ""	branch	process adapter: sets cmd.Dir only when caller specified a working directory
 exec.go	writeGitHubStepSummary	text == ""	branch	I/O guard: skips opening GITHUB_STEP_SUMMARY when summary text is empty
 exec.go	appendToRunnerFile	path == ""	branch	runner adapter: outside GitHub Actions there is no such file
+gh.go	repoSlugFrom	len(args) > 0	branch	CLI input: the repository slug comes from origin/env when no positional slug is passed
 gh.go	ghAPIError.Error	e.reason != ""	branch	report: appends the reason core.GHFailureReason recognised in gh's stderr, if any
 gh.go	ghClient.api	body != nil	branch	gh adapter: marshals JSON request body and passes --input - only when a body is provided
 gh.go	ghClient.api	paginate	branch	gh adapter: passes --paginate to gh api only when caller requested all pages

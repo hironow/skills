@@ -24,14 +24,7 @@ func runBadge(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd badge: %v\n", err)
 		return core.ExitConfigError
 	}
-	var slug string
-	if len(args) == 0 {
-		if s, err := resolveRepoSlug(root); err == nil {
-			slug = s
-		}
-	} else {
-		slug = args[0]
-	}
+	slug, _ := repoSlugFrom(args, root)
 	md, err := writeBadge(root, cfg.Mode, slug)
 	if err != nil {
 		fmt.Fprintf(stderr, "tbd badge: %v\n", err)
