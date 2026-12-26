@@ -63,6 +63,7 @@ If the user asks for a prohibited action, state in one line that it conflicts wi
 git switch main && git pull --rebase            # or a detached worktree for parallel agents (below)
 [ "$(git config core.hooksPath)" = .githooks ] || bash .tbd/bin/tbd setup
 gh issue list --label trunk-red --state open      # any result: only reverts or fixes that Refs it
+bash .tbd/bin/tbd status                          # what became of the changes of earlier sessions
 gh api "repos/{owner}/{repo}/comments?per_page=30" \
   --jq '.[] | "\(.commit_id[0:7]) @\(.user.login): \(.body)"'   # review comments on recent commits
 ```
@@ -86,9 +87,10 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
    - Reviewing your own change does not count. If you cannot start an independent reviewer, land anyway only when no sensitive path changed, and state clearly in your report that it had no independent review.
 8. **Land.** `bash .tbd/bin/tbd land` (or `git land`).
    - Rebases onto `origin/main`, runs the checks of the `pre-push` hook (policy, red gate, local build), pushes to `queue/<number>-<sha>`, and waits until the change is on the trunk.
-   - **The merge train.** The change goes on top of the changes that wait already, and CI checks all of them at the same time. They land from the bottom up; a failure counts only when everything below has landed. When a change below is rejected or withdrawn, `tbd land` submits yours again under the same number, as often as needed. The working tree stays on `origin/main`.
-   - A change that conflicts with one below it waits until that one has landed or left. `--no-wait` ends with `1` then; otherwise it returns after the push, and a commit comment says when the change has to be landed again.
-   - To withdraw a change, delete the queue branch that `tbd land` printed. The branch `queue/line` keeps the state of the queue and is no change: never write or delete it by hand.
+   - **The merge train.** The change goes on top of the changes that wait already, and CI checks all of them at the same time. They land from the bottom up; a failure counts only when everything below has landed. When a change below is rejected or withdrawn, or the trunk moves, a CI job restacks yours: it puts the commits on their new base under the same number, and has them checked again. No terminal has to wait for that. The working tree stays on `origin/main`.
+   - **A returned change.** What a job cannot restack leaves the queue: it conflicts, the trunk is red, or GitHub refuses the push of a job (commits that change a workflow). A comment on the commit says why. A `tbd land` that still waits submits it again as soon as it can; without one, remove the cause and run `tbd land` again.
+   - **Cloud sessions and other runs that can end early:** land with `--no-wait`. It returns after the push and prints the number of the change. When it ends with `1`, it submitted nothing, and the message says why: after a conflict with a waiting change, or during a freeze, land again later; fix anything else first. At the next start, `bash .tbd/bin/tbd status [<number> | <sha>]` says what became of it (`--json` for programs): `waiting`, `checking`, `passed`, `failed` with the names of the failed checks, `needs-person`, `returned`, `landed`, `rejected`, `withdrawn`, or `unknown` (a shallow clone: run `git fetch --unshallow` first). It reads only git. Without an argument it lists the queue and what left it in the last week.
+   - To withdraw a change, run `bash .tbd/bin/tbd withdraw <number>`. The branch `queue/line` keeps the state of the queue and is no change: never write or delete it by hand.
    - With an external check, `tbd land` goes on waiting for its result; when none comes in time, it ends with `4`.
    - On a rebase conflict, understand both changes, resolve, re-run the build, and re-review the combined diff.
    - Exit codes:
@@ -98,7 +100,7 @@ gh api "repos/{owner}/{repo}/comments?per_page=30" \
      - `3` — waiting in the queue for human approval. Stop and tell the user which issue to approve on, the exact `/tbd approve <sha>` line with all 40 digits, and each `TBD-APPROVAL-REASON <sha> <id>` printed.
      - `4` — no result: a runner was lost, a job was cancelled or ran out of time, or nobody landed a change that passed (it can be another one, before yours). Do not resubmit and do not re-run anything yourself: the queue entry stays, and a person checks the cause and runs the `gh run rerun ...` command that `tbd land` printed. `TBD-NO-RESULT <run>` names the run; without that line there is no run, and a person checks GitHub Actions.
    - If no `tbd-queue` run appears after 5 minutes, GitHub Actions is delayed. As soon as nothing is before the change, `tbd land` ends with `4`. The change stays in the queue and goes on when the run comes: do not resubmit.
-   - If a queued check stays stuck during an outage, remake the commit with `git commit --amend --no-edit`, delete the old ref that `tbd land` printed (`git push origin --delete refs/heads/queue/<number>-<old sha>`), and land again. An approval carries over for 24 hours, because the content stays the same. Never amend a commit carrying `Reviewed-by:` or `TBD-Large-Change:`.
+   - If a queued check stays stuck during an outage, remake the commit with `git commit --amend --no-edit`, withdraw the old one (`bash .tbd/bin/tbd withdraw <number>`), and land again. An approval carries over for 24 hours, because the content stays the same. Never amend a commit carrying `Reviewed-by:` or `TBD-Large-Change:`.
 
 Also:
 
@@ -117,7 +119,7 @@ Name a single issue in a commit that needs approval so the bot asks in one place
 
 A person approves in one of two ways:
 
-- **On GitHub (queue mode).** Land as usual. When every check has passed, CI keeps the queue entry and posts on the referenced issue; a commit whose check fails is rejected without asking. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs `tbd-verify` (immediately or when a running check ends), not the build, and the commit lands. Run `tbd land` again after the approval: it waits for the result, and submits the change again when the trunk has moved or other changes are in the queue. Bots and logins listed in `policy.agent_logins` never count. The line needs all 40 digits of the SHA; the request ends with the line to copy. An edited comment does not count. While it waits, other changes pass it. An approval counts for 24 hours. It carries over to a rebased commit when nothing that the person saw has changed: the same author, message, and diff, with the same commits below it, and not landed in the meantime. Otherwise CI asks again, and the log of `tbd-verify` says why.
+- **On GitHub (queue mode).** Land as usual. When every check has passed, CI keeps the queue entry and posts on the referenced issue; a commit whose check fails is rejected without asking. An admin or maintainer comments `/tbd approve <sha>` there; `tbd-approve` re-runs `tbd-verify` (immediately or when a running check ends), not the build, and the commit lands. Nobody has to run `tbd land` again after the approval: when the trunk has moved or other changes are in the queue, a job restacks the change behind them. Bots and logins listed in `policy.agent_logins` never count. The line needs all 40 digits of the SHA; the request ends with the line to copy. An edited comment does not count. While it waits, other changes pass it. An approval counts for 24 hours. It carries over to a rebased commit when nothing that the person saw has changed: the same author, message, and diff, with the same commits below it, and not landed in the meantime. Otherwise CI asks again, and the log of `tbd-verify` says why.
 - **In their own terminal.** `git commit --amend --no-edit --trailer "Reviewed-by: Name <email>"` (plus `--trailer "TBD-Large-Change: <reason>"` for size), then land. This is the only way in `direct` mode.
 
 **Test changes.** Deleting test files (`policy.test_paths`) or adding skip markers (`policy.skip_patterns`) requires `TBD-Test-Change: <reason>`. The daily audit lists those commits for human review.
@@ -140,8 +142,8 @@ A person approves in one of two ways:
 
 During an incident an admin or maintainer can freeze the trunk (only in `queue` mode). Until the freeze ends, only the commits they designate land; an automatic revert waits for a designation too.
 
-- **People write the commands**, each as a comment of its own on the incident's issue: `/tbd freeze`, `/tbd designate <sha>` with all 40 digits, `/tbd unfreeze`. `tbd-approve` answers with what holds now; the freeze is on from that answer. A designation names the last commit of one change, brings all commits of that change, and ends with the freeze. A change that is below it in the queue needs its own designation first. An edited comment does not count.
-- **Agents prepare the repair.** `bash .tbd/bin/tbd land --urgent` has it checked at once, beside the train. When the checks (and an approval, if it needs one) are there, CI posts the line to designate it on the incident's issue. Tell the user that line and stop there. If another repair lands first, `tbd land` rebases, and the new SHA needs a new designation.
+- **People write the commands**, each as a comment of its own on the incident's issue: `/tbd freeze`, `/tbd designate <sha>` with all 40 digits, `/tbd unfreeze`. `tbd-approve` answers with what holds now; the freeze is on from that answer. A designation names the last commit of one change, brings all commits of that change, and ends with the freeze. A designated change that is on top of another one in the queue first gets a new commit alone on the trunk; once that one is checked, CI posts the line to designate it. An edited comment does not count.
+- **Agents prepare the repair.** `bash .tbd/bin/tbd land --urgent` has it checked at once, beside the train. When the checks (and an approval, if it needs one) are there, CI posts the line to designate it on the incident's issue. Tell the user that line and stop there. If another repair lands first, a job restacks it, and the new SHA needs a new designation.
 - **Other changes wait.** `tbd land` submits them when the freeze ends, and they can land in another order than they joined the queue. Those that are in the queue already are still checked, and land then. Do not use `--urgent` for them.
 - **If the freeze cannot be read,** nothing lands and the entry stays in the queue: tell the user (exit status `4`).
 
@@ -243,7 +245,7 @@ bash .tbd/bin/tbd drift [--runs-on '<label>'] [--light-runs-on '<label>']
 
 ### CLI subcommands and workflow layers
 
-- **Local / hooks:** `version`, `guard-tool`, `commit-msg`, `pre-push`, `check-commits`, `red-gate`, `build`, `land`, `release`.
+- **Local / hooks:** `version`, `guard-tool`, `commit-msg`, `pre-push`, `check-commits`, `red-gate`, `build`, `land`, `withdraw`, `status`, `release`.
 - **CI:** `build-needed`, `called-checks`, `external-check`, `queue-verify`, `queue-land`, `queue-reject`, `ask-approval`, `approve-requeue`, `trunk-policy`, `on-red`, `on-green`, `report-flaky`, `guard`, `audit`.
 - **Setup / maintenance:** `detect`, `init`, `setup`, `drift`, `upgrade`, `apply-github`, `badge`, `lock` (prints the lock of a release of `tbd` itself; its publisher runs it).
 
