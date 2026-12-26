@@ -39,7 +39,12 @@ func (gh fakeGH) install(t *testing.T) string {
 func (gh fakeGH) installIn(t *testing.T, dir string) {
 	t.Helper()
 	// Linux refuses to start a program while another process still has it open for writing, so this is a link and not a copy.
-	if err := os.Link(sharedFakeGH(sharedDir), filepath.Join(dir, ghFileName())); err != nil {
+	link := os.Link
+	if runtime.GOOS == "darwin" {
+		// Each new hard link has macOS look for malware in the program again, which wrongly refuses a few of 10,000 starts.
+		link = os.Symlink
+	}
+	if err := link(sharedFakeGH(sharedDir), filepath.Join(dir, ghFileName())); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(dir, "fake"), string(gh), 0o600)
