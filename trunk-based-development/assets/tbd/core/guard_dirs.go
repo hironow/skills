@@ -125,7 +125,7 @@ func (s *evalState) moveShell(name string, args []Word) {
 	case name == "cd" || name == "pushd" && len(operands(args)) == 1 && len(args) == 1 && !strings.HasPrefix(args[0].Value, "+"):
 		canFail := s.changeDirectory(args)
 		if name == "pushd" {
-			called.leaves = pushdResult{canFail, s.cwdUnresolved && !called.cwdUnresolved}
+			called.leaves = pushdResult{canFail, s.cwdUnresolved}
 			s.left = append([]workDirs{called}, called.left[:min(len(called.left), maxWorkDirs)]...)
 		}
 	case len(args) > 0 || len(s.left) == 0:
