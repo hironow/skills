@@ -371,6 +371,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 		c.isCall, c.isHeld = true, true
 		c.texts = quotedRanges(c.args)
 	case c.name == "set" || c.name == "printf" && len(c.args) > 0 && strings.HasPrefix(c.args[0].Value, "-v"):
+		c.assigned = append(c.assigned, c.args...)
 	case c.name == "git":
 		c.args, c.isLoud = gitArguments(c.args)
 		if len(c.args) > 0 && c.args[0].Value == "config" {

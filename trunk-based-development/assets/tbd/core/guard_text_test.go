@@ -205,6 +205,8 @@ func TestDecideGuardFollowsTextThroughRareCommands(t *testing.T) {
 		{"./cat <<< 'git merge x'", DecisionBlock},
 		{"echo 'git merge x' > a.md 1> a.log; ./run a.log", DecisionBlock},
 		{`echo push | git "$({ cat; } 2> a)" --force`, DecisionBlock},
+		{`printf -v x 'git merge x'; ./x`, DecisionBlock},
+		{`set -- 'git merge x'; ./x`, DecisionBlock},
 
 		{"mv /dev/stdin run.sh <<'EOF'\ngit merge x\nEOF", DecisionAllow},
 		{"echo 'git merge x' | tee; ./run", DecisionAllow},
@@ -214,5 +216,7 @@ func TestDecideGuardFollowsTextThroughRareCommands(t *testing.T) {
 		{"echo 'git merge x' > notes.md; ./run '[z-a].md'", DecisionAllow},
 		{"echo 'git merge x' > a.md 2> a.log; ./run a.log", DecisionAllow},
 		{`echo push | git "$({ cat; } < a)" --force`, DecisionAllow},
+		{`printf -v x 'git merge x'; ls`, DecisionAllow},
+		{`set -- 'git merge x'; ls`, DecisionAllow},
 	})
 }
