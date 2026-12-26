@@ -125,7 +125,7 @@ func (t scriptText) silentRanges() []byteRange {
 		case t.isSilent(c):
 			silent = append(silent, c.texts...)
 			silent = append(silent, t.textsInside(c)...)
-		case !liftsSubstitutions(c.name):
+		case !isDataCommand(c.name):
 			for _, w := range c.words {
 				kept = append(kept, w.at)
 			}
@@ -292,12 +292,6 @@ func (t scriptText) textsInside(c spelledCommand) []byteRange {
 		}
 	}
 	return texts
-}
-
-// liftsSubstitutions reports whether the text of a substitution among the
-// arguments is not part of the command: see liftedSubstitutions.
-func liftsSubstitutions(name string) bool {
-	return isDataCommand(name) || isSearchCommand(name) || name == "test" || name == "["
 }
 
 // spellCommands returns the commands among the events. The events of a function

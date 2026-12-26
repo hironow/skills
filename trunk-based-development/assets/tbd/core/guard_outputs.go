@@ -8,8 +8,6 @@ import (
 )
 
 const (
-	maxKnownEvents = 100
-
 	patXargsReads  = `^-a|^--arg`
 	patReadsLine   = `^(-r|-d|-rd|)$`
 	patListsNames  = `^(-z|-c|--(cached|full-name|name-only|diff-filter=.*))$`

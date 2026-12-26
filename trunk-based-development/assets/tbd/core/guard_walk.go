@@ -74,7 +74,7 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		case EventPipe:
 			pipeline := open[len(open)-1]
 			s.inputs = append(slices.Clip(s.inputs), s.printed[pipeline.printed:]...)
-			s.knowsInput = i-pipeline.at < maxKnownEvents && s.printsKnownText(events[pipeline.at:i])
+			s.knowsInput = s.spend(i-pipeline.at) && s.printsKnownText(events[pipeline.at:i])
 			s.hasOwnInput = true
 		case EventSubshellEnter:
 			enter()
@@ -83,7 +83,6 @@ func (s *evalState) walkEvents(events []ScriptEvent) {
 		case EventInput:
 			enter()
 			s.judgeCommand(ev)
-			s.knowsInput = s.knowsInput && !readsFile(ev.Redirects)
 			s.hasOwnInput = s.hasOwnInput || readsFile(ev.Redirects)
 			open[len(open)-1].outputs = s.outputsOf(ev.Redirects)
 		case EventInputEnd:
