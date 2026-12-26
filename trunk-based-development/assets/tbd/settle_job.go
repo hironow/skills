@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -31,7 +32,7 @@ func jobSettler(stdout, stderr io.Writer) (settler, error) {
 	if err != nil {
 		job = -1
 	}
-	return settler{root: root, slug: slug, cfg: cfg, gh: newGHClient(), job: job, stdout: stdout, stderr: stderr}, nil
+	return settler{root: root, slug: slug, cfg: cfg, gh: newGHClient(), job: job, patience: 2 * time.Minute, stdout: stdout, stderr: stderr}, nil
 }
 
 // report records how the run of a submission ended, and clears the line.

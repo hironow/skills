@@ -635,7 +635,7 @@ func TestInitPutsLightJobsOnTheirOwnRunner(t *testing.T) {
 		{"light jobs apart", []string{"--runs-on", "pool", "--light-runs-on", "ubuntu-slim"}, "pool", "ubuntu-slim"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			want := map[string]string{"build": tc.build, "tbd-verify": tc.light, "land": tc.light, "reject": tc.light, "requeue": tc.light}
+			want := map[string]string{"build": tc.build, "tbd-verify": tc.light, "land": tc.light, "reject": tc.light, "tell-end": tc.light, "requeue": tc.light}
 			if got := jobRunners(t, tc.args...); !maps.Equal(got, want) {
 				t.Errorf("runners = %v, want %v", got, want)
 			}

@@ -75,6 +75,12 @@ cmd_approve_requeue.go	settler.requeueApproved	!covers	branch	orchestration: cor
 cmd_approve_requeue.go	settler.requeueApproved	!found && code == core.ExitOK	branch	report: says that the queue has no such commit only when every entry could be read
 cmd_approve_requeue.go	settler.requeueApproved	code == core.ExitOK	branch	report: says that the queue has no such commit only when every entry could be read
 cmd_approve_requeue.go	settler.requeueApproved	if !covers	nesting	orchestration: core.WhyApprovalDoesNotStick compares the contents that git prints; the shell looks through the commits of a queue entry
+cmd_approve_requeue.go	settler.endOf	err != nil || r.over()	branch	I/O wait: the run is read again until this attempt is over or a newer one has begun
+cmd_approve_requeue.go	settler.endOf	err != nil || r.over() || r.RunAttempt != attempt	branch	I/O wait: the run is read again until this attempt is over or a newer one has begun
+cmd_approve_requeue.go	settler.endOf	if err != nil || r.over() || r.RunAttempt != attempt	nesting	I/O wait: the run is read again until this attempt is over or a newer one has begun
+cmd_approve_requeue.go	settler.endOf	if time.Now().After(until)	nesting	I/O wait: a job waits for a run for a limited time
+cmd_approve_requeue.go	settler.endOf	r.RunAttempt != attempt	branch	I/O wait: the run is read again until this attempt is over or a newer one has begun
+cmd_approve_requeue.go	settler.endOf	time.Now().After(until)	branch	I/O wait: a job waits for a run for a limited time
 cmd_ask_approval.go	runAskApproval	core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))	pingpong	pingpong: os.Getenv("APPROVE"/"REASONS") runs after FormatApprovalNextHint before building sorted approval plans
 cmd_ask_approval.go	runAskApproval	len(args) != 0	branch	CLI usage: ask-approval takes no positional arguments
 cmd_ask_approval.go	runAskApproval	p.Request(server+"/"+s.slug+"/commit/"+p.SHA, branch, runURL)	pingpong	the core writes the text of the request that the shell posts

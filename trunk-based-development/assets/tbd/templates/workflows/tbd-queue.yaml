@@ -123,3 +123,20 @@ jobs:
       - name: Keep the queue entry until the external check ends
         if: needs.tbd-verify.outputs.waiting == 'true'
         run: echo "tbd-approve runs tbd-verify again when the external check has ended."
+
+  # GitHub tells tbd-approve when a run ends, but not when a job started that run. So such a run tells its end itself.
+  tell-end:
+    needs: [tbd-verify, land, reject]
+    if: ${{ always() && github.actor == 'github-actions[bot]' && needs.land.result != 'success' }}
+    runs-on: ubuntu-latest # light job
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000 # v0.0.0
+        with:
+          sparse-checkout: .tbd
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
+      - name: Let tbd-approve follow up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run tbd-approve.yaml --raw-field "run=$GITHUB_RUN_ID" --raw-field "attempt=$GITHUB_RUN_ATTEMPT"

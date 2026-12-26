@@ -167,6 +167,7 @@ var queueGH = newFakeGH("queue", func(c ghCall) {
 		fmt.Print("{}")
 	case strings.Contains(endpoint, "/runs/7"):
 		fmt.Print(c.read("run"))
+		_ = os.Rename(c.file("next-run"), c.file("run"))
 	default:
 		fmt.Print("{}")
 	}

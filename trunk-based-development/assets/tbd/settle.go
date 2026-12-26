@@ -21,7 +21,9 @@ type settler struct {
 	cfg        *core.Config
 	gh         *ghClient
 	// job is the run that this process belongs to. It is 0 in a terminal, which leaves the trunk to the jobs.
-	job            int64
+	job int64
+	// patience is how long a job waits for the end of a run that said it ends.
+	patience       time.Duration
 	stdout, stderr io.Writer
 }
 

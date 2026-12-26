@@ -8,6 +8,14 @@ on:
   workflow_run:
     workflows: [tbd-queue]
     types: [completed]
+  workflow_dispatch: # by the last job of a run that a job started: GitHub sends no workflow_run for such a run
+    inputs:
+      run:
+        description: ID of the tbd-queue run that ends
+        required: true
+      attempt:
+        description: its attempt
+        required: true
   delete:
   # status: # with external_check in .tbd/config.yaml: its GitHub App writes the status tbd/external after the check run
 
@@ -23,7 +31,8 @@ permissions:
 jobs:
   requeue:
     if: >-
-      ${{ (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User') ||
+      ${{ github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/tbd') && github.event.comment.user.type == 'User') ||
       (github.event_name == 'workflow_run' && contains(fromJSON('["failure","cancelled","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) && startsWith(github.event.workflow_run.head_branch, 'queue/')) ||
       (github.event_name == 'delete' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'queue/')) ||
       (github.event_name == 'status' && github.event.context == 'tbd/external' && github.event.state != 'pending') }}
@@ -39,4 +48,6 @@ jobs:
       - name: Re-run the queue entry when what it waits for has come
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .tbd/bin/tbd approve-requeue
+          RUN: ${{ inputs.run }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: bash .tbd/bin/tbd approve-requeue ${RUN:+completed "$RUN" "$ATTEMPT"}

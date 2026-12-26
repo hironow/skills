@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -170,8 +171,21 @@ func (s settler) requeueEntry(branch, sha string) int {
 	}
 }
 
+// endOf waits for the end of an attempt: when a run tells its end itself, the job that does so still goes on.
+func (s settler) endOf(runID int64, attempt int) (ghWorkflowRun, error) {
+	for until := time.Now().Add(s.patience); ; time.Sleep(s.patience / 60) {
+		r, err := s.gh.getWorkflowRun(s.slug, runID)
+		if err != nil || r.over() || r.RunAttempt != attempt {
+			return r, err
+		}
+		if time.Now().After(until) {
+			return r, fmt.Errorf("run %d が %s たっても終わらない", runID, s.patience)
+		}
+	}
+}
+
 func (s settler) requeueCompleted(runID int64, attempt int) int {
-	r, err := s.gh.getWorkflowRun(s.slug, runID)
+	r, err := s.endOf(runID, attempt)
 	if err != nil {
 		fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation

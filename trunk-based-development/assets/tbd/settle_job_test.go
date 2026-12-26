@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -434,6 +435,47 @@ func TestAnApprovalStartsTheRunOfACommitWithoutANumber(t *testing.T) {
 	r.approve(t)
 	if code, out, errOut := r.tbd(t, "approve-requeue", "completed", "7", "1"); code != core.ExitOK || !r.called(t, "/rerun-failed-jobs") {
 		t.Errorf("exit %d, want %d and the run started again\nout=%s\nerr=%s", code, core.ExitOK, out, errOut)
+	}
+}
+
+// The last job of a run tells the end of that run, so the run still goes on when somebody hears of it.
+func TestAJobWaitsForTheEndOfTheRunItHeardOf(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name    string
+		ends    bool
+		attempt int
+		code    int
+		result  core.Result
+		says    string
+	}{
+		{name: "it ends", ends: true, attempt: 1, result: core.ResultNone, says: "自動ではやり直さない"},
+		{name: "it does not end", attempt: 1, code: core.ExitViolation, says: "終わらない"},
+		{name: "somebody started it again", attempt: 0, says: "もう次の試行に進んでいる"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, "")
+			r.verified, r.branch = r.shas[0], r.queueBranch(1)
+			writeFile(t, r.jobs, landJobs(failedBuild), 0o600)
+			r.patience = 200 * time.Millisecond
+			if tc.ends {
+				r.patience = time.Minute
+				r.setRun(t, "completed", "failure")
+				if err := os.Rename(r.run, filepath.Join(filepath.Dir(r.run), "next-run")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.setRun(t, "in_progress", "")
+			code := r.requeueCompleted(7, tc.attempt)
+			if says := r.out.String() + r.errOut.String(); code != tc.code || !strings.Contains(says, tc.says) {
+				t.Errorf("exit %d, want %d and %q in\n%s", code, tc.code, tc.says, says)
+			}
+			if got := r.state(t).line.Changes[0].Result; got != tc.result {
+				t.Errorf("the line says %q, want %q", got, tc.result)
+			}
+		})
 	}
 }
 
