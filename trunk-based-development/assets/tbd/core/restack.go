@@ -99,7 +99,7 @@ func LacksWorkflowPermission(output, ref string) bool {
 // trunk stays urgent: nobody designated its new commit, and that has to come to the trunk each time before somebody can.
 func (l Line) Restack(m Move, sha string, why Reason, byJob bool, queued []string) Move {
 	c, what := m.Change, "積み直した（"+why.Words()+"）"
-	c.SHA, c.Base, c.Alone, c.Result, c.FailedChecks, c.Reason, c.Restacked = sha, m.Onto, m.Alone, "", nil, why, byJob
+	c.SHA, c.Base, c.Alone, c.Result, c.FailedChecks, c.AwaitingApproval, c.Reason, c.Restacked = sha, m.Onto, m.Alone, "", nil, nil, why, byJob
 	c.Urgent, c.PassedIn, c.StoppedIn = c.Urgent || m.Alone, 0, nil
 	if m.Change.Alone && !m.Alone {
 		m = l.leave(MoveRestack, m.Change, what, queued)

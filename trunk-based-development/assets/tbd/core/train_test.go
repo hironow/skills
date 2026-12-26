@@ -624,6 +624,31 @@ func TestOnlyALineThatSaysNoResultNamesTheAttempt(t *testing.T) {
 	}
 }
 
+func TestOnlyAChangeThatWaitsForPeopleListsCommits(t *testing.T) {
+	plans := []ApprovalPlan{{SHA: "b"}, {SHA: "a"}}
+	asked := trainOf("", "").Ask(LineChange{Number: 1, SHA: "c1"}, plans)
+	c, both := asked.Changes[0], []string{"a", "b"}
+	if c.Result != ResultAsked || !slices.Equal(c.AwaitingApproval, both) || asked.Changes[1].AwaitingApproval != nil {
+		t.Fatalf("got %+v, want that change 1 waits for the approval of %q", asked.Changes, both)
+	}
+	aside := asked.Settle("trunk", queuedSubmissions(asked)).Line
+	if got := aside.Changes[0]; !got.WaitsForPerson() || !slices.Equal(got.AwaitingApproval, both) {
+		t.Errorf("set aside: %+v, want that it still waits for the approval of %q", got, both)
+	}
+	for name, line := range map[string]Line{
+		"it starts again":           asked.Report(1, "c1", ""),
+		"it stopped after that":     asked.Report(1, "c1", ResultNone),
+		"somebody started it again": asked.Pass(c, 7),
+		"it has another commit":     asked.Restack(Move{Change: c, Onto: "n"}, "n1", ReasonTrunkMoved, true, nil).Line,
+		"its author got it back":    asked.Return(c, ReasonTrunkRed, "", nil, start).Line,
+		"the run of an old commit":  trainOf("").Ask(LineChange{Number: 1, SHA: "old"}, plans),
+	} {
+		if got := line.Changes[0]; got.AwaitingApproval != nil {
+			t.Errorf("%s: %+v waits for the approval of %q", name, got, got.AwaitingApproval)
+		}
+	}
+}
+
 func TestUnwatch(t *testing.T) {
 	line := trainOf("", "")
 	got, fate := line.Unwatch(line.Changes[1])

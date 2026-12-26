@@ -60,6 +60,9 @@ type LineChange struct {
 	Result    Result `json:"result,omitempty"`
 	// FailedChecks are the names of the jobs that failed when Result is ResultFailed.
 	FailedChecks []string `json:"failedChecks,omitempty"`
+	// AwaitingApproval are the commits without a valid approval when Result is ResultAsked, sorted by their SHAs. It is empty when an older
+	// tbd wrote the line after that.
+	AwaitingApproval []string `json:"awaitingApproval,omitempty"`
 	// PassedIn is the run that told first that the commit passed. It is 0 when an older tbd wrote the line after that.
 	PassedIn int64 `json:"passedIn,omitempty"`
 	// StoppedIn is the attempt that stopped without a result and was told to the author. Only ResultNone can have it.
@@ -115,7 +118,7 @@ func (l Line) Printable() Line {
 	for i := range l.Changes {
 		c := &l.Changes[i]
 		c.SHA, c.Reason, c.Detail = StripTerminalControls(c.SHA), Reason(StripTerminalControls(string(c.Reason))), StripTerminalControls(c.Detail)
-		c.FailedChecks = printable(c.FailedChecks)
+		c.FailedChecks, c.AwaitingApproval = printable(c.FailedChecks), printable(c.AwaitingApproval)
 	}
 	return l
 }

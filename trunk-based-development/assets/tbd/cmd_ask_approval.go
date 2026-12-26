@@ -22,8 +22,8 @@ func runAskApproval(args []string, stdout, stderr io.Writer) int {
 	server := core.FirstNonEmpty(os.Getenv("GITHUB_SERVER_URL"), "https://github.com")
 	branch, runURL := os.Getenv("GITHUB_REF_NAME"), currentRunURL(s.slug)
 	plans := core.BuildApprovalPlans(os.Getenv("APPROVE"), os.Getenv("REASONS"))
-	code := core.ExitOK
-	if err := s.report(s.changeOf(branch, os.Getenv("GITHUB_SHA")), core.ResultAsked); err != nil {
+	c, code := s.changeOf(branch, os.Getenv("GITHUB_SHA")), core.ExitOK
+	if err := s.record(c, func(l core.Line) core.Line { return l.Ask(c, plans) }); err != nil {
 		fmt.Fprintf(stderr, "✗ TBD: %v\n", err)
 		code = core.ExitViolation
 	}

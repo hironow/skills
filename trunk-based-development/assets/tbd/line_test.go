@@ -145,6 +145,14 @@ func TestUpdateLineReportsAPushThatIsNotARace(t *testing.T) {
 	}
 }
 
+func TestALineWithTheFieldsOfALaterVersionIsRead(t *testing.T) {
+	t.Parallel()
+	line, err := parseLine(`{"version": 2, "next": 2, "changes": [{"number": 1, "patch": "a", "later": ["x"]}], "later": {}}`)
+	if err != nil || line.CheckVersion() != nil || !slices.Equal(patchesOf(line), []string{"a"}) {
+		t.Errorf("got %+v, %v", line, err)
+	}
+}
+
 func TestReadLineRefusesAStateItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct{ message, want string }{

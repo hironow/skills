@@ -1,10 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -64,6 +69,103 @@ func (r submittedRepo) startsAgain(t *testing.T, event string, comments ...strin
 	return r.called(t, "/rerun-failed-jobs"), out
 }
 
+// awaiting returns the commits that wait for an approval, as other programs read them from the line and from tbd status.
+func (r submittedRepo) awaiting(t *testing.T) (inLine, inStatus []string) {
+	t.Helper()
+	type change struct {
+		AwaitingApproval []string `json:"awaitingApproval"`
+	}
+	var line struct {
+		Changes []change `json:"changes"`
+	}
+	var status []change
+	code, out, errOut := r.tbd(t, "status", "--json", "1")
+	err := errors.Join(json.Unmarshal([]byte(core.StateOf(runGitOut(t, r.bare, "log", "-1", "--format=%B", testLineRef))), &line), json.Unmarshal([]byte(out), &status))
+	if err != nil || code != core.ExitOK || len(line.Changes) != 1 || len(status) != 1 {
+		t.Fatalf("exit %d, %v, %+v\nout=%s\nerr=%s", code, err, line, out, errOut)
+	}
+	return line.Changes[0].AwaitingApproval, status[0].AwaitingApproval
+}
+
+func TestTheLineListsTheCommitsThatWaitForAnApproval(t *testing.T) {
+	t.Parallel()
+	r, first, second := twoCommits(t, newSubmissionGH(t), "feat: the second commit #2")
+	r.updateLine(t, func(l core.Line) core.Line {
+		l.Changes = []core.LineChange{{Number: 1, Patch: "one", SHA: r.verified, Base: r.base}}
+		return l
+	})
+	r.env["GITHUB_REF_NAME"], r.env["GITHUB_SHA"], r.env["APPROVE"] = r.branch, r.verified, first+" 2\n"+second+" 2"
+	asked := askedAgo(5*time.Minute, first) + "," + askedAgo(5*time.Minute, second)
+	rewritten := strings.Replace(approvedAgo(2*time.Minute, first), `"updated_at":"`, `"updated_at":"9`, 1)
+	for _, step := range []struct {
+		name, command, comments string
+		// approved is the commit whose approval arrives.
+		approved string
+		want     []string
+		// same means that nobody writes the line.
+		same bool
+	}{
+		{name: "the run asks", command: "ask-approval", want: slices.Sorted(slices.Values([]string{first, second}))},
+		{name: "one is approved", command: "approve-requeue", approved: first, comments: asked + "," + approvedAgo(2*time.Minute, first), want: []string{second}},
+		{name: "it is approved again", command: "approve-requeue", approved: first, comments: asked + "," + approvedAgo(2*time.Minute, first) + "," + approvedAgo(0, first), want: []string{second}, same: true},
+		{name: "its comment was rewritten, and the other one is approved", command: "approve-requeue", approved: second, comments: asked + "," + rewritten + "," + approvedAgo(time.Minute, second), want: []string{first}},
+		{name: "both are approved", command: "approve-requeue", approved: first, comments: asked + "," + approvedAgo(time.Minute, second) + "," + approvedAgo(0, first)},
+	} {
+		writeFile(t, r.approvals, "["+step.comments+"]", 0o600)
+		r.setEvent(t, "issue_comment", fmt.Sprintf(`{"issue":{"number":2},"comment":{"id":2,"body":%q}}`, "/tbd "+"approve "+step.approved))
+		before := r.remoteRef(t, testLineRef)
+		code, out, errOut := r.tbd(t, step.command)
+		inLine, inStatus := r.awaiting(t)
+		if code != core.ExitOK || !slices.Equal(inLine, step.want) || !slices.Equal(inStatus, step.want) {
+			t.Fatalf("%s: exit %d, the line lists %q and the status %q, want %q\nout=%s\nerr=%s", step.name, code, inLine, inStatus, step.want, out, errOut)
+		}
+		if same := r.remoteRef(t, testLineRef) == before; same != step.same {
+			t.Errorf("%s: nobody wrote the line = %v, want %v", step.name, same, step.same)
+		}
+	}
+	if !r.called(t, "/rerun-failed-jobs") {
+		t.Error("the run does not start again after both approvals")
+	}
+}
+
+func TestAnApprovalThatComesDuringTheWriteStaysKnown(t *testing.T) {
+	t.Parallel()
+	r, first, second := twoCommits(t, newSubmissionGH(t), "feat: the second commit #2")
+	r = r.withOneMore(t, "feat: the third commit #2")
+	list := func(commits ...string) func(core.Line) core.Line {
+		return func(l core.Line) core.Line {
+			l.Changes = []core.LineChange{{Number: 1, Patch: "one", SHA: r.verified, Base: r.base, Result: core.ResultAsked, AwaitingApproval: slices.Sorted(slices.Values(commits))}}
+			return l
+		}
+	}
+	r.updateLine(t, list(first, second, r.verified))
+	later := filepath.Join(filepath.Dir(r.calls), "later")
+	comments := askedAgo(time.Hour, first) + "," + askedAgo(time.Hour, second) + "," + askedAgo(time.Hour, r.verified) + "," + approvedAgo(time.Minute, first)
+	writeFile(t, r.approvals, "["+comments+"]", 0o600)
+	writeFile(t, later, "["+comments+","+approvedAgo(0, second)+"]", 0o600)
+	// The job of the second approval writes the line while that of the first one pushes.
+	r.writeLineDuringThePush(t, list(r.verified), "cp '"+filepath.ToSlash(later)+"' '"+filepath.ToSlash(r.approvals)+"'")
+	code, out, errOut := r.tbd(t, append([]string{"approve-requeue"}, strings.Fields(secondAttemptEnded)...)...)
+	if got, _ := r.awaiting(t); code != core.ExitOK || !slices.Equal(got, []string{r.verified}) {
+		t.Errorf("exit %d, the line lists %q, want only %s\nout=%s\nerr=%s", code, got, r.verified, out, errOut)
+	}
+}
+
+func TestTheJobFailsWhenItCannotWriteWhatWaits(t *testing.T) {
+	t.Parallel()
+	r, first, second := twoCommits(t, newSubmissionGH(t), "feat: the second commit #2")
+	r.updateLine(t, func(l core.Line) core.Line {
+		l.Changes = []core.LineChange{{Number: 1, Patch: "one", SHA: r.verified, Base: r.base, Result: core.ResultAsked, AwaitingApproval: []string{first, second}}}
+		return l
+	})
+	noLine(t, r)
+	writeFile(t, r.approvals, "["+askedAgo(time.Hour, first)+","+askedAgo(time.Hour, second)+","+approvedAgo(time.Minute, first)+"]", 0o600)
+	code, out, errOut := r.tbd(t, append([]string{"approve-requeue"}, strings.Fields(secondAttemptEnded)...)...)
+	if code != core.ExitViolation || !strings.Contains(errOut, "承認を待つコミットを列に書けない") || r.called(t, "/rerun-failed-jobs") {
+		t.Errorf("exit %d, want %d and no run\nout=%s\nerr=%s", code, core.ExitViolation, out, errOut)
+	}
+}
+
 func TestARunStartsAgainWhenNoOtherApprovalIsMissing(t *testing.T) {
 	t.Parallel()
 	r, first, second := twoCommits(t, newSubmissionGH(t), "feat: the second commit #2")
@@ -89,6 +191,9 @@ func TestARunStartsAgainWhenNoOtherApprovalIsMissing(t *testing.T) {
 	} {
 		if starts, out := r.startsAgain(t, secondAttemptEnded, tc.comments...); starts != (tc.missing == "") || !strings.Contains(out, tc.missing) {
 			t.Errorf("%s: the run starts = %v, want that it waits for %q\n%s", tc.name, starts, tc.missing, out)
+		}
+		if got, _ := r.awaiting(t); !slices.Equal(got, strings.Fields(tc.missing)) {
+			t.Errorf("%s: the line lists %q, want %q", tc.name, got, tc.missing)
 		}
 	}
 }

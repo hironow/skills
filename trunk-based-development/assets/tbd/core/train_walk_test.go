@@ -49,6 +49,11 @@ func (w *trainWalk) play() {
 	}
 	for range 150 {
 		w.step(w.rng.IntN(len(w.changes)), w.rng.IntN(40))
+		for _, c := range w.line.Changes {
+			if (c.Result == ResultAsked) != slices.Equal(c.AwaitingApproval, []string{c.SHA}) {
+				w.t.Fatalf("%+v lists the wrong commits", c)
+			}
+		}
 	}
 	w.drain()
 	for _, c := range w.line.Changes {
@@ -173,7 +178,10 @@ func (w *trainWalk) runEnds(i int, dies bool) {
 	case w.contains(c.sha, func(j int) bool { return j >= 0 && w.changes[j].bad }):
 		result = ResultFailed
 	case c.needsApproval && !c.approved:
-		result, c.asked = ResultAsked, true
+		c.asked = true
+		w.line = w.line.Ask(w.line.Changes[at], []ApprovalPlan{{SHA: c.sha}})
+		w.jobs++
+		return
 	}
 	w.line = w.line.Report(c.number, c.sha, result)
 	w.jobs++

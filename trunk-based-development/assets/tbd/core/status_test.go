@@ -66,6 +66,24 @@ func TestStatusOfAChangeInTheLine(t *testing.T) {
 	}
 }
 
+func TestStatusListsTheCommitsThatWaitForAnApproval(t *testing.T) {
+	t.Parallel()
+	asked := alone(NewLine(), "trunk", "").Ask(LineChange{Number: 1, SHA: "alone"}, []ApprovalPlan{{SHA: "a"}, {SHA: "b"}})
+	withdrawn := marked(asked, 1)
+	for name, tc := range map[string]struct {
+		got  ChangeStatus
+		want []string
+	}{
+		"it waits":             {asked.Status(asked.Changes[0], "trunk"), []string{"a", "b"}},
+		"somebody withdrew it": {withdrawn.Status(withdrawn.Changes[0], "trunk"), nil},
+		"it left the line":     {NewLine().Ended(asked.Changes[0], []Line{asked}, false, false, nil), nil},
+	} {
+		if !slices.Equal(tc.got.AwaitingApproval, tc.want) {
+			t.Errorf("%s: %+v, want the commits %q", name, tc.got, tc.want)
+		}
+	}
+}
+
 func TestStatusOfAChangeThatLeftTheLine(t *testing.T) {
 	t.Parallel()
 	undone := ReadReverts("5e5e5e5e5e\nrevert: it\n\nThis reverts commit c1c1c1c.\n")

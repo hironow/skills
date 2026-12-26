@@ -98,6 +98,46 @@ func TestMissingApproval(t *testing.T) {
 	}
 }
 
+func TestNoteApprovals(t *testing.T) {
+	const asked = ResultAsked
+	c := LineChange{Number: 1, SHA: "c1"}
+	missing := func(sha string) CommitApproval { return CommitApproval{SHA: sha, Requested: true} }
+	approved := func(sha string) CommitApproval { return CommitApproval{SHA: sha, Requested: true, By: "alice"} }
+	unread := func(a CommitApproval) CommitApproval { a.Unread = true; return a }
+	for name, tc := range map[string]struct {
+		result  Result
+		listed  []string
+		commits []CommitApproval
+		want    []string
+	}{
+		"one of two is approved":                       {asked, []string{"a", "b"}, []CommitApproval{approved("a"), missing("b")}, []string{"b"}},
+		"nothing changed":                              {asked, []string{"a", "b"}, []CommitApproval{missing("b"), missing("a")}, []string{"a", "b"}},
+		"an approval does not count any more":          {asked, []string{"b"}, []CommitApproval{missing("a"), missing("b")}, []string{"a", "b"}},
+		"all are approved":                             {asked, []string{"a"}, []CommitApproval{approved("a")}, nil},
+		"an older tbd wrote the line":                  {asked, nil, []CommitApproval{approved("a"), missing("b")}, []string{"b"}},
+		"one needs no approval":                        {asked, []string{"b"}, []CommitApproval{{SHA: "a"}, missing("b")}, []string{"b"}},
+		"the request of one has expired":               {asked, []string{"a", "b"}, []CommitApproval{{SHA: "a"}, missing("b")}, []string{"a", "b"}},
+		"nobody can read the approval of one":          {asked, []string{"a", "b"}, []CommitApproval{unread(missing("a")), missing("b")}, []string{"a", "b"}},
+		"nobody can read an approval that was there":   {asked, []string{"b"}, []CommitApproval{unread(missing("a")), missing("b")}, []string{"b"}},
+		"approved on one issue, and another is unread": {asked, []string{"a", "b"}, []CommitApproval{unread(approved("a")), missing("b")}, []string{"b"}},
+		"its run started again meanwhile":              {"", nil, []CommitApproval{missing("a")}, nil},
+		"its run has no result":                        {ResultNone, nil, []CommitApproval{missing("a")}, nil},
+	} {
+		line := trainOf("", tc.result)
+		line.Changes[0].Result, line.Changes[0].AwaitingApproval = tc.result, tc.listed
+		got := line.NoteApprovals(c, tc.commits)
+		if first := got.Changes[0]; !slices.Equal(first.AwaitingApproval, tc.want) || first.Result != tc.result || got.Changes[1].AwaitingApproval != nil {
+			t.Errorf("%s: got %+v, want that %q wait", name, got.Changes, tc.want)
+		}
+		if !slices.Equal(line.Changes[0].AwaitingApproval, tc.listed) {
+			t.Errorf("%s: NoteApprovals changed its input: %q", name, line.Changes[0].AwaitingApproval)
+		}
+		if late := line.NoteApprovals(LineChange{Number: 1, SHA: "old"}, tc.commits); !slices.Equal(late.Changes[0].AwaitingApproval, tc.listed) {
+			t.Errorf("%s: the approvals of an old commit wrote %q", name, late.Changes[0].AwaitingApproval)
+		}
+	}
+}
+
 func TestTheRequestStandsNowhere(t *testing.T) {
 	for _, tc := range []struct {
 		issues []int

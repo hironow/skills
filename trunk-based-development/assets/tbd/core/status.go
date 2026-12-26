@@ -33,6 +33,8 @@ type ChangeStatus struct {
 	SHA          string   `json:"sha,omitempty"`
 	Reason       Reason   `json:"reason,omitempty"`
 	FailedChecks []string `json:"failedChecks,omitempty"`
+	// AwaitingApproval are the commits that a person has to approve before the change goes on.
+	AwaitingApproval []string `json:"awaitingApproval,omitempty"`
 	// RevertedBy is the commit that undid the last commit of a change that landed.
 	RevertedBy string `json:"revertedBy,omitempty"`
 	Says       string `json:"says"`
@@ -66,7 +68,9 @@ func (l Line) Status(c LineChange, trunk string) ChangeStatus {
 	case c.SHA == "":
 		return c.status(StateWaiting, "queue に出る順番を待っている")
 	case c.Result == ResultAsked:
-		return c.status(StateNeedsPerson, "人の承認を待つ。依頼は、コミットが指す issue にある")
+		s := c.status(StateNeedsPerson, "人の承認を待つ。依頼は、コミットが指す issue にある")
+		s.AwaitingApproval = c.AwaitingApproval
+		return s
 	case c.Result == ResultNone:
 		return c.status(StateNeedsPerson, "検査が結果を出さずに止まった。人が原因を確かめて、run をやり直す")
 	case c.Result == ResultFailed && slices.Equal(c.FailedChecks, []string{VerifyCheckContext}) && l.hasOldBase(c, trunk):

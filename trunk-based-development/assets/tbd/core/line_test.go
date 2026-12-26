@@ -123,8 +123,8 @@ func TestLease(t *testing.T) {
 
 func TestALineCannotControlTheTerminal(t *testing.T) {
 	bad := func(s string) string { return "\x1b[31m" + s + "\x07" }
-	line := Line{Next: 3, Changes: []LineChange{{Number: 1, SHA: bad("c1"), Reason: Reason(bad("why")), Detail: bad("more"), FailedChecks: []string{bad("build")}}, {Number: 2}}}
-	want := Line{Next: 3, Changes: []LineChange{{Number: 1, SHA: "c1", Reason: "why", Detail: "more", FailedChecks: []string{"build"}}, {Number: 2}}}
+	line := Line{Next: 3, Changes: []LineChange{{Number: 1, SHA: bad("c1"), Reason: Reason(bad("why")), Detail: bad("more"), FailedChecks: []string{bad("build")}, AwaitingApproval: []string{bad("c0")}}, {Number: 2}}}
+	want := Line{Next: 3, Changes: []LineChange{{Number: 1, SHA: "c1", Reason: "why", Detail: "more", FailedChecks: []string{"build"}, AwaitingApproval: []string{"c0"}}, {Number: 2}}}
 	if got := line.Printable(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}

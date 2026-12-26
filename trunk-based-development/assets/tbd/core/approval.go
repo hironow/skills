@@ -63,6 +63,24 @@ func MissingApproval(commits []CommitApproval) string {
 
 func (c CommitApproval) isMissing() bool { return c.Requested && c.By == "" && !c.Unread }
 
+// NoteApprovals records which commits of c still have no valid approval, as long as its run waits for them. A commit that was listed stays
+// until its approval is there, also when nobody can read it, or when the request has expired.
+func (l Line) NoteApprovals(c LineChange, commits []CommitApproval) Line {
+	return l.write(c.Number, c.SHA, "承認を待つコミットが変わった", func(c *LineChange) {
+		if c.Result != ResultAsked {
+			return
+		}
+		var awaiting []string
+		for _, a := range commits {
+			if a.isMissing() || a.By == "" && slices.Contains(c.AwaitingApproval, a.SHA) {
+				awaiting = append(awaiting, a.SHA)
+			}
+		}
+		slices.Sort(awaiting)
+		c.AwaitingApproval = awaiting
+	})
+}
+
 func expiredBefore(now time.Time) string { return now.Add(-ApprovalLife).UTC().Format(time.RFC3339) }
 
 func IsWholeSHA(sha string) bool { return len(sha) == wholeSHALen }

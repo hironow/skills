@@ -181,9 +181,22 @@ func (l Line) Stack(number int, s Submission) Line {
 
 // Report records how the run of a submission ended, or with an empty result that it starts again.
 func (l Line) Report(number int, sha string, result Result, failedChecks ...string) Line {
-	return l.write(number, sha, result.words(), func(c *LineChange) {
-		c.Result, c.FailedChecks, c.StoppedIn = result, failedChecks, nil
-		c.Unwatched = c.Unwatched || c.WaitsForPerson()
+	return l.write(number, sha, result.words(), func(c *LineChange) { c.report(result, failedChecks) })
+}
+
+func (c *LineChange) report(result Result, failedChecks []string) {
+	c.Result, c.FailedChecks, c.AwaitingApproval, c.StoppedIn = result, failedChecks, nil, nil
+	c.Unwatched = c.Unwatched || c.WaitsForPerson()
+}
+
+// Ask records that the run of c stopped because people have to approve commits.
+func (l Line) Ask(c LineChange, plans []ApprovalPlan) Line {
+	return l.write(c.Number, c.SHA, ResultAsked.words(), func(c *LineChange) {
+		c.report(ResultAsked, nil)
+		for _, p := range plans {
+			c.AwaitingApproval = append(c.AwaitingApproval, p.SHA)
+		}
+		slices.Sort(c.AwaitingApproval)
 	})
 }
 
@@ -200,7 +213,7 @@ func (l Line) Pass(c LineChange, run int64) Line {
 		return l
 	}
 	return l.write(c.Number, c.SHA, ResultPassed.words(), func(c *LineChange) {
-		c.Result, c.FailedChecks, c.PassedIn, c.StoppedIn = ResultPassed, nil, run, nil
+		c.Result, c.FailedChecks, c.AwaitingApproval, c.PassedIn, c.StoppedIn = ResultPassed, nil, nil, run, nil
 	})
 }
 

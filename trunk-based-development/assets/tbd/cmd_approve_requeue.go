@@ -303,7 +303,7 @@ func (s settler) requeueIfReady(branch, sha string, in core.RunAttempt, issue in
 		}
 		if missing := core.MissingApproval(s.approvalsOf(commits)); missing != "" {
 			fmt.Fprintf(s.stdout, "::notice::@%s の承認はあるが、%s の承認がまだ無いので、run %d はやり直さない。その承認が来たらやり直す\n", who, missing, in.Run)
-			return core.ExitOK
+			return s.noteApprovals(s.changeOf(branch, sha), commits)
 		}
 		fmt.Fprintf(s.stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, in.Run)
 		return s.requeue(branch, sha, in, core.ResultAsked, cmp.Or(issue, approvedOn))
@@ -325,6 +325,16 @@ func (s settler) approvalsOf(commits []string) []core.CommitApproval {
 		known[i] = core.CommitApproval{SHA: sha, Requested: s.isRequested(sha, issues), By: who, Unread: errors.Join(err, unread) != nil}
 	}
 	return known
+}
+
+// noteApprovals writes into the line which commits still wait. It reads the approvals after the line, so it knows each one that the job which
+// wrote the line knew.
+func (s settler) noteApprovals(c core.LineChange, commits []string) int {
+	if err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line { return l.NoteApprovals(c, s.approvalsOf(commits)) }); err != nil {
+		fmt.Fprintf(s.stderr, "✗ TBD: 承認を待つコミットを列に書けない。この job をやり直すと、もう一度書く: %v\n", err)
+		return core.ExitViolation
+	}
+	return core.ExitOK
 }
 
 func (s settler) isRequested(sha string, issues []int) bool {
