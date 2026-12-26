@@ -184,7 +184,7 @@ func (s settler) tell(m core.Move) {
 		fmt.Fprintf(s.stdout, "✗ 変更 %d は不合格なので、queue から外した: %s\n", c.Number, c.SHA)
 		s.comment(c, "✗ queue で不合格のため trunk に入れなかった: "+s.newestRunURL(c))
 	case core.MoveWithdraw:
-		fmt.Fprintf(s.stdout, "✗ 変更 %d は queue に無い（取り下げ済み）: %s\n", c.Number, c.SHA)
+		fmt.Fprintf(s.stdout, "✓ 変更 %d を queue から外した（取り下げ済み）: %s\n", c.Number, c.SHA)
 		s.cancel(c)
 	case core.MoveSetAside:
 		fmt.Fprintf(s.stdout, "⏸ 変更 %d は人を待つ。queue には残し、ほかの変更は先に進める: %s\n", c.Number, c.SHA)

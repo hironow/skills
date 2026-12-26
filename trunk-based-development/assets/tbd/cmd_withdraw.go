@@ -40,6 +40,14 @@ func runWithdraw(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "✗ TBD: 変更 %d は queue に無い（trunk に入ったか、不合格か、取り下げ済み）\n", number)
 		return core.ExitViolation
 	}
-	fmt.Fprintf(stdout, "✓ 変更 %d を取り下げた。trunk には入らない。queue の枝は、次に動く job が消す\n", number)
+	fmt.Fprintf(stdout, "✓ 変更 %d を取り下げた。trunk には入らない\n", number)
+	// The push of a line starts no job, and the changes on top of this one must not wait for the next one.
+	slug, err := resolveRepoSlug(root)
+	if err == nil {
+		err = settler{root: root, slug: slug, cfg: cfg, gh: newGHClient(), stdout: stdout, stderr: stderr}.settle()
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "! TBD: 列を片付けられなかった。次に動く job が片付ける: %v\n", err)
+	}
 	return core.ExitOK
 }
