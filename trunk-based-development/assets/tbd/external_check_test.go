@@ -34,12 +34,10 @@ func TestQueueVerifyReadsTheExternalCheckOnce(t *testing.T) {
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
-	ghDir := checkRunsGH.install(t)
-	answer := filepath.Join(ghDir, "check-runs")
-	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "PATH": pathWith(ghDir)}}
 
 	const notThere = `{"check_runs":[]}`
 	const code, protected, broken = "feat: a (Refs #1)", ".github/workflows/ci.yaml", "feat: no issue"
+	commits := map[string]string{} // the worktree of each commit
 	for _, tc := range []struct {
 		name, answer, path, message string
 		wantCode                    int
@@ -57,17 +55,22 @@ func TestQueueVerifyReadsTheExternalCheckOnce(t *testing.T) {
 		{"not there, and the commit breaks a rule", notThere, "app.go", broken, core.ExitViolation, "judged=true\n"},
 		{"not there, and the change needs no build", notThere, "README.md", code, core.ExitOK, ""},
 	} {
+		dir, isMade := commits[tc.path+tc.message]
+		if !isMade {
+			dir = filepath.Join(t.TempDir(), "work")
+			commits[tc.path+tc.message] = dir
+			runGitOut(t, repo, "worktree", "add", "--quiet", "--detach", dir, "origin/main")
+			writeFile(t, filepath.Join(dir, tc.path), "x\n", 0o644)
+			runGitOut(t, dir, "add", ".")
+			runGitOut(t, dir, "commit", "-m", tc.message)
+		}
 		t.Run(tc.name, func(t *testing.T) {
-			if err := os.RemoveAll(answer); err != nil {
-				t.Fatal(err)
-			}
+			t.Parallel()
+			ghDir := checkRunsGH.install(t)
 			if tc.answer != "" {
-				writeFile(t, answer, tc.answer, 0o600)
+				writeFile(t, filepath.Join(ghDir, "check-runs"), tc.answer, 0o600)
 			}
-			runGitOut(t, repo, "checkout", "--quiet", "--detach", "origin/main")
-			writeFile(t, filepath.Join(repo, tc.path), "x\n", 0o644)
-			runGitOut(t, repo, "add", ".")
-			runGitOut(t, repo, "commit", "-m", tc.message)
+			p := process{dir: dir, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "PATH": pathWith(ghDir)}}
 			code, output := p.tbdOutput(t, "queue-verify")
 			var got strings.Builder
 			for line := range strings.Lines(output) {

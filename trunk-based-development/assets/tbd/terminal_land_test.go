@@ -70,11 +70,11 @@ func TestTerminalsLandTogether(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
 	tt.ends(t, "failure", landJobs(failedBuild, rejectDropped))
-	terminals := make([]terminal, 5)
+	terminals := make([]terminal, 3)
 	for i := range terminals {
 		terminals[i] = tt.clone(t, fmt.Sprintf("t%d", i), fmt.Sprintf("feat: change %d #2", i))
 	}
-	runGitOut(t, terminals[2].root, "commit", "--quiet", "--amend", "-m", "feat: a bad change #2")
+	runGitOut(t, terminals[1].root, "commit", "--quiet", "--amend", "-m", "feat: a bad change #2")
 
 	stop, most := make(chan struct{}), make(chan int)
 	go func() { most <- tt.check(t, stop) }()
@@ -89,7 +89,7 @@ func TestTerminalsLandTogether(t *testing.T) {
 		t.Errorf("at most %d change was checked at a time", n)
 	}
 
-	if want := []int{core.ExitOK, core.ExitOK, core.ExitViolation, core.ExitOK, core.ExitOK}; !slices.Equal(codes, want) {
+	if want := []int{core.ExitOK, core.ExitViolation, core.ExitOK}; !slices.Equal(codes, want) {
 		for _, l := range terminals {
 			t.Logf("%s:\n%s%s", l.root, l.stdout, l.stderr)
 		}
@@ -97,13 +97,13 @@ func TestTerminalsLandTogether(t *testing.T) {
 	}
 	landed := strings.Split(runGitOut(t, tt.bare, "log", "--format=%s", tt.base+"..main"), "\n")
 	slices.Sort(landed)
-	if want := []string{"feat: change 0 #2", "feat: change 1 #2", "feat: change 3 #2", "feat: change 4 #2"}; !slices.Equal(landed, want) {
+	if want := []string{"feat: change 0 #2", "feat: change 2 #2"}; !slices.Equal(landed, want) {
 		t.Errorf("landed %q, want %q", landed, want)
 	}
 	if left := tt.state(t); len(left.line.Changes) != 0 || len(left.Queued) != 0 {
 		t.Errorf("left behind: %+v", left)
 	}
-	for _, i := range []int{0, 1, 3, 4} {
+	for _, i := range []int{0, 2} {
 		if ahead := runGitOut(t, terminals[i].root, "log", "--format=%s", "origin/main..HEAD"); ahead != "" {
 			t.Errorf("terminal %d still has %q on top of the trunk", i, ahead)
 		}

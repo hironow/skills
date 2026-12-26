@@ -82,27 +82,33 @@ func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
 func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 	t.Parallel()
 	repo, bare := newLineRepo(t)
-	other := filepath.Join(t.TempDir(), "other")
-	runGitOut(t, "", "clone", "--quiet", bare, other)
 	if err := updateLine(repo, "queue/", joinAt("first")); err != nil {
 		t.Fatal(err)
 	}
+	// Each writer needs one git process at its moment: the commits of the others are there before.
 	const others = 6
-	calls, want := 0, []string{"first"}
+	want, commits := []string{"first"}, []string{runGitOut(t, bare, "rev-parse", testLineRef)}
+	line := joinAt("first")(core.NewLine())
+	for i := range others {
+		want = append(want, "other "+strconv.Itoa(i+1))
+		line = joinAt(want[i+1])(line)
+		commit, err := commitLine(bare, commits[i], line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		commits = append(commits, commit)
+	}
+	calls := 0
 	err := updateLine(repo, "queue/", func(l core.Line) core.Line {
 		if calls++; calls <= others {
-			patch := "other " + strconv.Itoa(calls)
-			want = append(want, patch)
-			if err := updateLine(other, "queue/", joinAt(patch)); err != nil {
-				t.Fatal(err)
-			}
+			runGitOut(t, bare, "update-ref", testLineRef, commits[calls], commits[calls-1])
 		}
 		return joinAt("second")(l)
 	})
 	if err != nil || calls != others+1 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
-	got, err := readLine(other, "queue/")
+	got, err := readLine(repo, "queue/")
 	if err != nil {
 		t.Fatal(err)
 	}
