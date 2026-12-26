@@ -162,6 +162,9 @@ if os.environ.get("FAKE_JAVA_NEVER") != "1":
     server.bind(("127.0.0.1", port))
     server.listen()
     server.settimeout(0.1)
+# As the real server does, it leaves it to the client to close a connection. On Windows a client whose connection
+# is closed while it still connects can see it refused.
+connections = []
 while True:
     with open(beat, "a") as b:
         b.write(".")
@@ -169,14 +172,14 @@ while True:
         time.sleep(0.1)
         continue
     try:
-        server.accept()[0].close()
+        connections.append(server.accept()[0])
     except OSError:
         pass
 '''
 
 FAKE_QUINT = r'''#!/usr/bin/env python3
 """A stand-in for Quint: `verify --help`, and `verify` that needs a running server."""
-import os, socket, sys
+import json, os, socket, sys, time
 args = sys.argv[1:]
 with open(os.environ["FAKE_QUINT_LOG"], "a") as log:
     log.write(" ".join(args) + "\n")
@@ -194,7 +197,22 @@ if args == ["--version"]:
     print("0.32.0")
     sys.exit(0)
 if args[:1] in (["typecheck"], ["test"]):
+    if args[0] == os.environ.get("FAKE_QUINT_REFUSES"):
+        print(f"error: {args[0]} refuses {args[-1]}")
+        sys.exit(1)
     sys.exit(0)
+# What a test says about a property: how long its check takes, and who finds a counterexample.
+named = [a.split("=", 1)[1] for a in args if a.startswith(("--invariant=", "--temporal="))]
+told = json.loads(os.environ.get("FAKE_QUINT_PROPERTIES", "{}")).get("".join(named), {})
+if args[:1] == ["run"]:
+    if told.get("found_by") == "simulator":
+        print("[violation] Found an issue")
+        sys.exit(1)
+    print("[ok] No violation found")
+    sys.exit(0)
+def event(what):
+    with open(os.environ["FAKE_QUINT_LOG"] + ".events", "a") as events:
+        events.write(what + "\n")
 # The first N verifications end without a verdict, as a dropped connection does.
 budget = os.environ.get("FAKE_QUINT_NO_VERDICT_FILE")
 if budget and args[:1] == ["verify"]:
@@ -212,6 +230,13 @@ try:
     socket.create_connection((host, int(port)), timeout=1).close()
 except OSError:
     print("error: spawn apalache-mc.bat EINVAL")
+    sys.exit(1)
+event("start")
+time.sleep(told.get("seconds", 0))
+event("end")
+if told.get("found_by") == "tlc":
+    print("a state of the counterexample of " + named[0])
+    print("[violation] Found an issue")
     sys.exit(1)
 print("[ok] fake verification")
 sys.exit(int(os.environ.get("FAKE_QUINT_EXIT", "0")))
@@ -406,10 +431,11 @@ def test_quint_verify_refuses_to_let_quint_fetch_a_missing_apalache(
 # ── spec-check's verification attempts ──────────────────────────────────────
 
 FAKE_CLAIMS_LAKE = r'''#!/usr/bin/env python3
-"""A stand-in for `lake exe claims gate`: one claim that a model invariant holds."""
-import sys
+"""A stand-in for `lake exe claims gate`: the claims a test names, or one that an invariant holds."""
+import os, sys
 assert sys.argv[1:] == ["exe", "claims", "gate"], sys.argv
-print("holds\tinvariant\tSpec/model.qnt\tguarded\tSafety")
+one = "holds\tinvariant\tSpec/model.qnt\tguarded\tSafety\n"
+print(os.environ.get("FAKE_CLAIMS", one), end="")
 '''
 
 
@@ -437,22 +463,46 @@ class SpecWorld(World):
         self.env["FAKE_QUINT_NO_VERDICT_FILE"] = self.no_verdict.as_posix()
 
     def waits(self) -> list[str]:
+        """The waits before another attempt: whole seconds. Looking for the next result waits half a second."""
         if not self.sleep_log.exists():
             return []
-        return self.sleep_log.read_text(encoding="utf-8").split()
+        waits = self.sleep_log.read_text(encoding="utf-8").split()
+        return [wait for wait in waits if wait.isdigit()]
+
+    def events(self) -> list[str]:
+        """The starts and ends of the verifications, in their order."""
+        events = self.quint_log.with_name(self.quint_log.name + ".events")
+        return events.read_text(encoding="utf-8").split()
+
+    def most_at_once(self) -> int:
+        """How many verifications ran at the same time at the most."""
+        running = most = 0
+        for event in self.events():
+            running += 1 if event == "start" else -1
+            most = max(most, running)
+        return most
 
     def spec_check(self, *, no_verdict: int, **env: str) -> subprocess.CompletedProcess:
         self.no_verdict.write_text(str(no_verdict), encoding="utf-8")
         just = shutil.which("just")
         assert just is not None
-        return subprocess.run(
-            [just, "spec-check"],
-            cwd=self.project,
-            env={**self.env, **env},
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
+        # Into files: a check that outlives the run would hold a pipe open.
+        out, err = self.project / "stdout.txt", self.project / "stderr.txt"
+        with out.open("w") as stdout, err.open("w") as stderr:
+            ran = subprocess.run(
+                [just, "spec-check"],
+                cwd=self.project,
+                env={**self.env, **env},
+                stdout=stdout,
+                stderr=stderr,
+                timeout=120,
+                check=False,
+            )
+        return subprocess.CompletedProcess(
+            ran.args,
+            ran.returncode,
+            out.read_text(encoding="utf-8"),
+            err.read_text(encoding="utf-8"),
         )
 
 
@@ -513,6 +563,47 @@ def test_spec_check_refuses_an_attempt_count_that_is_not_a_positive_integer(
     assert ran.returncode != 0
     assert "QUINT_VERIFY_ATTEMPTS" in ran.stderr
     assert world.verify_calls() == []
+
+
+# ── spec-check's claims ─────────────────────────────────────────────────────
+
+
+def claims(*rows: str) -> str:
+    """`holds/invariant one.Safety` as the line `lake exe claims gate` prints for it."""
+    lines = []
+    for row in rows:
+        verdict, name = row.split()
+        expect, kind = verdict.split("/")
+        module, name = name.split(".")
+        lines.append(f"{expect}\t{kind}\tSpec/model.qnt\t{module}\t{name}\n")
+    return "".join(lines)
+
+
+@needs_just
+@needs_rg
+def test_spec_check_asks_tlc_when_the_simulator_finds_nothing(tmp_path: Path) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=0,
+        FAKE_CLAIMS=claims("violated/invariant a.Shallow", "violated/invariant a.Deep"),
+        FAKE_QUINT_PROPERTIES=json.dumps(
+            {"Shallow": {"found_by": "simulator"}, "Deep": {"found_by": "tlc"}}
+        ),
+    )
+
+    assert ran.returncode == 0, world.explain(ran)
+    (asked,) = world.verify_calls()
+    assert "--invariant=Deep " in asked
+
+
+@needs_just
+@needs_rg
+def test_spec_check_fails_when_there_are_no_claims(tmp_path: Path) -> None:
+    ran = SpecWorld(tmp_path).spec_check(no_verdict=0, FAKE_CLAIMS="")
+
+    assert ran.returncode != 0
+    assert "the list of claims is empty" in ran.stderr
 
 
 @needs_just
