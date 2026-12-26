@@ -68,10 +68,10 @@ var approvalGH = newFakeGH("approval", func(c ghCall) {
 	switch endpoint := c.endpoint(); {
 	case strings.Contains(endpoint, "/issues/2/comments?"):
 		fmt.Print(c.read("comments"))
-	case strings.Contains(endpoint, "/owner/permission"):
-		fmt.Print(`{"role_name":"maintain"}`)
-	case strings.Contains(endpoint, "/permission"):
+	case strings.Contains(endpoint, "/guest/permission"):
 		fmt.Print(`{"role_name":"write"}`)
+	case strings.Contains(endpoint, "/permission"):
+		fmt.Print(`{"role_name":"maintain"}`)
 	default:
 		fmt.Print("[]")
 	}
@@ -81,7 +81,7 @@ func TestQueueVerifyTakesAnApprovalOfTheSameContent(t *testing.T) {
 	t.Parallel()
 	ghDir := approvalGH.install(t)
 	r := revertRepo{process: process{dir: initTestRepo(t)}}
-	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\npolicy:\n  agent_logins: [agent]\n", 0o644)
 	base := r.commit(t, protectedChange, "a\n", "chore: init #1")
 	approved := r.commit(t, protectedChange, "a\nb\n", "ci: a step #2")
 	r.put(t, base)
@@ -104,6 +104,7 @@ func TestQueueVerifyTakesAnApprovalOfTheSameContent(t *testing.T) {
 	}{
 		{"the approved commit is gone", "owner", strings.Repeat("1", 40), time.Hour, core.ExitAwaiting},
 		{"the person may not approve", "guest", approved, time.Hour, core.ExitAwaiting},
+		{"an account of the agents", "agent", approved, time.Hour, core.ExitAwaiting},
 		{"the approval is too old", "owner", approved, 25 * time.Hour, core.ExitAwaiting},
 		{"the same content", "owner", approved, time.Hour, core.ExitOK},
 	} {

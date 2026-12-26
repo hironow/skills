@@ -142,6 +142,10 @@ func TestSettlePushesEveryMove(t *testing.T) {
 			r.writeLineDuringThePush(t, func(l core.Line) core.Line { l, _, _ = l.Join("new", "w", nil, time.Now().Unix()); return l })
 		}, landed: 1, postlands: 1},
 		{name: "the freeze is only in a comment", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) { r.write(t, "freeze") }, left: []int{1}},
+		{name: "an account of the agents wrote the freeze", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
+			r.write(t, "freeze")
+			r.cfg.Policy.AgentLogins = []string{"owner"}
+		}, landed: 1, postlands: 1},
 		{name: "the trunk is red", results: []core.Result{passed, ""}, arrange: func(t *testing.T, r *trainRepo) {
 			r.turnRed(t)
 		}, cancels: 2, comments: 2},

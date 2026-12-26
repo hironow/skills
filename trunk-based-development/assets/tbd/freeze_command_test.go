@@ -55,6 +55,7 @@ func TestFreezeCommands(t *testing.T) {
 			name: "somebody without the right", commands: []string{"freeze"},
 			arrange: func(t *testing.T, r submittedRepo) { writeFile(t, r.role, `"write"`, 0o600) },
 		},
+		{name: "an account of the agents", commands: []string{"freeze"}, arrange: func(t *testing.T, r submittedRepo) { r.agentsUseOwner(t) }},
 		{
 			name: "GitHub does not say the role", commands: []string{"freeze"},
 			arrange:  func(t *testing.T, r submittedRepo) { writeFile(t, r.role, `""`, 0o600) },

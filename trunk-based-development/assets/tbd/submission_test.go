@@ -214,6 +214,12 @@ func (r submittedRepo) write(t *testing.T, commands ...string) {
 	writeFile(t, r.comments, "["+strings.Join(comments, ",")+"]", 0o600)
 }
 
+// agentsUseOwner makes the account that writes the approvals and the commands one of the agents'.
+func (r submittedRepo) agentsUseOwner(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\npolicy:\n  agent_logins: [owner]\n", 0o644)
+}
+
 func freezeLine(l core.Line) core.Line {
 	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}})
 }

@@ -423,6 +423,10 @@ func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 		{name: "it needs an approval, and nobody can be asked", args: []string{"ask-approval"}, arrange: func(_ *testing.T, r submittedRepo) { r.env["APPROVE"] = r.verified + " 404" }, code: core.ExitViolation, result: asked},
 		{name: "approved", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) { r.approve(t) }, called: "/rerun-failed-jobs"},
 		{name: "not approved", args: requeue, before: asked, result: asked, not: "/rerun-failed-jobs"},
+		{name: "approved by an account of the agents", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) {
+			r.approve(t)
+			r.agentsUseOwner(t)
+		}, result: asked, not: "/rerun-failed-jobs"},
 		{name: "approved, and a part of the run gave no result", args: requeue, before: asked, arrange: func(t *testing.T, r submittedRepo) {
 			r.approve(t)
 			writeFile(t, r.jobs, landJobs(rejectAskedNoResult), 0o600)
