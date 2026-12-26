@@ -61,9 +61,13 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		if err := os.Setenv("XDG_CONFIG_HOME", dir); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
+		// tbd gives git no GIT_ variable, so only another home keeps out the settings of whoever runs the tests: with their
+		// signing key, a commit can wait for a passphrase.
+		for _, name := range []string{"HOME", "XDG_CONFIG_HOME"} {
+			if err := os.Setenv(name, dir); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
 		}
 		return m.Run()
 	}())
@@ -74,6 +78,23 @@ func TestTheJobThatRunsTheTestsDoesNotReachThem(t *testing.T) {
 		if strings.HasPrefix(v, "GITHUB_") {
 			t.Errorf("the tests see %s", v)
 		}
+	}
+}
+
+func TestTheGitSettingsOfWhoeverRunsTheTestsDoNotReachThem(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".gitconfig"), "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = no-such-program\n", 0o600)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This test program with an argument that is written here.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	cmd := exec.Command(exe, "-test.run=^TestInitSetupDriftDetectRoundTrip$")
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("a commit wants the signature of a person: %v\n%s", err, out)
 	}
 }
 

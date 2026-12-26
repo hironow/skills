@@ -114,7 +114,6 @@ func repairFetch(t *testing.T, repo string) {
 
 // Windows ends a path at 260 characters. Without a last -- git also looks for a file with the name of a range.
 func TestARangeOfCommitsIsNoFileName(t *testing.T) {
-	t.Setenv("HOME", t.TempDir()) // the settings of a person can allow longer paths
 	const longestDir = 190
 	r := revertRepo{process: process{dir: initTestRepo(t)}}
 	parent := t.TempDir()
