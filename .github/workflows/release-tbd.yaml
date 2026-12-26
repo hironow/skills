@@ -58,10 +58,9 @@ jobs:
           REPO: ${{ steps.meta.outputs.repo }}
         run: |
           set -euo pipefail
-          root="$PWD"
-          dist="$root/dist"
-          rm -rf "$dist"
-          mkdir -p "$dist"
+          # Outside the checkout: Go marks a binary as modified when the checkout has a file that Git does not know.
+          dist="$RUNNER_TEMP/dist"
+          mkdir "$dist"
           cd trunk-based-development/assets/tbd
           GOWORK=off go test ./...
           for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
@@ -102,9 +101,9 @@ jobs:
             args+=(--prerelease)
           fi
           gh release create "$TAG" "${args[@]}" \
-            dist/tbd-linux-amd64 \
-            dist/tbd-linux-arm64 \
-            dist/tbd-darwin-arm64 \
-            dist/tbd-windows-amd64.exe \
-            dist/checksums.txt \
-            dist/tbd.lock
+            "$RUNNER_TEMP/dist/tbd-linux-amd64" \
+            "$RUNNER_TEMP/dist/tbd-linux-arm64" \
+            "$RUNNER_TEMP/dist/tbd-darwin-arm64" \
+            "$RUNNER_TEMP/dist/tbd-windows-amd64.exe" \
+            "$RUNNER_TEMP/dist/checksums.txt" \
+            "$RUNNER_TEMP/dist/tbd.lock"
