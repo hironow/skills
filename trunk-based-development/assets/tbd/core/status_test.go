@@ -112,6 +112,14 @@ func TestNamed(t *testing.T) {
 	}
 }
 
+func TestNamedReadsANumberThatNoChangeHasAsSHA(t *testing.T) {
+	t.Parallel()
+	line := Line{Next: 1234567, Changes: []LineChange{{Number: 3, SHA: "1234567c"}}}
+	if here, _ := line.Named("1234567", nil); len(here) != 1 {
+		t.Errorf("got %v, want change 3", here)
+	}
+}
+
 func placesOfNumbers(changes []LineChange) string {
 	var numbers strings.Builder
 	for _, c := range changes {

@@ -181,6 +181,7 @@ func TestFailedChecks(t *testing.T) {
 		{"two checks failed", jobs("failure", "timed_out", "failure"), []string{"build", "lint"}},
 		{"one failed, and that stopped the other", jobs("cancelled", "failure", "failure"), []string{"lint"}},
 		{"only the policy refuses it", jobs("success", "skipped", "failure"), []string{VerifyCheckContext}},
+		{"nothing failed", jobs("success", "success", "success"), nil},
 		{"nothing is known", nil, nil},
 	} {
 		if got := FailedChecks(tc.jobs); !slices.Equal(got, tc.want) {

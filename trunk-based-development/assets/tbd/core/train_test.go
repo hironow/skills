@@ -228,6 +228,14 @@ func TestJoin(t *testing.T) {
 	}
 }
 
+func TestRenumbered(t *testing.T) {
+	for before, want := range map[int]bool{0: false, 2: false, 1: true} {
+		if got := (LineChange{Number: 2}).Renumbered(before); got != want {
+			t.Errorf("before %d: got %v, want %v", before, got, want)
+		}
+	}
+}
+
 func TestWithdraw(t *testing.T) {
 	waiting, _, _ := trainOf("").Join("p2", "w", nil, start)
 	for _, tc := range []struct {
