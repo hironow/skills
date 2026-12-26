@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -50,6 +51,100 @@ func TestAJobRestacksWhatIsOnTopOfARejectedChange(t *testing.T) {
 	}
 	if got := strings.Count(r.bodies(t), `"ref":"queue/`); got != 2 {
 		t.Errorf("%d runs started, want one for each of the two:\n%s", got, r.bodies(t))
+	}
+}
+
+func TestWhyAChangeIsRestackedOrReturned(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	const passed, failed = core.ResultPassed, core.ResultFailed
+	// put gives change 2 a commit with this file on top of the one of change 1.
+	put := func(file, content string) func(*testing.T, *trainRepo) {
+		return func(t *testing.T, r *trainRepo) {
+			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.shas[0])
+			writeFile(t, filepath.Join(r.dir, file), content, 0o644)
+			runGitOut(t, r.dir, "add", ".")
+			runGitOut(t, r.dir, "commit", "-m", "feat: change 2 #2")
+			r.shas[1] = headOf(t, r.dir)
+			runGitOut(t, r.dir, "push", "--quiet", "origin", r.shas[1]+":refs/heads/"+r.queueBranch(2))
+			r.updateLine(t, func(l core.Line) core.Line {
+				l.Changes = append(l.Changes[:1:1], core.LineChange{Number: 2, Patch: "p2", SHA: r.shas[1], Base: r.shas[0]})
+				return l
+			})
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		results []core.Result
+		arrange func(*testing.T, *trainRepo)
+		number  int
+		want    core.Reason
+		detail  string
+		queued  bool
+		comment string
+	}{
+		{name: "the trunk moved", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.moveMain(t) }, want: core.ReasonTrunkMoved, queued: true},
+		{name: "the one below failed", results: []core.Result{failed, passed}, number: 2, want: core.ReasonBelowChanged, queued: true},
+		{name: "it passed alone while others were on their way", results: []core.Result{""}, number: 2, arrange: func(t *testing.T, r *trainRepo) {
+			runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
+			writeFile(t, filepath.Join(r.dir, "alone.txt"), "x\n", 0o644)
+			runGitOut(t, r.dir, "add", ".")
+			runGitOut(t, r.dir, "commit", "-m", "feat: alone #2")
+			sha := headOf(t, r.dir)
+			runGitOut(t, r.dir, "push", "--quiet", "origin", sha+":refs/heads/queue/"+core.SubmissionName(2, sha))
+			r.updateLine(t, func(l core.Line) core.Line {
+				l, _, _ = l.Join("alone", "w", nil, time.Now().Unix())
+				return l.Stack(2, core.Submission{SHA: sha, Base: r.base, Alone: true}).Report(2, sha, passed)
+			})
+		}, want: core.ReasonBehindTrain, queued: true},
+		{name: "it needs what the rejected one added", results: []core.Result{failed, ""}, arrange: put("change-1.txt", "y\n"), number: 2, want: core.ReasonConflictTrunk, detail: "trunk の", comment: "trunk と衝突する"},
+		{name: "the trunk is red", results: []core.Result{failed, ""}, arrange: func(t *testing.T, r *trainRepo) { r.turnRed(t) }, number: 2, want: core.ReasonTrunkRed, comment: "trunk が赤い"},
+		{name: "GitHub does not let a job push it", results: []core.Result{failed, ""}, arrange: func(t *testing.T, r *trainRepo) {
+			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\ncase $1 in refs/heads/queue/2-*) [ \"$3\" = 0000000000000000000000000000000000000000 ] || exit 1 ;; esac\n", 0o755)
+		}, number: 2, want: core.ReasonPushRefused, detail: "hook declined", comment: "GitHub が、CI からの push を拒否した"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, tc.results...)
+			if tc.arrange != nil {
+				tc.arrange(t, r)
+			}
+			if err := r.settle(); err != nil {
+				t.Fatalf("%v\n%s", err, r.errOut)
+			}
+			state := r.state(t)
+			for _, c := range state.line.Changes {
+				if c.Number == tc.number && (c.Reason != tc.want || !strings.Contains(c.Detail, tc.detail) || (c.SHA != "") != tc.queued) {
+					t.Errorf("change %d is %+v, want the reason %s, with %q, in the queue: %v", c.Number, c, tc.want, tc.detail, tc.queued)
+				}
+			}
+			if bodies := r.bodies(t); !strings.Contains(bodies, tc.comment) {
+				t.Errorf("nobody says %q in\n%s", tc.comment, bodies)
+			}
+			if got := r.submitted(t); (len(got) > 0 && got[len(got)-1] == tc.number) != tc.queued {
+				t.Errorf("left in the queue: %v", got)
+			}
+		})
+	}
+}
+
+func TestAFailingNetworkReturnsNothing(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), "")
+	r.moveMain(t)
+	runGitOut(t, r.dir, "config", "remote.origin.receivepack", "echo 'the line is dead' >&2; false")
+	if err := r.settle(); err == nil || !strings.Contains(err.Error(), "the line is dead") {
+		t.Errorf("err = %v, want what the remote said", err)
+	}
+	if c := r.state(t).line.Changes[0]; c.SHA != r.shas[0] {
+		t.Errorf("the change is %+v, want its old commit", c)
+	}
+	runGitOut(t, r.dir, "config", "--unset", "remote.origin.receivepack")
+	if err := r.settle(); err != nil {
+		t.Fatal(err)
+	}
+	if c := r.state(t).line.Changes[0]; c.SHA == "" || c.SHA == r.shas[0] {
+		t.Errorf("the change is %+v, want a new commit", c)
 	}
 }
 

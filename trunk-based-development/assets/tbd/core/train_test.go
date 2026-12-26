@@ -501,6 +501,21 @@ func TestUnwatch(t *testing.T) {
 	}
 }
 
+func TestADesignatedChangeGoesOnDuringTheFreeze(t *testing.T) {
+	line := frozen(trainOf(ResultPassed, ResultPassed), "c2")
+	for _, trunk := range []string{"trunk", "later"} {
+		m := line.Settle(trunk, queuedSubmissions(line))
+		if m.Kind != MoveRestack || m.Change.Number != 2 || m.Onto != trunk || !m.Alone {
+			t.Fatalf("on %s: got %+v, want that change 2 goes alone on the trunk", trunk, m)
+		}
+		sha := "on-" + trunk
+		line = line.Restack(m, sha, ReasonTrunkMoved, true, nil).Line.Report(2, sha, ResultPassed)
+		if c := line.Changes[1]; !line.CanBeDesignated(c, trunk) {
+			t.Errorf("on %s nobody can designate %+v", trunk, c)
+		}
+	}
+}
+
 func TestTheLineNamesTheFailedChecksOfTheLastRun(t *testing.T) {
 	failed := trainOf("", "").Report(2, "c2", ResultFailed, "build")
 	again, _ := failed.Restart(LineChange{Number: 2, SHA: "other"}, "")

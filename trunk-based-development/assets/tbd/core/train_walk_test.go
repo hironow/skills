@@ -49,18 +49,44 @@ func (w *trainWalk) play() {
 	for range 150 {
 		w.step(w.rng.IntN(len(w.changes)), w.rng.IntN(40))
 	}
+	w.drain()
+	for _, c := range w.line.Changes {
+		if c.SHA != "" && !c.WaitsForPerson() && !w.line.waitsForUnfreeze(c) && !w.line.CanBeDesignated(c, w.trunk) {
+			w.t.Fatalf("during the freeze nobody clears %+v on trunk %s", c, w.trunk)
+		}
+	}
 	w.command(VerbUnfreeze, "")
+	w.drain()
+	for _, c := range w.line.Changes {
+		if c.SHA != "" && !c.WaitsForPerson() {
+			w.t.Fatalf("nobody clears %+v on trunk %s", c, w.trunk)
+		}
+		if c.SHA == "" && c.Reason == "" {
+			w.t.Fatalf("nobody knows why %+v is not in the queue", c)
+		}
+	}
+	for _, c := range w.changes {
+		if c.sha != "" && !c.bad && !c.needsApproval && !c.withdrawn && c.sha != "landed" && !w.waitsForSomebody(c.number) {
+			w.t.Fatalf("change %d is good, and did not land: %+v", c.number, w.line.Changes)
+		}
+	}
+}
+
+// drain ends every run and lets the jobs clear the line.
+func (w *trainWalk) drain() {
 	for w.jobs > 0 || slices.ContainsFunc(w.line.Changes, func(c LineChange) bool { return c.SHA != "" && c.Result == "" }) {
 		for i := range w.changes {
 			w.runEnds(i, false)
 		}
 		w.settle()
 	}
-	for _, c := range w.line.Changes {
-		if c.SHA != "" && !c.WaitsForPerson() {
-			w.t.Fatalf("nobody clears %+v on trunk %s", c, w.trunk)
-		}
-	}
+}
+
+// waitsForSomebody reports whether the change was returned, or its run stopped without a result.
+func (w *trainWalk) waitsForSomebody(number int) bool {
+	return slices.ContainsFunc(w.line.Changes, func(c LineChange) bool {
+		return c.Number == number && (c.SHA == "" || c.WaitsForPerson())
+	})
 }
 
 func (w *trainWalk) step(i, dice int) {
