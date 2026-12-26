@@ -1123,7 +1123,7 @@ func (b *astBuilder) expansionText(p *syntax.ParamExp) string {
 // isPlainExpansion reports whether only the value of its variable decides what
 // an expansion gives: $x, ${x}, ${x:-word}, ${x:?word}, ${a[@]} and ${x%.md}.
 func isPlainExpansion(p *syntax.ParamExp, isExact bool) bool {
-	if p.Excl || p.Width || p.IsSet || p.Names != 0 || p.Index != nil && indexText(p) != "@" {
+	if p.Index != nil && indexText(p) != "@" {
 		return false
 	}
 	switch {

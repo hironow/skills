@@ -24,6 +24,7 @@ func TestDecideGuardFollowsAReferenceToAVariable(t *testing.T) {
 		{`f=--force; r=g; g=main; git push origin ${!r}`, DecisionAllow},
 		{`f=--force; declare -n r=g; g=main; git push origin $r`, DecisionAllow},
 		{`f=--force; export -n f; git push origin main`, DecisionAllow},
+		{`d=docs; r=d; rm "${!r}/a"; ls .githooks`, DecisionAllow},
 	})
 }
 
