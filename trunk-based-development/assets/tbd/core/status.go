@@ -38,9 +38,13 @@ func (c LineChange) status(state State, says string) ChangeStatus {
 	return ChangeStatus{Number: c.Number, State: state, SHA: c.SHA, Reason: c.Reason, FailedChecks: c.FailedChecks, Says: says}
 }
 
-// Status tells about a change in the line.
-func (l Line) Status(c LineChange) ChangeStatus {
-	next := FirstNonEmpty(l.WaitsFor(c.Number), "CI の job")
+// Status tells about a change in the line. trunk is the commit of the trunk.
+func (l Line) Status(c LineChange, trunk string) ChangeStatus {
+	const job = "CI の job"
+	next, restack := FirstNonEmpty(l.WaitsFor(c.Number), job), job
+	if l.waitsForUnfreeze(c) {
+		restack = l.WhyFrozen(c.SHA)
+	}
 	switch {
 	case c.Withdrawn:
 		return c.status(StateWithdrawn, "取り下げた。次に動く job が queue から外す")
@@ -52,6 +56,9 @@ func (l Line) Status(c LineChange) ChangeStatus {
 		return c.status(StateNeedsPerson, "人の承認を待つ。依頼は、コミットが指す issue にある")
 	case c.Result == ResultNone:
 		return c.status(StateNeedsPerson, "検査が結果を出さずに止まった。人が原因を確かめて、run をやり直す")
+	case c.Result == ResultFailed && slices.Equal(c.FailedChecks, []string{VerifyCheckContext}) && l.hasOldBase(c, trunk):
+		// No other job failed. This one refuses a commit also when nothing but the trunk moved.
+		return c.status(StateWaiting, c.whyFailed()+"が、土台（trunk か、下に積んだ変更）が変わったので、積み直して検査し直す。次を待つ: "+restack)
 	case c.Result == ResultFailed:
 		return c.status(StateFailed, c.whyFailed()+"。次を待つ: "+next)
 	case c.Result == ResultPassed:
@@ -61,6 +68,24 @@ func (l Line) Status(c LineChange) ChangeStatus {
 	default:
 		return c.status(StateChecking, "検査中")
 	}
+}
+
+// hasOldBase reports whether Settle gives c another base before it uses the result of c.
+func (l Line) hasOldBase(c LineChange, trunk string) bool {
+	if c.Alone {
+		return c.Base != trunk
+	}
+	below := trunk
+	for _, o := range l.Train() {
+		if o.Base != below {
+			return true
+		}
+		if o.Number == c.Number {
+			break
+		}
+		below = o.SHA
+	}
+	return false
 }
 
 // Ended tells how a change left the line. c is the change as the line had it last. shallow means that the clone lacks a part of

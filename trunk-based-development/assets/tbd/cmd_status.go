@@ -81,7 +81,7 @@ func readStatus(root string, cfg *core.Config, name string) ([]core.ChangeStatus
 	here, gone := state.line.Named(name, past)
 	changes := make([]core.ChangeStatus, 0, len(here)+len(gone))
 	for _, c := range here {
-		changes = append(changes, state.line.Status(c))
+		changes = append(changes, state.line.Status(c, state.Heads[cfg.Trunk]))
 	}
 	for _, c := range gone {
 		changes = append(changes, c.Ended(gitIsAncestor(root, c.SHA, trunk), strings.TrimSpace(string(shallow.stdout)) == "true"))

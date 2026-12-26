@@ -53,6 +53,44 @@ func withoutSHAs(out string) string {
 	return strings.NewReplacer("変更 ", "", "\n", "|").Replace(printedSHA.ReplaceAllString(out, ""))
 }
 
+func TestStatusOfAFailedChangeAfterTheTrunkMoved(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), "")
+	r.updateLine(t, func(l core.Line) core.Line {
+		return freezeLine(l).Report(1, r.shas[0], core.ResultFailed, "tbd-verify")
+	})
+	for _, tc := range []struct {
+		name        string
+		arrange     func()
+		says, state string
+		checks      int
+	}{
+		{"it failed on the trunk", func() {}, "検査に落ちた（tbd-verify）。次を待つ: trunk は凍結中（issue #9）", "failed", 1},
+		{"the trunk moved during the freeze", func() { r.moveMain(t) }, "検査に落ちた（tbd-verify）が、土台（trunk か、下に積んだ変更）が変わったので、積み直して検査し直す。次を待つ: trunk は凍結中（issue #9）", "waiting", 1},
+		{"the freeze ended", func() {
+			r.updateLine(t, func(l core.Line) core.Line { l.Freeze = nil; return l })
+		}, "検査に落ちた（tbd-verify）が、土台（trunk か、下に積んだ変更）が変わったので、積み直して検査し直す。次を待つ: CI の job", "waiting", 1},
+		{"a job put it on the trunk", func() {
+			if err := r.settle(); err != nil {
+				t.Fatal(err)
+			}
+		}, "検査中（積み直した: trunk が先に進んだ）", "checking", 0},
+	} {
+		tc.arrange()
+		if code, out, errOut := r.tbd(t, "status"); code != core.ExitOK || withoutSHAs(out) != "1: "+tc.says+"|" {
+			t.Errorf("%s: exit %d, %q, want %q\n%s", tc.name, code, out, tc.says, errOut)
+		}
+		_, out, errOut := r.tbd(t, "status", "--json")
+		var got []core.ChangeStatus
+		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 1 {
+			t.Fatalf("%s: %v\n%s%s", tc.name, err, out, errOut)
+		}
+		if c := got[0]; string(c.State) != tc.state || c.Says != tc.says || len(c.FailedChecks) != tc.checks {
+			t.Errorf("%s: %+v, want %s with %d failed checks", tc.name, c, tc.state, tc.checks)
+		}
+	}
+}
+
 func TestStatusAsJSON(t *testing.T) {
 	t.Parallel()
 	r := newTrainRepo(t, newSubmissionGH(t), core.ResultPassed)
