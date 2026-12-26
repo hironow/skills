@@ -323,6 +323,8 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"many listed files":       strings.Repeat("git ls-files a\n", 4000),
 		"ordinary commands":       ordinaryScript(60),
 		"many codes":              strings.Repeat("python3 -c 'print(1)'\n", 2500),
+		"code with many files":    "python3 - <<'EOF'\n" + strings.Repeat("open(p, 'w')\n", 199) + strings.Repeat("p = p\n", 9000) + "EOF",
+		"code with many names":    "python3 - <<'EOF'\n" + strings.ReplaceAll(numberedWords(5000), " ", "\np = ") + "\nopen(p, 'w')\nEOF",
 		"code with open brackets": "python3 - <<'EOF'\n" + strings.Repeat("open(", 12000) + "\nEOF",
 		"code with many texts":    "python3 - <<'EOF'\n" + strings.Repeat("f'{\"a\"}'\n", 6000) + "EOF",
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),

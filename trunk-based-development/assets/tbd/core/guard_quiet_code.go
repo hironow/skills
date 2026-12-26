@@ -92,7 +92,7 @@ func (s *evalState) readQuietCode(name string, args []Word, redirects []Redirect
 	case !isWhole:
 		return quietCode{}, false
 	case rules.isPython:
-		return s.readQuietPython(text)
+		return s.readQuietPython(text, files)
 	case s.compiled(rules.runs).MatchString(s.compiled(rules.loads).ReplaceAllString(text, " ")):
 		return quietCode{}, false
 	}
