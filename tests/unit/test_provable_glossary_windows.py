@@ -565,7 +565,7 @@ def test_spec_check_refuses_an_attempt_count_that_is_not_a_positive_integer(
     assert world.verify_calls() == []
 
 
-# ── spec-check's claims ─────────────────────────────────────────────────────
+# ── spec-check runs several checks at the same time ─────────────────────────
 
 
 def claims(*rows: str) -> str:
@@ -577,6 +577,149 @@ def claims(*rows: str) -> str:
         module, name = name.split(".")
         lines.append(f"{expect}\t{kind}\tSpec/model.qnt\t{module}\t{name}\n")
     return "".join(lines)
+
+
+THREE_AT_ONCE = 3
+FOUR_HOLD = claims(
+    *(f"holds/invariant {name}" for name in ("a.A", "b.B", "c.C", "d.D"))
+)
+
+
+@needs_just
+@needs_rg
+@pytest.mark.parametrize("at_once", [1, THREE_AT_ONCE])
+def test_spec_check_reports_in_the_order_of_the_claims(
+    tmp_path: Path, at_once: int
+) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=0,
+        SPEC_CHECK_JOBS=str(at_once),
+        FAKE_CLAIMS=FOUR_HOLD,
+        # The first claim takes the longest, so the others are done before it.
+        FAKE_QUINT_PROPERTIES=json.dumps({"A": {"seconds": 4}, "B": {"seconds": 1}}),
+    )
+
+    assert ran.returncode == 0, world.explain(ran)
+    reported = re.findall(r"ok  holds     (\S+)", ran.stdout)
+    assert reported == ["a.A", "b.B", "c.C", "d.D"]
+    assert len(world.verify_calls()) == len(reported)
+    asked = world.quint_log.read_text(encoding="utf-8").splitlines()
+    assert len(asked) == len(set(asked)), "a check ran more than once"
+    assert (world.most_at_once() > 1) == (at_once > 1)
+    assert world.most_at_once() <= at_once
+
+
+@needs_just
+@needs_rg
+@pytest.mark.parametrize("at_once", [1, THREE_AT_ONCE])
+@pytest.mark.parametrize(
+    ("claim", "found_by", "says"),
+    [
+        ("holds/invariant guarded.Broken", "tlc", "FAIL holds guarded.Broken"),
+        ("holds/temporal guarded.Broken", "tlc", "FAIL holds guarded.Broken"),
+        ("violated/invariant guarded.Broken", "nobody", "FAIL violated guarded.Broken"),
+        ("violated/temporal guarded.Broken", "nobody", "FAIL violated guarded.Broken"),
+    ],
+)
+def test_spec_check_fails_when_one_claim_among_others_is_wrong(
+    tmp_path: Path, claim: str, found_by: str, says: str, at_once: int
+) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=0,
+        QUINT_VERIFY_ATTEMPTS="1",
+        SPEC_CHECK_JOBS=str(at_once),
+        FAKE_CLAIMS=claims("holds/invariant a.A", claim, "holds/invariant c.C"),
+        FAKE_QUINT_PROPERTIES=json.dumps(
+            {"A": {"seconds": 2}, "Broken": {"found_by": found_by}}
+        ),
+    )
+
+    assert ran.returncode != 0
+    assert says in ran.stderr
+    # The end of what Quint printed about it, after the claims before it and nothing after it.
+    ends = (
+        "[violation] Found an issue" if found_by == "tlc" else "[ok] fake verification"
+    )
+    assert ends in ran.stdout
+    assert re.findall(r"ok  \w+ +(\S+)", ran.stdout) == ["a.A"]
+
+
+@needs_just
+@needs_rg
+def test_spec_check_starts_no_further_claim_after_a_failure(tmp_path: Path) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=0,
+        SPEC_CHECK_JOBS="2",
+        FAKE_CLAIMS=claims(
+            "holds/invariant guarded.Broken",
+            "holds/invariant a.A",
+            "holds/invariant b.B",
+            "holds/invariant c.C",
+        ),
+        FAKE_QUINT_PROPERTIES=json.dumps(
+            {"Broken": {"found_by": "tlc"}, "A": {"seconds": 4}}
+        ),
+    )
+
+    assert ran.returncode != 0
+    assert "FAIL holds guarded.Broken" in ran.stderr
+    asked = " ".join(world.verify_calls())
+    assert "--invariant=B " not in asked
+    assert "--invariant=C " not in asked
+
+
+@needs_just
+@needs_rg
+def test_spec_check_stops_the_checks_that_still_run_after_a_failure(
+    tmp_path: Path,
+) -> None:
+    """A check of an infinite state space never ends, so the run must not wait for it."""
+    world = SpecWorld(tmp_path)
+    endless = 25
+
+    ran = world.spec_check(
+        no_verdict=0,
+        SPEC_CHECK_JOBS="2",
+        FAKE_CLAIMS=claims(
+            "holds/invariant guarded.Broken", "holds/invariant b.Endless"
+        ),
+        FAKE_QUINT_PROPERTIES=json.dumps(
+            {
+                "Broken": {"found_by": "tlc", "seconds": 5},
+                "Endless": {"seconds": endless},
+            }
+        ),
+    )
+
+    assert ran.returncode != 0
+    assert "FAIL holds guarded.Broken" in ran.stderr
+    assert world.events() == ["start", "start", "end"], "did not wait for Endless"
+    if os.name != "nt":  # There a process group ends at the first Windows program.
+        time.sleep(endless)
+        assert world.events() == ["start", "start", "end"], "Endless went on"
+
+
+@needs_just
+@needs_rg
+@pytest.mark.parametrize("refused", ["typecheck", "test"])
+def test_spec_check_fails_on_a_type_error_and_on_a_scripted_test(
+    tmp_path: Path, refused: str
+) -> None:
+    world = SpecWorld(tmp_path)
+    tests = world.project / "Spec" / "tests.txt"
+    tests.write_text("# file, module\nSpec/model.qnt guarded\n", encoding="utf-8")
+
+    ran = world.spec_check(no_verdict=0, FAKE_QUINT_REFUSES=refused)
+
+    assert ran.returncode != 0
+    assert f"error: {refused} refuses Spec/model.qnt" in ran.stdout
+    assert "FAIL" in ran.stderr and "Spec/model.qnt" in ran.stderr
 
 
 @needs_just
@@ -604,6 +747,52 @@ def test_spec_check_fails_when_there_are_no_claims(tmp_path: Path) -> None:
 
     assert ran.returncode != 0
     assert "the list of claims is empty" in ran.stderr
+
+
+@needs_just
+@needs_rg
+def test_spec_check_does_not_take_a_check_without_a_result_for_passed(
+    tmp_path: Path,
+) -> None:
+    """The workers end without having checked anything, as when the system kills them."""
+    world = SpecWorld(tmp_path)
+    # It makes no folder, so no worker can take a check.
+    write_script(tmp_path / "bin" / "mkdir", "#!/bin/sh\nexit 0\n")
+
+    ran = world.spec_check(no_verdict=0)
+
+    assert ran.returncode != 0
+    assert "no result" in ran.stderr
+
+
+@needs_just
+@needs_rg
+@pytest.mark.parametrize("at_once", ["0", "-1", "two", ""])
+def test_spec_check_refuses_a_number_of_jobs_that_is_not_a_positive_integer(
+    tmp_path: Path, at_once: str
+) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(no_verdict=0, SPEC_CHECK_JOBS=at_once)
+
+    assert ran.returncode != 0
+    assert "SPEC_CHECK_JOBS" in ran.stderr
+    assert world.verify_calls() == []
+
+
+@needs_just
+@needs_rg
+def test_spec_check_needs_the_shared_server_for_several_at_once(tmp_path: Path) -> None:
+    """Without it every verification starts a server of its own, on a port it picks by itself."""
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=0, SPEC_CHECK_JOBS="2", QUINT_APALACHE_SERVER="quint"
+    )
+
+    assert ran.returncode != 0
+    assert "QUINT_APALACHE_SERVER=manage" in ran.stderr
+    assert world.verify_calls() == []
 
 
 @needs_just

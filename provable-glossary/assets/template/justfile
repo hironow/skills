@@ -158,6 +158,8 @@ with-apalache *command:
     "$@"
 
 # Quint: typecheck, run the scripted tests (each line of Spec/tests.txt), then check every claim in the glossaries.
+# SPEC_CHECK_JOBS sets how many of these checks run at the same time. What they print keeps their order. A model
+# with a large state space needs more memory than the default counts on: set a smaller number for it.
 spec-check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -166,30 +168,40 @@ spec-check:
       echo "spec-check: QUINT_VERIFY_ATTEMPTS must be a positive integer (got '$QUINT_VERIFY_ATTEMPTS')" >&2
       exit 1
     fi
+    if [[ -z "${SPEC_CHECK_JOBS+set}" ]]; then
+      # One for each CPU, up to the 8 that one Apalache server was seen to serve, and one for each 2 GB of free
+      # memory, where /proc tells it: a check of a small model by TLC takes about 1 GB.
+      SPEC_CHECK_JOBS={{num_cpus()}}
+      if ((SPEC_CHECK_JOBS > 8)); then SPEC_CHECK_JOBS=8; fi
+      room="$(awk '/^MemFree:/ {free = $2} /^MemAvailable:/ {free = $2} END {print int(free / 2097152)}' /proc/meminfo 2>/dev/null || true)"
+      if [[ -n "$room" ]] && ((room < SPEC_CHECK_JOBS)); then SPEC_CHECK_JOBS=$((room > 0 ? room : 1)); fi
+      if [[ "{{apalache_server}}" != manage ]]; then SPEC_CHECK_JOBS=1; fi
+    fi
+    export SPEC_CHECK_JOBS
+    if [[ ! "$SPEC_CHECK_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+      echo "spec-check: SPEC_CHECK_JOBS must be a positive integer (got '$SPEC_CHECK_JOBS')" >&2
+      exit 1
+    fi
+    if ((SPEC_CHECK_JOBS > 1)) && [[ "{{apalache_server}}" != manage ]]; then
+      echo "spec-check: checks at the same time need one server for all of them: set QUINT_APALACHE_SERVER=manage" >&2
+      exit 1
+    fi
     actual="$({{quint}} --version)"
     if [[ "$actual" != "{{quint_version}}" ]]; then
       echo "spec-check: quint {{quint_version}} is required (found $actual)" >&2
       exit 1
     fi
-    for f in Spec/*.qnt; do
-      {{quint}} typecheck "$f"
-    done
-    while IFS=' ' read -r file main; do
-      [[ -z "$file" || "$file" == \#* ]] && continue
-      # Several samples: a scripted run that passes through a random choice then fails every time, not once in a while.
-      {{quint}} test --max-samples=20 --main="$main" "$file"
-    done < Spec/tests.txt
     just=({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}})
     # One server for all claims: it takes longer to start than to check a small model.
     if [[ "{{apalache_server}}" == manage ]]; then
-      "${just[@]}" with-apalache "${just[@]}" claims-check
+      "${just[@]}" with-apalache "${just[@]}" model-checks
     else
-      "${just[@]}" claims-check
+      "${just[@]}" model-checks
     fi
 
-# Every claim in the glossaries has the verdict it states.
+# The checks of spec-check. Every claim in the glossaries has the verdict it states.
 [private]
-claims-check:
+model-checks:
     #!/usr/bin/env bash
     set -euo pipefail
     # Run TLC through Quint. Another verification on this machine can still hold Apalache's port, and a run
@@ -206,11 +218,20 @@ claims-check:
       printf '%s\n' "$out"
       return "$rc"
     }
-    # Several claims may cite the same check as evidence; run each distinct check once.
-    claims="$(lake exe claims gate | awk '!seen[$0]++')"
-    [[ -n "$claims" ]] || { echo "spec-check: the list of claims is empty" >&2; exit 1; }
-    while IFS=$'\t' read -r expect kind file main property; do
+    # One check: a row of `checks`. It ends with `exit`, so it runs in a subshell.
+    check() {
+      local expect kind file main property flag out rc states
+      IFS=$'\t' read -r expect kind file main property <<<"$1"
       case "$kind" in
+        types)
+          {{quint}} typecheck "$file" || { echo "FAIL typecheck $file" >&2; exit 1; }
+          exit 0
+          ;;
+        script)
+          # Several samples: a scripted run that passes through a random choice then fails every time, not once in a while.
+          {{quint}} test --max-samples=20 --main="$main" "$file" || { echo "FAIL test $main in $file" >&2; exit 1; }
+          exit 0
+          ;;
         invariant) flag="--invariant=$property" ;;
         temporal) flag="--temporal=$property" ;;
         *) echo "spec-check: unknown kind '$kind'" >&2; exit 1 ;;
@@ -257,7 +278,67 @@ claims-check:
           exit 1
           ;;
       esac
-    done <<<"$claims"
+    }
+    # Several claims may cite the same check as evidence; run each distinct check once.
+    claims="$(lake exe claims gate | awk '!seen[$0]++')"
+    [[ -n "$claims" ]] || { echo "spec-check: the list of claims is empty" >&2; exit 1; }
+    checks=()
+    for file in Spec/*.qnt; do
+      checks+=("passes"$'\t'"types"$'\t'"$file")
+    done
+    while IFS=' ' read -r file main; do
+      [[ -z "$file" || "$file" == \#* ]] && continue
+      checks+=("passes"$'\t'"script"$'\t'"$file"$'\t'"$main")
+    done < Spec/tests.txt
+    while IFS= read -r claim; do checks+=("$claim"); done <<<"$claims"
+
+    work="$(mktemp -d)"
+    # Each worker leads a process group (set -m below), so this also ends the checks that still run. On Windows a
+    # group ends at the first Windows program; what that started ends by itself.
+    stop() {
+      local group
+      for group in $(jobs -rp); do kill -- "-$group" 2>/dev/null || true; done
+      rm -rf "$work"
+    }
+    trap stop EXIT
+    # The first run of a new Quint version downloads its evaluator, and a second one at the same time would unpack
+    # the half-written file. So one run comes before all others.
+    echo "module first { var x: int action init = x' = 0 action step = x' = x }" >"$work/first.qnt"
+    out="$({{quint}} run --max-samples=1 --max-steps=1 "$work/first.qnt" 2>&1)" || { echo "$out"; exit 1; }
+
+    # What a check prints waits in its folder until its turn.
+    (cd "$work" && mkdir "${!checks[@]}")
+    # Takes the next check until none is left or one has failed. They are taken in their order, so every check before
+    # a failed one has run. With noclobber only one worker can make the file `taken`. mkdir does not promise that: the
+    # one of uutils (Ubuntu 26.04) can succeed for two.
+    worker() {
+      local i
+      for i in "${!checks[@]}"; do
+        if [[ -e "$work/stop" ]]; then return; fi
+        (set -o noclobber; : >"$work/$i/taken") 2>/dev/null || continue
+        if (check "${checks[i]}") >"$work/$i/out" 2>"$work/$i/err"; then
+          : >"$work/$i/passed"
+        else
+          : >"$work/stop"
+          : >"$work/$i/failed"
+        fi
+      done
+    }
+    echo "spec-check: ${#checks[@]} checks, up to $SPEC_CHECK_JOBS at the same time"
+    set -m
+    for ((n = 0; n < SPEC_CHECK_JOBS; n++)); do worker </dev/null & done
+    set +m
+    for i in "${!checks[@]}"; do
+      until [[ -e "$work/$i/passed" || -e "$work/$i/failed" || -z "$(jobs -rp)" ]]; do sleep 0.5; done
+      if [[ ! -e "$work/$i/passed" && ! -e "$work/$i/failed" ]]; then
+        echo "spec-check: no result for: ${checks[i]}" >&2
+        exit 1
+      fi
+      cat "$work/$i/out"
+      cat "$work/$i/err" >&2
+      [[ -e "$work/$i/passed" ]] || exit 1
+    done
+    wait
 
 # Rebuild the generated documents (docs/generated/) from the glossaries, and drop any that are no longer generated.
 # Never edit them by hand.
