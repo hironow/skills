@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,7 @@ const (
 	settingsWanted = `{
   "env": {"TBD_AGENT": "claude-code"},
   "permissions": {"deny": ["Bash(new:*)", "Bash(a:*)", "Bash(b:*)"]},
-  "hooks": {"PreToolUse": [{"matcher": "Bash|Edit", "hooks": [{"type": "command", "command": "guard \"$X\""}]}]}
+  "hooks": {"PreToolUse": [{"matcher": "Bash|Edit", "hooks": [{"type": "command", "command": "guard \"$X\"", "onFailure": "block"}]}]}
 }`
 	settingsBefore = `{
   "permissions": {
@@ -103,7 +104,8 @@ const (
         "hooks": [
           {
             "type": "command",
-            "command": "guard \"$X\""
+            "command": "guard \"$X\"",
+            "onFailure": "block"
           }
         ]
       }
@@ -119,14 +121,45 @@ const (
 `
 )
 
-func TestInitKeepsTheUsersClaudeSettings(t *testing.T) {
+// settingsBeforeOnFailure is the template of a release whose guard let a tool run when the guard failed.
+func settingsBeforeOnFailure(t *testing.T) (tmpl []byte, before string) {
+	t.Helper()
 	tmpl, err := readTemplate("templates/claude/settings.json")
 	if err != nil {
 		t.Fatal(err)
 	}
+	const field = ",\n            \"onFailure\": \"block\""
+	if strings.Count(string(tmpl), field) != 1 {
+		t.Fatalf("the guard of the template does not block when it fails:\n%s", tmpl)
+	}
+	return tmpl, strings.Replace(string(tmpl), field, "", 1)
+}
+
+func TestDriftTellsWhenTheGuardLetsAFailurePass(t *testing.T) {
+	tmpl, before := settingsBeforeOnFailure(t)
+	for name, tc := range map[string]struct {
+		settings string
+		want     []string
+		fitted   bool
+	}{
+		"the template":                 {string(tmpl), nil, false},
+		"the template of an older tbd": {before, []string{"hooks.PreToolUse:Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*:bash \"$CLAUDE_PROJECT_DIR/.tbd/bin/tbd\" guard-tool:onFailure=block"}, true},
+	} {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, ".claude", "settings.json"), tc.settings, 0o644)
+		missing, fitted, err := inspectClaudeSettings(root, tmpl)
+		if err != nil || !slices.Equal(missing, tc.want) || fitted != tc.fitted {
+			t.Errorf("%s: missing %q, fitted %v, %v, want %q, %v", name, missing, fitted, err, tc.want, tc.fitted)
+		}
+	}
+}
+
+func TestInitKeepsTheUsersClaudeSettings(t *testing.T) {
+	tmpl, before := settingsBeforeOnFailure(t)
 	for _, tc := range []struct{ name, wanted, before, after string }{
 		{"fields and order", settingsWanted, settingsBefore, settingsAfter},
 		{"nothing set yet", string(tmpl), "{}", string(tmpl)},
+		{"the settings of an older tbd", string(tmpl), before, string(tmpl)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

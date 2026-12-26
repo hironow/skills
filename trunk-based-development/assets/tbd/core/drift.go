@@ -110,6 +110,8 @@ func EvalDrift(in DriftInput) DriftResult {
 type HookCommand struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
+	// OnFailure tells Claude Code what to do with the tool call when the hook cannot start or gives no answer.
+	OnFailure string `json:"onFailure"`
 }
 
 type HookMatcher struct {
@@ -136,26 +138,31 @@ func MissingSettings(env map[string]string, deny []string, preTool []HookMatcher
 	}
 	for _, wm := range wantPreTool {
 		for _, wh := range wm.Hooks {
-			if !hasHookCommand(preTool, wm.Matcher, wh.Command) {
-				missing = append(missing, "hooks.PreToolUse:"+wm.Matcher+":"+wh.Command)
+			name := "hooks.PreToolUse:" + wm.Matcher + ":" + wh.Command
+			switch found := hooksThatRun(preTool, wm.Matcher, wh.Command); {
+			case len(found) == 0:
+				missing = append(missing, name)
+			case slices.ContainsFunc(found, func(h HookCommand) bool { return h.OnFailure != wh.OnFailure }):
+				missing = append(missing, name+":onFailure="+wh.OnFailure)
 			}
 		}
 	}
 	return missing
 }
 
-func hasHookCommand(matchers []HookMatcher, matcher, command string) bool {
+func hooksThatRun(matchers []HookMatcher, matcher, command string) []HookCommand {
+	var found []HookCommand
 	for _, m := range matchers {
 		if m.Matcher != matcher {
 			continue
 		}
 		for _, h := range m.Hooks {
 			if h.Command == command {
-				return true
+				found = append(found, h)
 			}
 		}
 	}
-	return false
+	return found
 }
 
 func FormatDriftLine(item DriftItem) string {
@@ -193,7 +200,13 @@ func MergeClaudeSettings(cur JSONObject, want ClaudeSettings) JSONObject {
 	hooks := cur.object("hooks")
 	pre := withoutV1Guard(hooks.array("PreToolUse"))
 	for _, wm := range want.PreToolUse {
-		if !slices.ContainsFunc(pre, func(v any) bool { return readHookMatcher(v).covers(wm) }) {
+		covered := false
+		for i, v := range pre {
+			if readHookMatcher(v).covers(wm) {
+				pre[i], covered = withOnFailure(v, wm), true
+			}
+		}
+		if !covered {
 			pre = append(pre, hookMatcherJSON(wm))
 		}
 	}
@@ -227,7 +240,7 @@ func withoutV1Guard(matchers []any) []any {
 
 func readHookCommand(v any) HookCommand {
 	hook, _ := v.(JSONObject)
-	return HookCommand{Type: hook.text("type"), Command: hook.text("command")}
+	return HookCommand{Type: hook.text("type"), Command: hook.text("command"), OnFailure: hook.text("onFailure")}
 }
 
 func readHookMatcher(v any) HookMatcher {
@@ -242,11 +255,29 @@ func readHookMatcher(v any) HookMatcher {
 func hookMatcherJSON(m HookMatcher) JSONObject {
 	var hooks []any
 	for _, h := range m.Hooks {
-		hooks = append(hooks, JSONObject{{Key: "type", Value: h.Type}, {Key: "command", Value: h.Command}})
+		hooks = append(hooks, JSONObject{{Key: "type", Value: h.Type}, {Key: "command", Value: h.Command}, {Key: "onFailure", Value: h.OnFailure}})
 	}
 	return JSONObject{{Key: "matcher", Value: m.Matcher}, {Key: "hooks", Value: hooks}}
 }
 
+// covers reports whether m runs every hook of want for the same tools. The hooks may differ in OnFailure.
 func (m HookMatcher) covers(want HookMatcher) bool {
-	return m.Matcher == want.Matcher && !slices.ContainsFunc(want.Hooks, func(h HookCommand) bool { return !slices.Contains(m.Hooks, h) })
+	return m.Matcher == want.Matcher && !slices.ContainsFunc(want.Hooks, func(h HookCommand) bool { return !slices.ContainsFunc(m.Hooks, h.runsLike) })
+}
+
+func (h HookCommand) runsLike(o HookCommand) bool { return h.Type == o.Type && h.Command == o.Command }
+
+// withOnFailure gives the hooks of matcher that want has too the OnFailure of want, and leaves everything else as it is.
+func withOnFailure(matcher any, want HookMatcher) JSONObject {
+	m, _ := matcher.(JSONObject)
+	hooks := slices.Clone(m.array("hooks"))
+	for i, v := range hooks {
+		hook, _ := v.(JSONObject)
+		for _, h := range want.Hooks {
+			if h.runsLike(readHookCommand(v)) {
+				hooks[i] = hook.with("onFailure", h.OnFailure)
+			}
+		}
+	}
+	return m.with("hooks", hooks)
 }

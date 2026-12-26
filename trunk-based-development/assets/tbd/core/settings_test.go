@@ -51,10 +51,12 @@ func TestWhatCountsAsDrift(t *testing.T) {
 }
 
 func TestMissingSettings(t *testing.T) {
-	hook := func(matcher, command string) []HookMatcher {
-		return []HookMatcher{{Matcher: matcher, Hooks: []HookCommand{{Type: "command", Command: command}}}}
+	onFailure := func(value, matcher, command string) []HookMatcher {
+		return []HookMatcher{{Matcher: matcher, Hooks: []HookCommand{{Type: "command", Command: command, OnFailure: value}}}}
 	}
+	hook := func(matcher, command string) []HookMatcher { return onFailure("block", matcher, command) }
 	env, deny, guard := map[string]string{"A": "1"}, []string{"Bash(x)"}, hook("Bash", "guard")
+	leaky := []string{"hooks.PreToolUse:Bash:guard:onFailure=block"}
 	for _, tc := range []struct {
 		name string
 		env  map[string]string
@@ -67,6 +69,10 @@ func TestMissingSettings(t *testing.T) {
 		{"another value", map[string]string{"A": "2"}, deny, guard, []string{"env.A"}},
 		{"the hook on another tool", env, deny, hook("Edit", "guard"), []string{"hooks.PreToolUse:Bash:guard"}},
 		{"another hook on the tool", env, deny, hook("Bash", "other"), []string{"hooks.PreToolUse:Bash:guard"}},
+		{"nothing about a hook that fails", env, deny, onFailure("", "Bash", "guard"), leaky},
+		{"the tool runs when the hook fails", env, deny, onFailure("continue", "Bash", "guard"), leaky},
+		{"only one of two hooks blocks when it fails", env, deny, slices.Concat(guard, onFailure("", "Bash", "guard")), leaky},
+		{"another hook that lets a failure pass", env, deny, slices.Concat(guard, onFailure("", "Bash", "other")), nil},
 	} {
 		if got := MissingSettings(tc.env, tc.deny, tc.pre, env, deny, guard); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)

@@ -53,7 +53,7 @@ The rules below assume `queue`. In `direct` mode, replace `.tbd/bin/tbd land` wi
 - **Red trunk**
   - Stack feature work on a red trunk.
 
-`.claude/settings.json` invokes `bash "$CLAUDE_PROJECT_DIR/.tbd/bin/tbd" guard-tool` on `PreToolUse` to block most of these mechanically, and git hooks, CI, and rulesets back it up. While `TBD_AGENT` or `CLAUDECODE` is set, the `.tbd/bin/tbd` shim ignores `TBD_BIN` and runs only the release binary whose `sha256` matches `.tbd/tbd.lock`.
+`.claude/settings.json` invokes `bash "$CLAUDE_PROJECT_DIR/.tbd/bin/tbd" guard-tool` on `PreToolUse` to block most of these mechanically, and git hooks, CI, and rulesets back it up. While `TBD_AGENT` or `CLAUDECODE` is set, the `.tbd/bin/tbd` shim ignores `TBD_BIN` and runs only the release binary whose `sha256` matches `.tbd/tbd.lock`. When the guard cannot start or gives no answer (`.tbd/bin/tbd` is missing, or a download hangs), Claude Code 2.1.295 and later block the tool call, so an agent can neither run commands nor edit files. A person then repairs it in their own terminal, for example with `git restore .tbd`. An older Claude Code lets the call through.
 
 If the user asks for a prohibited action, state in one line that it conflicts with TBD policy and propose the TBD-compatible way. Comply only when the user explicitly decides to change or waive the policy, and record the change in `.tbd/config.yaml` or the workflows instead of bypassing quietly. When output starts with `TBD-HUMAN-CHECK <id>`, only a person can answer: relay what `.tbd/checkpoints.txt` says for that id, and do only what its last column allows while waiting.
 
@@ -273,6 +273,6 @@ Repository variables:
 - `assets/tbd/` — Go module for the `tbd` CLI (FCIS: pure stdlib `core/`, imperative shell in root package, embedded templates in `assets/tbd/templates/`).
   - `templates/shim/{tbd,ensure-gh}` — thin bash 3.2 binary fetcher (`.tbd/tbd.lock` `sha256` verification) and a call of `tbd ensure-gh`, which keeps the `gh` that is there and otherwise installs the one that the lock pins.
   - `templates/githooks/{commit-msg,pre-push}` — 2-line wrappers invoking `.tbd/bin/tbd`.
-  - `templates/claude/settings.json` — `TBD_AGENT`, deny rules, and `PreToolUse` `guard-tool` hook.
+  - `templates/claude/settings.json` — `TBD_AGENT`, deny rules, and the `PreToolUse` `guard-tool` hook, which blocks the call when it fails.
   - `templates/tbd/{config.yaml,flags,quarantine,checkpoints.txt,adopt-checks.txt}` — declarative config and human checkpoint/adoption tables.
   - `templates/workflows/tbd-{queue,approve,trunk,guard,audit}.yaml` — minimal CI workflows.
