@@ -345,7 +345,6 @@ func sedScripts(args []Word) []string {
 			scripts = append(scripts, script)
 		case letter == 'e' && !isNext:
 			scripts = append(scripts, glued)
-		case letter == 'f' && !isNext:
 		case v == "--expression" || letter == 'e':
 			if i++; i < len(args) {
 				scripts = append(scripts, args[i].Value)

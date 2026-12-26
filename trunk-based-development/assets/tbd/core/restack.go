@@ -77,9 +77,9 @@ func (c LineChange) WhyReturned() string {
 // another reason, because it can work the next time then.
 func RefusedBranch(output, branch string) string {
 	for _, row := range ParseNonEmptyLines(output) {
-		_, refused, found := strings.Cut(row, "! [remote rejected]")
-		_, why, named := strings.Cut(refused, " -> "+branch+" (")
-		if found && named && (strings.Contains(why, "refusing to allow") || strings.Contains(why, "declined")) {
+		_, refused, _ := strings.Cut(row, "! [remote rejected]")
+		_, why, _ := strings.Cut(refused, " -> "+branch+" (")
+		if strings.Contains(why, "refusing to allow") || strings.Contains(why, "declined") {
 			return strings.TrimSuffix(why, ")")
 		}
 	}
