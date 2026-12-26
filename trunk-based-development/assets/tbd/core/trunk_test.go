@@ -151,6 +151,24 @@ func TestPlanAuditIssueSyncWritesOnlyWhatChanged(t *testing.T) {
 	}
 }
 
+func TestNewestGreen(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		commits, passed []string
+		want            string
+	}{
+		{"nobody landed after it", nil, []string{"green"}, "green"},
+		{"none of them passed", []string{"1", "2"}, []string{"green", "0"}, "green"},
+		{"the first one passed", []string{"1", "2"}, []string{"1"}, "1"},
+		{"two of them passed", []string{"1", "2", "3"}, []string{"1", "2"}, "2"},
+	} {
+		if got := NewestGreen("green", tc.commits, tc.passed); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestDecideRevertBaseWithoutAGreenCommit(t *testing.T) {
 	for _, tc := range []struct {
 		name, before, green string

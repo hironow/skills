@@ -131,6 +131,18 @@ var queueGH = newFakeGH("queue", func(c ghCall) {
 		fmt.Print(c.read("refs"))
 	case strings.Contains(endpoint, "/tbd-queue.yaml/runs?"):
 		fmt.Printf(`{"workflow_runs":[%s]}`, c.read("run"))
+	case strings.Contains(endpoint, "/tbd-trunk.yaml/runs?per_page="):
+		if c.has("no-results") {
+			os.Exit(1)
+		}
+		var runs []string
+		for _, result := range strings.Fields(c.read("results")) {
+			sha, conclusion, _ := strings.Cut(result, "=")
+			if !strings.Contains(endpoint, "status=") || strings.HasSuffix(endpoint, "status="+conclusion) {
+				runs = append(runs, fmt.Sprintf(`{"head_sha":%q,"conclusion":%q}`, sha, conclusion))
+			}
+		}
+		fmt.Printf(`{"workflow_runs":[%s]}`, strings.Join(runs, ","))
 	case strings.Contains(endpoint, "/runs?head_sha="):
 		path, query, _ := strings.Cut(endpoint, "/runs?head_sha=")
 		sha, _, _ := strings.Cut(query, "&")

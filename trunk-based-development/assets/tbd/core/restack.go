@@ -86,6 +86,12 @@ func RefusedBranch(output, branch string) string {
 	return ""
 }
 
+// LacksWorkflowPermission reports whether GitHub refused a ref of a push because of the workflow files of its commit. A job may only
+// push those that some branch has, and it cannot get the permission for others.
+func LacksWorkflowPermission(output, ref string) bool {
+	return strings.Contains(RefusedBranch(output, ref), "without `workflows` permission")
+}
+
 // Restack gives the change of a MoveRestack its new commit. A change that was alone goes behind all others. One that goes alone on the
 // trunk stays urgent: nobody designated its new commit, and that has to come to the trunk each time before somebody can.
 func (l Line) Restack(m Move, sha string, why Reason, byJob bool, queued []string) Move {

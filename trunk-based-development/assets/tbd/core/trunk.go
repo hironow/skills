@@ -386,6 +386,17 @@ func PlanAuditIssueSync(openExists bool, existingTitle, existingBody, today, met
 	return plan
 }
 
+// NewestGreen returns the newest commit whose check passed: one of those that landed after last-green, or last-green. The oldest one
+// comes first in commits.
+func NewestGreen(lastGreen string, commits, passed []string) string {
+	for _, sha := range slices.Backward(commits) {
+		if slices.Contains(passed, sha) {
+			return sha
+		}
+	}
+	return lastGreen
+}
+
 func DecideRevertBase(before, green string, hasGreen, redInGreen, beforeInGreen bool) (base, comment string, ok bool) {
 	if IsZeroSHA(before) {
 		before = ""

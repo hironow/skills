@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -80,7 +81,7 @@ func runOnRed(args []string, stderr io.Writer) int {
 		return core.ExitViolation
 	}
 
-	base, ok := resolveRevertBase(root, redSHA, before, comment)
+	base, ok := resolveRevertBase(root, newestGreen(root, gh, slug, cfg.Trunk, stderr), redSHA, before, comment)
 	if !ok {
 		return core.ExitOK
 	}
@@ -102,7 +103,7 @@ func runOnRed(args []string, stderr io.Writer) int {
 	if rev == "" {
 		return exitCode
 	}
-	return publishAutoRevert(root, slug, rev, cfg, gh, len(pending), comment)
+	return publishAutoRevert(root, slug, rev, cfg, gh, pending, comment)
 }
 
 // reportNoTrunkResult does not load the config: an unreadable config is one reason for no result.
@@ -144,9 +145,23 @@ func ensureRedIssue(gh *ghClient, slug, refName, short, login, note string) (int
 	return issue, err
 }
 
-func resolveRevertBase(root, redSHA, before string, comment func(string)) (string, bool) {
-	green, err := gitRevParse(root, core.LastGreenRef+"^{commit}")
-	hasGreen := err == nil && green != ""
+// newestGreen returns the newest commit of the trunk whose check passed, or nothing when there is no last-green yet. last-green can be
+// older: see errWorkflowsOfNoBranch.
+func newestGreen(root string, gh *ghClient, slug, trunk string, stderr io.Writer) string {
+	lastGreen, err := gitRevParse(root, core.LastGreenRef+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	landed, err := gitRevListReverse(root, []string{lastGreen + "..origin/" + trunk})
+	passed, unread := gh.passedCommits(slug, trunkCheck)
+	if err := errors.Join(err, unread); err != nil {
+		fmt.Fprintf(stderr, "! TBD: last-green の後に緑だったコミットを読めないので、last-green を基点にする: %v\n", err)
+	}
+	return core.NewestGreen(lastGreen, landed, passed)
+}
+
+func resolveRevertBase(root, green, redSHA, before string, comment func(string)) (string, bool) {
+	hasGreen := green != ""
 	var redInGreen, beforeInGreen bool
 	if hasGreen {
 		redInGreen = gitIsAncestor(root, redSHA, green)
@@ -193,13 +208,16 @@ func createAutoRevertCommit(root, short string, issue int, pending []string, com
 	return rev, core.ExitOK
 }
 
-func publishAutoRevert(root, slug, rev string, cfg *core.Config, gh *ghClient, count int, comment func(string)) int {
-	revShort := rev[:min(7, len(rev))]
+func publishAutoRevert(root, slug, rev string, cfg *core.Config, gh *ghClient, pending []string, comment func(string)) int {
+	count, revShort := len(pending), rev[:min(7, len(rev))]
+	notPushed := func(res cmdResult, err error) int {
+		comment(fmt.Sprintf("⚠️ 自動 revert を push できなかった。build cop が手動で revert すること: `git revert %s`\n理由: %v", strings.Join(pending, " "), gitFailure("push", res, err)))
+		return core.ExitViolation
+	}
 	if cfg.Mode == "queue" {
 		ref := cfg.QueuePrefix + "revert-" + rev[:min(12, len(rev))]
-		if _, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", "HEAD:refs/heads/"+ref); err != nil {
-			comment("⚠️ revert を queue に出せなかった。build cop が手動対応すること")
-			return core.ExitViolation
+		if res, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", "HEAD:refs/heads/"+ref); err != nil {
+			return notPushed(res, err)
 		}
 		if err := gh.dispatchWorkflow(slug, "tbd-queue.yaml", ref); err != nil {
 			comment(fmt.Sprintf("⚠️ 自動 revert `%s`（%d commits）を queue に出したが、検証を起動できなかった（%v）。このままでは trunk に入らない。人が `gh workflow run tbd-queue.yaml --ref %s` で起動する", revShort, count, err, ref))
@@ -209,10 +227,10 @@ func publishAutoRevert(root, slug, rev string, cfg *core.Config, gh *ghClient, c
 		return core.ExitOK
 	}
 
-	pushed := false
+	var res cmdResult
+	var err error
 	for range 5 {
-		if _, err := gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", "HEAD:"+cfg.Trunk); err == nil {
-			pushed = true
+		if res, err = gitRun(gitFetchTimeout, root, "push", "--quiet", "origin", "HEAD:"+cfg.Trunk); err == nil {
 			break
 		}
 		if _, err := gitRun(defaultCmdTimeout, root, "pull", "--quiet", "--rebase", "origin", cfg.Trunk); err != nil {
@@ -220,9 +238,8 @@ func publishAutoRevert(root, slug, rev string, cfg *core.Config, gh *ghClient, c
 			break
 		}
 	}
-	if !pushed {
-		comment("⚠️ 自動 revert の push に失敗。build cop が手動対応すること")
-		return core.ExitViolation
+	if err != nil {
+		return notPushed(res, err)
 	}
 	finalHead, _ := gitRevParse(root, "HEAD")
 	revShort = finalHead[:min(7, len(finalHead))]

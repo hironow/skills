@@ -553,6 +553,16 @@ func (c *ghClient) greenRunsCount(slug, sha string) int {
 	return core.CountSuccessRuns(conclusions)
 }
 
+// passedCommits returns the commits of the last 100 runs of a workflow that passed.
+func (c *ghClient) passedCommits(slug, workflow string) ([]string, error) {
+	runs, err := c.listWorkflowRuns(slug, workflow, url.Values{"status": {"success"}, "per_page": {"100"}})
+	shas := make([]string, len(runs))
+	for i, r := range runs {
+		shas[i] = r.HeadSHA
+	}
+	return shas, err
+}
+
 // hasRunOf reports whether a workflow was started for a commit.
 func (c *ghClient) hasRunOf(slug, workflow, sha string) (bool, error) {
 	runs, err := c.listWorkflowRuns(slug, workflow, url.Values{"head_sha": {sha}, "per_page": {"1"}})

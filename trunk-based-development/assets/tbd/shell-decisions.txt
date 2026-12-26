@@ -318,6 +318,7 @@ cmd_on_green.go	runOnGreen	if red == ""	nesting	git adapter: skips closing a tru
 cmd_on_green.go	runOnGreen	len(args) != 0	branch	CLI usage: on-green takes no positional arguments
 cmd_on_green.go	runOnGreen	range comments	nesting	DTO mapping: appends each trunk-red issue comment body before calling core.ExtractLastRedSHA
 cmd_on_green.go	runOnGreen	red == ""	branch	git adapter: skips closing a trunk-red issue that contains no tbd-red-sha marker
+cmd_on_green.go	moveLastGreen	core.LacksWorkflowPermission(string(res.stderr), core.LastGreenRef)	pingpong	orchestration: core.LacksWorkflowPermission judges what GitHub said about the push
 cmd_on_green.go	moveLastGreen	err != nil && newest == before	branch	the push failed although nobody moved the ref, so the remote refuses it
 cmd_on_green.go	moveLastGreen	if newest != "" && !gitIsAncestor(root, newest, sha)	nesting	git tells whether the trunk got another history
 cmd_on_green.go	moveLastGreen	newest != ""	branch	an empty name means that there is no last-green
@@ -329,7 +330,6 @@ cmd_on_green.go	moveLastGreen	switch	nesting	orchestration: turns the ways a try
 cmd_on_green.go	runOnGreen	newest != greenSHA	branch	only the wording of the message depends on it
 cmd_on_red.go	ensureRedIssue	len(openNums) > 0	branch	orchestration: comments on the existing open trunk-red issue instead of creating a duplicate
 cmd_on_red.go	ensureRedIssue	login != ""	branch	GitHub API payload: assigns the commit author only when their GitHub login is known
-cmd_on_red.go	publishAutoRevert	!pushed	branch	retry policy: comments failure and returns ExitViolation after 5 direct-mode push/rebase retries fail
 cmd_on_red.go	publishAutoRevert	cfg.Mode == "queue"	branch	orchestration: pushes auto-revert to a queue branch and dispatches tbd-queue.yaml in queue mode, or pushes trunk in direct mode
 cmd_on_red.go	resolveRevertBase	!redInGreen && before != ""	branch	I/O guard: skips beforeInGreen probe when redSHA is already in green or before is empty
 cmd_on_red.go	resolveRevertBase	!redInGreen && before != "" && before != core.ZeroSHA	branch	I/O guard: skips beforeInGreen probe when before is SHA-1 zero SHA
@@ -337,7 +337,6 @@ cmd_on_red.go	resolveRevertBase	!redInGreen && before != "" && before != core.Ze
 cmd_on_red.go	resolveRevertBase	before != ""	branch	I/O guard: avoids calling gitIsAncestor on an empty BEFORE SHA
 cmd_on_red.go	resolveRevertBase	before != core.ZeroSHA	branch	I/O guard: avoids calling gitIsAncestor on a 40-char zero SHA before delegating to core.DecideRevertBase
 cmd_on_red.go	resolveRevertBase	before != core.ZeroSHA256	branch	I/O guard: avoids calling gitIsAncestor on a 64-char zero SHA before delegating to core.DecideRevertBase
-cmd_on_red.go	resolveRevertBase	err == nil && green != ""	branch	git adapter: detects whether refs/tbd/last-green exists before running ancestry checks
 cmd_on_red.go	resolveRevertBase	green != ""	branch	git adapter: marks hasGreen true only when rev-parse returned a non-empty SHA
 cmd_on_red.go	resolveRevertBase	hasGreen	branch	I/O guard: runs gitIsAncestor against last-green only when last-green exists
 cmd_on_red.go	resolveRevertBase	if !redInGreen && before != "" && before != core.ZeroSHA && before != core.ZeroSHA256	nesting	I/O guard: checks before ancestry only when red is not in green and before is a real SHA

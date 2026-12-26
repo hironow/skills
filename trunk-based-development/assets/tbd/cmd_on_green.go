@@ -1,12 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
+
+var errWorkflowsOfNoBranch = errors.New("GitHub は、今どの branch にも無い workflow を持つコミットへ、job が ref を動かすことを断る")
 
 func runOnGreen(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
@@ -34,6 +37,8 @@ func runOnGreen(args []string, stdout, stderr io.Writer) int {
 	short := greenSHA[:min(7, len(greenSHA))]
 	newest, err := moveLastGreen(root, cfg.Trunk, greenSHA)
 	switch {
+	case errors.Is(err, errWorkflowsOfNoBranch):
+		fmt.Fprintf(stdout, "::notice::検査は通ったが、last-green は %s に進めない（%v）。次に緑になったコミットへ進む\n", short, errWorkflowsOfNoBranch)
 	case err != nil:
 		fmt.Fprintf(stderr, "tbd on-green: %v\n", err)
 		return core.ExitViolation
@@ -97,6 +102,9 @@ func moveLastGreen(root, trunk, sha string) (newest string, err error) {
 			return sha, nil
 		}
 		err = gitFailure("push "+core.LastGreenRef, res, pushErr)
+		if core.LacksWorkflowPermission(string(res.stderr), core.LastGreenRef) {
+			err = errWorkflowsOfNoBranch
+		}
 	}
 }
 

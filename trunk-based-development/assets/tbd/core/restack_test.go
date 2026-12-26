@@ -68,6 +68,24 @@ func TestRefusedBranch(t *testing.T) {
 	}
 }
 
+func TestLacksWorkflowPermission(t *testing.T) {
+	t.Parallel()
+	const refused = " ! [remote rejected] 1234 -> refs/tbd/last-green (refusing to allow a GitHub App to create or update workflow `.github/workflows/x.yaml` without `workflows` permission)"
+	for _, tc := range []struct {
+		name, output, ref string
+		want              bool
+	}{
+		{"the workflow files", "To https://github.com/owner/repo\n" + refused, LastGreenRef, true},
+		{"the workflow files of another ref", refused, "refs/tbd/line", false},
+		{"a rule", " ! [remote rejected] 1234 -> refs/tbd/last-green (push declined due to repository rule violations)", LastGreenRef, false},
+		{"the network", "fatal: unable to access: could not resolve host", LastGreenRef, false},
+	} {
+		if got := LacksWorkflowPermission(tc.output, tc.ref); got != tc.want {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
+	}
+}
+
 func TestRestacked(t *testing.T) {
 	t.Parallel()
 	line := trainOf("", "", ResultPassed, "")
