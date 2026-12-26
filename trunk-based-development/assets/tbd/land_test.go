@@ -103,7 +103,7 @@ func TestTheTerminalReadsTheLogsOfTheRun(t *testing.T) {
 				writeFile(t, filepath.Join(state, name), content, 0o644)
 			}
 			outBuf, errBuf := &lockedBuffer{}, &lockedBuffer{}
-			l := terminal{root: r.dir, slug: r.slug, cfg: r.cfg, gh: client, stdout: outBuf, stderr: errBuf}
+			l := terminal{root: r.dir, slug: r.slug, cfg: r.cfg, gh: client, failures: 3, stdout: outBuf, stderr: errBuf}
 			sub.Result = tc.result
 			var code int
 			if tc.result == "" {

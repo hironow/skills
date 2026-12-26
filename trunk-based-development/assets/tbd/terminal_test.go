@@ -32,7 +32,7 @@ func newTrainTerminal(t *testing.T, gh submissionGH, file string, results ...cor
 	cfg.Build.LocalCmd = "echo built >> '" + filepath.ToSlash(builds) + "'"
 	cfg.SensitivePathRes = []*regexp.Regexp{regexp.MustCompile("^guarded/")}
 	tt := trainTerminal{trainRepo: r, builds: builds, localBuild: &cfg.Build.LocalCmd, terminal: terminal{
-		root: r.dir, slug: r.slug, cfg: &cfg, gh: r.gh, patience: time.Hour, stdout: r.out, stderr: r.errOut,
+		root: r.dir, slug: r.slug, cfg: &cfg, gh: r.gh, patience: time.Hour, failures: 3, stdout: r.out, stderr: r.errOut,
 	}}
 	content := "mine\n"
 	if file == configRelPath {

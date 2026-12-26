@@ -13,9 +13,6 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-// maxLineFailures in a row end a wait.
-const maxLineFailures = 60
-
 var errOtherWording = errors.New("同じ変更の別のコミットを検証中。その結果を待ってから実行する")
 
 // errExit ends tbd land with an exit code after the reason was printed.
@@ -31,7 +28,9 @@ type terminal struct {
 	gh         *ghClient
 	poll       time.Duration
 	// patience is how long the terminal waits for a job of CI before it does that job's part.
-	patience       time.Duration
+	patience time.Duration
+	// failures is how many failed reads in a row end a wait.
+	failures       int
 	noWait, urgent bool
 	stdout, stderr io.Writer
 }
@@ -71,7 +70,7 @@ func (t terminal) submit(c *change) (core.LineChange, error) {
 	for {
 		tries := 1
 		if told != "" {
-			tries = maxLineFailures
+			tries = t.failures
 		}
 		state, err := t.readLine(tries)
 		if err != nil {
@@ -218,7 +217,7 @@ func (t terminal) build(base string) error {
 func (t terminal) readLine(tries int) (lineState, error) {
 	for {
 		state, err := t.settler().readState()
-		if tries--; err == nil || tries == 0 {
+		if tries--; err == nil || tries <= 0 {
 			return state, err
 		}
 		fmt.Fprintf(t.stderr, "! TBD: 列を読めない。もう一度試す: %v\n", err)

@@ -67,7 +67,7 @@ func (t terminal) follower() *follower {
 func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 	f := t.follower()
 	for ; ; t.pause() {
-		state, err := t.readLine(maxLineFailures)
+		state, err := t.readLine(t.failures)
 		if err != nil {
 			fmt.Fprintf(t.stderr, "✗ TBD: 列を読めず、結果が分からない。%s は queue に残してあるので出し直さない: %v\n", t.branchOf(sub), err)
 			return core.ExitConfigError, false
@@ -197,7 +197,7 @@ func (f *follower) endedSilently(c core.LineChange) bool {
 
 // finishedRun waits for the end of the submission's newest run.
 func (t terminal) finishedRun(sub core.LineChange) (run ghWorkflowRun, err error) {
-	for failures := 0; failures < maxLineFailures; t.pause() {
+	for failures := 0; failures < t.failures; t.pause() {
 		run, err = t.gh.newestQueueRun(t.slug, t.branchOf(sub), sub.SHA)
 		switch {
 		case err != nil:

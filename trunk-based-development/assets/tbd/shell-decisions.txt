@@ -596,9 +596,6 @@ terminal.go	terminal.enter	outcome == core.JoinWaiting && c.checked	branch	orche
 terminal.go	terminal.enter	outcome == core.JoinWaiting && place.Wait != ""	branch	orchestration: core.Join and core.Place decided
 terminal.go	terminal.enter	place.Onto != trunk	branch	orchestration: a conflict with the trunk needs a rebase of the working tree, another one only time
 terminal.go	terminal.enter	place.Wait != ""	branch	orchestration: core.Place decided
-terminal.go	terminal.readLine	err == nil || tries == 0	branch	I/O retry: the line is read again for a limited time
-terminal.go	terminal.readLine	if err == nil || tries == 0	nesting	I/O retry: the line is read again for a limited time
-terminal.go	terminal.readLine	tries == 0	branch	I/O retry: the line is read again for a limited time
 terminal.go	terminal.submit	err != nil || wait == ""	branch	control flow: the change went to the queue, or it cannot
 terminal.go	terminal.submit	if told != ""	nesting	I/O retry: a failure is only repeated while the terminal waits
 terminal.go	terminal.submit	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
@@ -611,6 +608,9 @@ terminal.go	terminal.submit	if stuck.SHA != ""	nesting	an empty commit means tha
 terminal.go	terminal.submit	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
 terminal.go	terminal.enter	state.line.IsLeased(entry.Number, time.Now().Unix())	pingpong	core tells whether another change has the lease
 terminal.go	terminal.push	line.Stack(number, s)	pingpong	the lease is written in between and changes nothing that core decides
+terminal.go	terminal.readLine	err == nil || tries <= 0	branch	I/O retry: the line is read again a limited number of times
+terminal.go	terminal.readLine	if err == nil || tries <= 0	nesting	I/O retry: the line is read again a limited number of times
+terminal.go	terminal.readLine	tries <= 0	branch	I/O retry: the line is read again a limited number of times
 terminal_follow.go	follower.endedSilently	!run.over()	branch	I/O result: the run goes on
 terminal_follow.go	follower.endedSilently	core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())	pingpong	orchestration: the run and the check's config are read one after the other
 terminal_follow.go	follower.endedSilently	run.ID == 0	branch	I/O result: GitHub has no run
@@ -627,7 +627,6 @@ terminal_follow.go	terminal.askForRerun	run.Conclusion != "success"	branch	prese
 terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, c.head, "HEAD")	branch	I/O result: the working tree still has the commits
 terminal_follow.go	terminal.explainGone	gitIsAncestor(t.root, sub.SHA, trunk)	branch	I/O result: the submission is on the trunk
 terminal_follow.go	terminal.explainGone	if gitIsAncestor(t.root, c.head, "HEAD")	nesting	I/O result: the working tree still has the commits
-terminal_follow.go	terminal.finishedRun	failures < maxLineFailures	branch	I/O retry: GitHub is asked again for a limited time
 terminal_follow.go	terminal.finishedRun	run.over()	branch	I/O result: the run ended
 terminal_follow.go	terminal.finishedRun	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
 terminal_follow.go	terminal.follow	if wait != ""	nesting	presentation: core.WaitsFor decided
@@ -653,6 +652,7 @@ terminal_follow.go	terminal.follow	if t.changedSince(sub)	nesting	compares two a
 terminal_follow.go	terminal.follow	stuck.SHA != "" && t.stopWaiting(sub)	branch	an empty commit means that nothing is stuck, and core tells what became of the submission
 terminal_follow.go	terminal.follow	t.changedSince(sub)	branch	compares two answers of core
 terminal_follow.go	terminal.stopWaiting	fate == core.FateWaits	branch	core tells what became of the submission
+terminal_follow.go	terminal.finishedRun	failures < t.failures	branch	I/O retry: GitHub is asked again a limited number of times
 upgrade_files.go	managedTree	len(status.stdout) > 0	branch	I/O guard: git can undo an upgrade only in a checkout without uncommitted work
 upgrade_files.go	mergeTexts	res.exitCode < 128	branch	process adapter: git merge-file exits with the number of conflicts, and with 128 or more when it failed
 upgrade_files.go	mergeTexts	res.exitCode > 0	branch	process adapter: git merge-file exits with the number of conflicts, and with 128 or more when it failed

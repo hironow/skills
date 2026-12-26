@@ -13,6 +13,9 @@ import (
 // landPatience is more than a job of CI needs to write a result and to clear the line.
 const landPatience = 5 * time.Minute
 
+// landFailures is more than the failed reads of a short network fault.
+const landFailures = 60
+
 func runLand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("land", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -48,7 +51,7 @@ func runLand(args []string, stdout, stderr io.Writer) int {
 	}
 	return terminal{
 		root: root, slug: slug, cfg: cfg, gh: newGHClient(), poll: time.Duration(core.ParsePollSeconds(os.Getenv("TBD_POLL_SECONDS"))) * time.Second,
-		patience: landPatience, noWait: *noWait, urgent: *urgent, stdout: stdout, stderr: stderr,
+		patience: landPatience, failures: landFailures, noWait: *noWait, urgent: *urgent, stdout: stdout, stderr: stderr,
 	}.land()
 }
 
