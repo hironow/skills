@@ -162,3 +162,37 @@ func TestDecideGuardSeesTheCodeOfASubscript(t *testing.T) {
 		{"cat > a.js <<'EOF'\nx[$(this).id] = 1\nEOF\ncat .githooks/pre-push", DecisionAllow},
 	})
 }
+
+func TestByteRangeHolds(t *testing.T) {
+	outer := byteRange{2, 6}
+	for inner, want := range map[byteRange]bool{{2, 6}: true, {3, 5}: true, {2, 3}: true, {5, 6}: true, {1, 3}: false, {5, 7}: false, {7, 8}: false} {
+		if got := outer.holds(inner); got != want {
+			t.Errorf("%v holds %v = %t, want %t", outer, inner, got, want)
+		}
+	}
+}
+
+func TestTextBetween(t *testing.T) {
+	for _, tc := range []struct {
+		start, end int
+		unknown    [][2]int
+		want       string
+	}{
+		{0, 6, nil, "abcdef"},
+		{0, 6, [][2]int{{3, 4}, {0, 1}}, "bcef"},
+		{0, 2, [][2]int{{3, 4}}, "ab"},
+		{2, 6, [][2]int{{0, 1}, {5, 6}}, "cde"},
+	} {
+		if got := textBetween("abcdef", tc.start, tc.end, tc.unknown); got != tc.want {
+			t.Errorf("textBetween(%d, %d, %v) = %q, want %q", tc.start, tc.end, tc.unknown, got, tc.want)
+		}
+	}
+}
+
+func TestQuoteWord(t *testing.T) {
+	for value, want := range map[string]string{"": "''", "a/b.md": "a/b.md", "a b": "'a b'", "it's": `'it'\''s'`} {
+		if got := quoteWord(value); got != want {
+			t.Errorf("quoteWord(%q) = %s, want %s", value, got, want)
+		}
+	}
+}

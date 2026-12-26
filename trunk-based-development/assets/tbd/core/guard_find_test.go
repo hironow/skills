@@ -202,3 +202,11 @@ func TestDecideGuardKnowsRareTestsOfFind(t *testing.T) {
 		{"find . -maxdepth 1 -name pre-push -delete", DecisionAllow},
 	})
 }
+
+func TestHoldsOtherWork(t *testing.T) {
+	for dir, want := range map[string]bool{".claude/projects/": true, ".claude/worktrees/": true, ".claude/": false, ".githooks/": false} {
+		if got := HoldsOtherWork(dir); got != want {
+			t.Errorf("HoldsOtherWork(%s) = %t, want %t", dir, got, want)
+		}
+	}
+}

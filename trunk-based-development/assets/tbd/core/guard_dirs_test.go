@@ -37,6 +37,9 @@ func TestDecideGuardKnowsThatADirectoryCanBeMissing(t *testing.T) {
 		{`cd /none; ! cd .githooks && f() { :; } || rm pre-push`, DecisionAsk},
 		{`cd /none; ! cd .githooks && true | f() { :; } || rm pre-push`, DecisionAsk},
 		{`cd /none; ! cd .githooks && f() { :; } && g() { :; } || rm pre-push`, DecisionAsk},
+		{`cd .githooks; cd /tmp; cd /none; cd -; rm pre-push`, DecisionAsk},
+		{`cd /tmp; cd "$x"; cd /none; cd -; rm a; ls .githooks`, DecisionAsk},
+		{`cd "$x"; pushd /none; popd; rm a; ls .githooks`, DecisionAsk},
 
 		{`cd .githooks; cd /none; cd /tmp; rm pre-push`, DecisionAllow},
 		{`cd .githooks; cd ..; rm notes.txt`, DecisionAllow},
@@ -156,4 +159,26 @@ func TestDecideGuardKnowsRarePlaces(t *testing.T) {
 
 		{"x=; { echo a; } > $x", DecisionAllow},
 	})
+}
+
+func TestWorkDirsEquals(t *testing.T) {
+	same := func() workDirs {
+		return workDirs{cwd: "/a", otherDirs: []string{"/b"}, left: []workDirs{{cwd: "/c"}}}
+	}
+	if !same().equals(same()) {
+		t.Error("the same directories differ")
+	}
+	for name, change := range map[string]func(*workDirs){
+		"another directory":       func(d *workDirs) { d.cwd = "/x" },
+		"an unknown directory":    func(d *workDirs) { d.cwdUnresolved = true },
+		"a pushd that can fail":   func(d *workDirs) { d.leaves.canFail = true },
+		"another possible one":    func(d *workDirs) { d.otherDirs = []string{"/x"} },
+		"another one left behind": func(d *workDirs) { d.left = []workDirs{{cwd: "/x"}} },
+	} {
+		changed := same()
+		change(&changed)
+		if same().equals(changed) || changed.equals(same()) {
+			t.Errorf("%s makes no difference", name)
+		}
+	}
 }

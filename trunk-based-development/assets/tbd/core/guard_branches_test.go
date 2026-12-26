@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,6 +45,35 @@ func TestResolveKnownLookupsLooksAgainOnlyWhenTheFirstFoundSomething(t *testing.
 	} {
 		if got := ResolveKnownLookups(in, tc.first).RemoteBranches; len(got) != tc.want {
 			t.Errorf("ResolveKnownLookups(%+v) asks for %v, want %d branches", tc.first, got, tc.want)
+		}
+	}
+}
+
+func TestResolveGuardLookupsAsksOnlyForBranchesThatItCanName(t *testing.T) {
+	for command, want := range map[string][]string{
+		"git switch feat":                       {"feat"},
+		"git switch feat; git switch other":     {"feat", "other"},
+		"git switch feat; git switch feat":      {"feat"},
+		`git switch "$b"`:                       nil,
+		`git switch 'a$b'`:                      nil,
+		"ssh host git switch feat":              nil,
+		"cd docs && git switch feat":            {"feat"},
+		"git switch -c feat":                    nil,
+		"git switch feat && ssh host git pull":  {"feat"},
+		"for b in a b; do git switch $b; done":  {"a", "b"},
+		"git checkout feat":                     {"feat"},
+		"xargs git switch feat":                 nil,
+		"git switch -":                          nil,
+		"git switch main && git checkout docs/": {"docs/", "main"},
+	} {
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", Command: command, Script: ParseBashScript(command), CWD: "/repo", DotGitDirs: map[string]bool{"/repo": true}}
+		var names []string
+		for _, key := range ResolveGuardLookups(in).RemoteBranches {
+			names = append(names, key.Name)
+		}
+		slices.Sort(names)
+		if !slices.Equal(names, want) {
+			t.Errorf("ResolveGuardLookups(%s) asks for %q, want %q", command, names, want)
 		}
 	}
 }

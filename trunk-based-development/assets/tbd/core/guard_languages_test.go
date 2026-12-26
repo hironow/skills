@@ -246,3 +246,44 @@ func TestDecideGuardReadsRareCallsOfOtherCode(t *testing.T) {
 		{`python3 -c 'os.system("rm docs/" + a, x)'; ls .githooks`, DecisionAllow},
 	})
 }
+
+func TestCommandOfCall(t *testing.T) {
+	for _, tc := range []struct {
+		items   []string
+		want    string
+		isWhole bool
+	}{
+		{[]string{`"rm a"`}, "rm a", true},
+		{[]string{`"rm"`, `'a b'`}, "rm 'a b'", true},
+		{[]string{`"rm"`, "x"}, `rm "$argument"`, false},
+		{[]string{"x", `"a"`}, `"$argument" a`, false},
+		{[]string{`f"{x}"`, `"a"`}, "'{x}' a", false},
+		{[]string{`f"rm"`, `"{x}"`}, "rm '{x}'", true},
+		{[]string{`"$x"`, `"a"`}, "'$x' a", false},
+		{[]string{`f"rm {x}"`}, "rm {x}", false},
+	} {
+		if got, isWhole := commandOfCall(tc.items); got != tc.want || isWhole != tc.isWhole {
+			t.Errorf("commandOfCall(%q) = %s, %t, want %s, %t", tc.items, got, isWhole, tc.want, tc.isWhole)
+		}
+	}
+}
+
+func TestRestOfCall(t *testing.T) {
+	for _, tc := range []struct {
+		after    string
+		isInList bool
+		want     string
+	}{
+		{` + ref)`, false, "$argument"},
+		{` + ref, "--force")`, false, "$argument"},
+		{` + "a b" + c)`, false, "a b$argument"},
+		{`, "a b", c)`, false, ` 'a b' $argument`},
+		{`, "a b", c], cwd=d)`, true, ` 'a b' $argument`},
+		{` + ref, "a"], "b")`, true, " $argument a"},
+		{`)`, false, "$argument"},
+	} {
+		if got := restOfCall(tc.after, tc.isInList); got != tc.want {
+			t.Errorf("restOfCall(%s, %t) = %q, want %q", tc.after, tc.isInList, got, tc.want)
+		}
+	}
+}

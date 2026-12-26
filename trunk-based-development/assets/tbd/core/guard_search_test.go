@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDecideGuardKnowsWhichFilesASearchNames(t *testing.T) {
 	checkGuardCases(t, []guardCase{
@@ -115,4 +118,41 @@ func TestDecideGuardKnowsWhatRareListsHold(t *testing.T) {
 		{"ls .githook? | grep x | xargs rm", DecisionAllow},
 		{"git diff --name-only . -- docs | xargs rm", DecisionAllow},
 	})
+}
+
+func TestDecideGuardKnowsTheNamesOfATypeOfFiles(t *testing.T) {
+	for _, tc := range []guardCase{
+		{`rg --hidden -t yaml -l foo | xargs rm`, DecisionAsk},
+		{`rg --hidden -t yml -l foo | xargs rm`, DecisionAsk},
+		{`rg --hidden -t go -l foo | xargs rm`, DecisionAllow},
+	} {
+		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command), DotGitDirs: map[string]bool{"/repo": true}}
+		in.RailFiles = map[string][]string{"/repo": {".github/workflows/old.yml"}}
+		if got := DecideGuard(in).Kind; got != tc.want {
+			t.Errorf("DecideGuard(%s) = %s, want %s", tc.command, got, tc.want)
+		}
+	}
+}
+
+func TestSearchNamesFiles(t *testing.T) {
+	for command, want := range map[string]bool{
+		"grep x a":               false,
+		"grep x a b":             true,
+		"grep x":                 false,
+		"grep -r x a":            true,
+		"grep -H x a":            true,
+		"grep -l x a":            true,
+		"grep -h x a b":          false,
+		"grep -q x a b":          false,
+		"rg x":                   true,
+		"rg --no-filename x a b": false,
+	} {
+		var words []Word
+		for text := range strings.FieldsSeq(command) {
+			words = append(words, Word{Value: text})
+		}
+		if got := newSearch(words[0].Value, words[1:]).namesFiles(); got != want {
+			t.Errorf("%s names files = %t, want %t", command, got, want)
+		}
+	}
 }
