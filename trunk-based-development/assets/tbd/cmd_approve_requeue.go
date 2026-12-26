@@ -161,7 +161,7 @@ func (s settler) requeueEntry(branch, sha string) int {
 	}
 	switch core.ClassifyApproveRun(r.Status, r.Conclusion) {
 	case core.ApproveRunRequeue:
-		return s.requeueIfReady(branch, sha, r.ID, r.RunAttempt)
+		return s.requeueIfReady(branch, sha, core.RunAttempt{Run: r.ID, Attempt: r.RunAttempt})
 	case core.ApproveRunSucceeded:
 		fmt.Fprintf(s.stdout, "::notice::run %d は承認を見て通っている（やり直し不要）\n", r.ID)
 		return core.ExitOK
@@ -194,7 +194,7 @@ func (s settler) requeueCompleted(runID int64, attempt int) int {
 		fmt.Fprintf(s.stdout, "::notice::run %d はもう次の試行に進んでいる（試行 %d、%s）\n", runID, r.RunAttempt, r.Status)
 		return core.ExitOK
 	}
-	return s.requeueIfReady(r.HeadBranch, r.HeadSHA, runID, attempt)
+	return s.requeueIfReady(r.HeadBranch, r.HeadSHA, core.RunAttempt{Run: runID, Attempt: attempt})
 }
 
 // requeueAnnounced handles a commit status, which only announces that the external check has ended. Anyone who can push
@@ -220,20 +220,22 @@ func (s settler) requeueAnnounced(sha string) int {
 		fmt.Fprintf(s.stdout, "::notice::%s の run は待っていない（まだ検証しているなら、終わった時に結果を読み直す）\n", branch)
 		return core.ExitOK
 	}
-	return s.requeueIfReady(branch, sha, r.ID, r.RunAttempt)
+	return s.requeueIfReady(branch, sha, core.RunAttempt{Run: r.ID, Attempt: r.RunAttempt})
 }
 
+func rerunCommand(run int64) string { return fmt.Sprintf("gh run rerun %d --failed", run) }
+
 // requeueIfReady runs the failed jobs again when what the run waits for has come.
-func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) int {
-	jobs, err := s.gh.listAttemptJobs(s.slug, runID, attempt)
+func (s settler) requeueIfReady(branch, sha string, in core.RunAttempt) int {
+	jobs, err := s.gh.listAttemptJobs(s.slug, in.Run, in.Attempt)
 	if err != nil {
 		fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
 	}
 	reason := core.ReasonToWait(jobs)
 	if reason == core.WaitsForNothing {
-		fmt.Fprintf(s.stdout, "::notice::run %d は何かを待っているのではなく落ちた。自動ではやり直さない\n", runID)
-		if err := s.finish(branch, sha, core.RunAttempt{Run: runID, Attempt: attempt}, jobs); err != nil {
+		fmt.Fprintf(s.stdout, "::notice::run %d は何かを待っているのではなく落ちた。自動ではやり直さない\n", in.Run)
+		if err := s.finish(branch, sha, in, jobs); err != nil {
 			fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
 			return core.ExitViolation
 		}
@@ -254,9 +256,9 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 		return core.ExitOK
 	}
 	if reason == core.WaitsForResult {
-		return s.requeueIfExternalCheckEnded(branch, sha, runID)
+		return s.requeueIfExternalCheckEnded(branch, sha, in)
 	}
-	att, err := s.gh.getWorkflowRunAttempt(s.slug, runID, attempt)
+	att, err := s.gh.getWorkflowRunAttempt(s.slug, in.Run, in.Attempt)
 	if err != nil {
 		fmt.Fprintf(s.stderr, "tbd approve-requeue: %v\n", err)
 		return core.ExitViolation
@@ -276,31 +278,31 @@ func (s settler) requeueIfReady(branch, sha string, runID int64, attempt int) in
 		if who == "" {
 			continue
 		}
-		fmt.Fprintf(s.stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, runID)
-		return s.requeue(branch, sha, runID, core.ResultAsked)
+		fmt.Fprintf(s.stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, in.Run)
+		return s.requeue(branch, sha, in, core.ResultAsked)
 	}
-	fmt.Fprintf(s.stdout, "::notice::run %d の試行 %d が始まった後の承認は無い。承認が来たらやり直す\n", runID, attempt)
+	fmt.Fprintf(s.stdout, "::notice::run %d の試行 %d が始まった後の承認は無い。承認が来たらやり直す\n", in.Run, in.Attempt)
 	return core.ExitOK
 }
 
 // requeue starts the run again. It writes that into the line first: the new run writes there too, and what it writes must stay.
 // failure is the result when the run does not start.
-func (s settler) requeue(branch, sha string, runID int64, failure core.Result) int {
+func (s settler) requeue(branch, sha string, in core.RunAttempt, failure core.Result) int {
 	c := s.changeOf(branch, sha)
 	judged, err := s.restart(c, "")
 	if err != nil {
-		fmt.Fprintf(s.stderr, "✗ TBD: run %d をやり直していない。列に書けない: %v\n", runID, err)
+		fmt.Fprintf(s.stderr, "✗ TBD: run %d をやり直していない。列に書けない: %v\n", in.Run, err)
 		return core.ExitViolation
 	}
 	code := core.ExitOK
 	if !judged {
-		if code = s.rerunOnce(runID); code == core.ExitOK {
+		if code = s.rerunOnce(in.Run); code == core.ExitOK {
 			return code
 		}
 		judged, err = s.restart(c, failure)
 	}
 	if judged {
-		fmt.Fprintf(s.stdout, "::notice::run %d の新しい試行が、もう結果を出している\n", runID)
+		fmt.Fprintf(s.stdout, "::notice::run %d の新しい試行が、もう結果を出している\n", in.Run)
 		return core.ExitOK
 	}
 	if err = errors.Join(err, s.settle()); err != nil {
@@ -318,15 +320,15 @@ func externalCheckAt(root, sha string) core.ExternalCheckConfig {
 	return cfg.ExternalCheck
 }
 
-func (s settler) requeueIfExternalCheckEnded(branch, sha string, runID int64) int {
+func (s settler) requeueIfExternalCheckEnded(branch, sha string, in core.RunAttempt) int {
 	check := externalCheckAt(s.root, sha)
 	if check.AppID == 0 {
-		fmt.Fprintf(s.stderr, "✗ TBD: %s の .tbd/config.yaml から external_check を読めない。人が確かめて gh run rerun %d --failed でやり直す\n", sha, runID)
+		fmt.Fprintf(s.stderr, "✗ TBD: %s の .tbd/config.yaml から external_check を読めない。人が確かめて %s でやり直す\n", sha, rerunCommand(in.Run))
 		return core.ExitViolation
 	}
 	runs, err := s.gh.listCheckRuns(s.slug, sha, check.Name, check.AppID)
 	if err != nil {
-		fmt.Fprintf(s.stderr, "✗ TBD: %s の検査 %q を読めない。人が確かめて gh run rerun %d --failed でやり直す: %v\n", sha, check.Name, runID, err)
+		fmt.Fprintf(s.stderr, "✗ TBD: %s の検査 %q を読めない。人が確かめて %s でやり直す: %v\n", sha, check.Name, rerunCommand(in.Run), err)
 		return core.ExitViolation
 	}
 	res := core.EvalExternalCheck(check.AppID, check.Name, runs)
@@ -334,8 +336,8 @@ func (s settler) requeueIfExternalCheckEnded(branch, sha string, runID int64) in
 		fmt.Fprintf(s.stdout, "::notice::%s はまだ終わっていない（%s）。終わったらやり直す\n", check.Name, res.State)
 		return core.ExitOK
 	}
-	fmt.Fprintf(s.stdout, "▶ %s が終わった（%s）ので、run %d をやり直す\n", check.Name, res.State, runID)
-	return s.requeue(branch, sha, runID, core.ResultNone)
+	fmt.Fprintf(s.stdout, "▶ %s が終わった（%s）ので、run %d をやり直す\n", check.Name, res.State, in.Run)
+	return s.requeue(branch, sha, in, core.ResultNone)
 }
 
 // rerunOnce runs the failed jobs again. It accepts that another event started the run first.
