@@ -12,7 +12,7 @@ func TestTheTitleTellsWhatHappened(t *testing.T) {
 		return l.Obey([]FreezeCommand{{ID: 7, Issue: 9, Verb: verb, SHA: sha}})
 	}
 	checked := func(r Result) Line { return untitled(trainOf("")).Report(1, "c1", r) }
-	waiting, _, _ := NewLine().Join("p1", "w", start)
+	waiting, _, _ := NewLine().Join("p1", "w", nil, start)
 	unwatched, _ := untitled(trainOf("")).Unwatch(LineChange{Number: 1, SHA: "c1"})
 	whole := strings.Repeat("a", 40)
 	for name, tc := range map[string]struct {
@@ -31,6 +31,8 @@ func TestTheTitleTellsWhatHappened(t *testing.T) {
 		"unwatched":                {unwatched, "変更 1: 端末は待っていない"},
 		"landed":                   {settle(untitled(trainOf(ResultPassed)), "trunk"), "変更 1: trunk に入った"},
 		"rejected":                 {settle(untitled(trainOf(ResultFailed)), "trunk"), "変更 1: 不合格なので queue から外した"},
+		"marked as withdrawn":      {marked(untitled(trainOf("")), 1), "変更 1: 取り下げる"},
+		"withdrawn before it went": {marked(waiting, 1), "変更 1: 取り下げる"},
 		"withdrawn":                {untitled(trainOf("")).Settle("trunk", nil, start).Line, "変更 1: 取り下げられた"},
 		"set aside":                {settle(untitled(trainOf(ResultNone)), "trunk"), "変更 1: 人を待つ。ほかの変更は先に進む"},
 		"frozen":                   {obey(NewLine(), VerbFreeze, ""), "凍結した（issue #9）"},

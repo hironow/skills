@@ -83,6 +83,10 @@ func TestFollow(t *testing.T) {
 			tt.leaves(t, sub)
 			tt.ends(t, "cancelled", "not json")
 		}, code: core.ExitViolation, says: "取り下げられた"},
+		{name: "somebody marked it as withdrawn while its run goes on", arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.setRun(t, "in_progress", "")
+			tt.updateLine(t, func(l core.Line) core.Line { return withdraw(l, sub.Number) })
+		}, code: core.ExitViolation, says: "取り下げられた", left: 1},
 		{name: "it failed because of the change before it, and somebody withdrew it", results: []core.Result{""}, arrange: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.reports(t, sub, core.ResultFailed)
 			tt.leaves(t, sub)

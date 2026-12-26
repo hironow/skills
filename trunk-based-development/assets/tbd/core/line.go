@@ -54,6 +54,8 @@ type LineChange struct {
 	Wording   string `json:"wording,omitempty"`
 	Alone     bool   `json:"alone,omitempty"`
 	Unwatched bool   `json:"unwatched,omitempty"`
+	// Withdrawn means that a person gave the change up. It never lands, and the next job takes it out of the queue.
+	Withdrawn bool   `json:"withdrawn,omitempty"`
 	Result    Result `json:"result,omitempty"`
 }
 

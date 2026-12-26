@@ -17,6 +17,7 @@ func (t terminal) land() int {
 		if sub, err = t.submit(&c); err != nil {
 			break
 		}
+		c.number = sub.Number
 		branch := t.branchOf(sub)
 		if t.noWait {
 			fmt.Fprintf(t.stdout, "queue に出した: %s（結果: gh run list --workflow tbd-queue.yaml --commit %s）\n", branch, sub.SHA)
@@ -41,7 +42,7 @@ func (t terminal) explain(err error) int {
 	case errors.Is(err, errNothingToLand):
 		fmt.Fprintln(t.stdout, "✓ "+err.Error())
 		return core.ExitOK
-	case errors.Is(err, errRebaseConflict), errors.Is(err, errOtherWording):
+	case errors.Is(err, errRebaseConflict), errors.Is(err, errOtherWording), errors.Is(err, errWithdrawn):
 		fmt.Fprintln(t.stderr, "✗ TBD: "+err.Error())
 		return core.ExitViolation
 	default:
@@ -78,6 +79,8 @@ func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 			return core.ExitOK, true
 		case core.FateGone:
 			return t.explainGone(c, sub), false
+		case core.FateWithdrawn:
+			return t.explain(errWithdrawn), false
 		case core.FateNeedsPerson:
 			run, failed, err := t.readFailedRun(sub)
 			if t.changedSince(sub) {
@@ -234,8 +237,7 @@ func (t terminal) explainGone(c change, sub core.LineChange) int {
 	}
 	ending := core.WhyGone(gitIsAncestor(t.root, sub.Base, trunk), sub.Result, failed, run.Conclusion)
 	if ending == core.EndWithdrawn {
-		fmt.Fprintln(t.stderr, "✗ TBD: この変更は queue から取り下げられた。入れるなら、もう一度 tbd land を実行する")
-		return core.ExitViolation
+		return t.explain(errWithdrawn)
 	}
 	t.printLogs(failed)
 	if ending == core.EndUnread {

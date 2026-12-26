@@ -601,7 +601,6 @@ terminal.go	terminal.submit	t.noWait	branch	option: --no-wait does not wait
 terminal.go	terminal.submit	told != ""	branch	I/O retry: a failure is only repeated while the terminal waits
 terminal.go	terminal.submit	wait != told	branch	presentation: the same reason is told once
 terminal.go	terminal.submit	wait == ""	branch	orchestration: core.Place decided
-terminal.go	terminal.enter	!slices.Contains(state.Queued, core.SubmissionName(entry.Number, entry.SHA))	branch	orchestration: a withdrawn submission is cleared away before the change comes again
 terminal.go	terminal.submit	if stuck.SHA != ""	nesting	an empty commit means that nothing is stuck
 terminal.go	terminal.submit	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
 terminal.go	terminal.enter	state.line.IsLeased(entry.Number, time.Now().Unix())	pingpong	core tells whether another change has the lease

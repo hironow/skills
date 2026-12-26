@@ -64,7 +64,7 @@ func TestParseLineRefsBeforeTheLineIsABranch(t *testing.T) {
 }
 
 func TestFollowTheLineOfAnOlderVersion(t *testing.T) {
-	old, _, _ := NewLine().Join("p", "w", start)
+	old, _, _ := NewLine().Join("p", "w", nil, start)
 	old.Freeze, old.LastCommand = &Freeze{Issue: 9}, 5
 	retired, ok := old.Retire()
 	if !ok || retired.CheckVersion() == nil {
@@ -115,7 +115,7 @@ func TestLease(t *testing.T) {
 			t.Errorf("%s: leased = %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	line, c, _ := NewLine().Join("p", "w", 100)
+	line, c, _ := NewLine().Join("p", "w", nil, 100)
 	if got := line.Lend(c.Number, 100).Stack(c.Number, Submission{SHA: "c"}); got.Lease != nil {
 		t.Errorf("the lease stays after the submission: %+v", got.Lease)
 	}

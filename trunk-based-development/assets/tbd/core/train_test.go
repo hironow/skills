@@ -12,7 +12,7 @@ func trainOf(results ...Result) Line {
 	line := NewLine()
 	for i, r := range results {
 		n := i + 1
-		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", start)
+		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", nil, start)
 		sha := "c" + strconv.Itoa(n)
 		line = line.Stack(n, Submission{SHA: sha, Base: line.Tail("trunk"), Wording: "w"}).Report(n, sha, r)
 	}
@@ -21,7 +21,7 @@ func trainOf(results ...Result) Line {
 
 func alone(line Line, base string, result Result) Line {
 	n := line.Next
-	line, _, _ = line.Join("alone", "w", start)
+	line, _, _ = line.Join("alone", "", nil, start)
 	return line.Stack(n, Submission{SHA: "alone", Base: base, Alone: true}).Report(n, "alone", result)
 }
 
@@ -30,18 +30,27 @@ func frozen(line Line, designated ...string) Line {
 	return line
 }
 
-// placesOf writes a submission as its SHA, with a star when it is alone, and a change without one as its number.
+func marked(line Line, number int) Line {
+	line, _ = line.Withdraw(number)
+	return line
+}
+
+// placesOf writes a submission as its SHA, with a star when it is alone and a minus when it is withdrawn, and a change without one
+// as its number.
 func placesOf(line Line) string {
 	var places []string
 	for _, c := range line.Changes {
-		switch {
-		case c.SHA == "":
-			places = append(places, strconv.Itoa(c.Number))
-		case c.Alone:
-			places = append(places, c.SHA+"*")
-		default:
-			places = append(places, c.SHA)
+		place := c.SHA
+		if c.SHA == "" {
+			place = strconv.Itoa(c.Number)
 		}
+		if c.Alone {
+			place += "*"
+		}
+		if c.Withdrawn {
+			place += "-"
+		}
+		places = append(places, place)
 	}
 	return strings.Join(places, " ")
 }
@@ -75,6 +84,9 @@ func TestSettle(t *testing.T) {
 		{name: "alone, waits for a person", line: alone(NewLine(), "old", asked), wantLine: "alone*"},
 		{name: "alone, being checked", line: alone(NewLine(), "old", ""), wantLine: "alone*"},
 		{name: "alone, failed", line: alone(trainOf(""), "trunk", failed), want: MoveReject, wantChange: 2, wantLine: "c1"},
+		{name: "the first is marked as withdrawn", line: marked(trainOf(passed, passed), 1), want: MoveWithdraw, wantChange: 1, wantLine: "2"},
+		{name: "frozen, the first is marked as withdrawn", line: marked(frozen(trainOf(passed), "c1"), 1), want: MoveWithdraw, wantChange: 1, wantLine: ""},
+		{name: "alone, marked as withdrawn while a person is asked", line: marked(alone(trainOf(""), "trunk", asked), 2), want: MoveWithdraw, wantChange: 2, wantLine: "c1"},
 		{name: "alone, withdrawn", line: alone(trainOf(""), "trunk", passed), withdrawn: []string{"alone"}, want: MoveWithdraw, wantChange: 2, wantLine: "c1"},
 		{name: "frozen", line: frozen(alone(trainOf(passed), "trunk", passed)), wantLine: "c1 alone*"},
 		{name: "frozen, the first is designated", line: frozen(trainOf(passed, passed), "c1"), want: MoveLand, wantChange: 1, wantLine: "c2"},
@@ -139,38 +151,69 @@ func TestDrop(t *testing.T) {
 
 func TestJoin(t *testing.T) {
 	line := trainOf("")
+	asks := alone(NewLine(), "trunk", ResultAsked)
 	for _, tc := range []struct {
+		name           string
+		line           Line
 		patch, wording string
+		branchGone     bool
 		want           JoinOutcome
 		wantNumber     int
+		wantLine       string
 	}{
-		{"p1", "w", JoinFoundRun, 1},
-		{"p1", "another message", JoinTaken, 1},
-		{"p2", "w", JoinWaiting, 2},
+		{"the same commit", line, "p1", "w", false, JoinFoundRun, 1, "c1"},
+		{"other words while it is being checked", line, "p1", "another message", false, JoinTaken, 1, "c1"},
+		{"another change", line, "p2", "w", false, JoinWaiting, 2, "c1 2"},
+		{"other words while a person is asked", asks, "alone", "another message", false, JoinWaiting, 2, "alone*- 2"},
+		{"the same words while a person is asked", asks, "alone", "", false, JoinFoundRun, 1, "alone*"},
+		{"somebody deleted its branch", line, "p1", "w", true, JoinWaiting, 2, "c1- 2"},
+		{"it is marked as withdrawn", marked(line, 1), "p1", "w", false, JoinWaiting, 2, "c1- 2"},
 	} {
-		if _, c, got := line.Join(tc.patch, tc.wording, start); got != tc.want || c.Number != tc.wantNumber {
-			t.Errorf("%s, %s: got outcome %d of change %d, want %d of %d", tc.patch, tc.wording, got, c.Number, tc.want, tc.wantNumber)
+		queued := queuedSubmissions(tc.line)
+		if tc.branchGone {
+			queued = nil
+		}
+		after, c, got := tc.line.Join(tc.patch, tc.wording, queued, start)
+		if places := placesOf(after); got != tc.want || c.Number != tc.wantNumber || places != tc.wantLine {
+			t.Errorf("%s: got outcome %d of change %d and %q, want %d of %d and %q", tc.name, got, c.Number, places, tc.want, tc.wantNumber, tc.wantLine)
 		}
 	}
 	dropped := line.Settle("other", queuedSubmissions(line), start).Line
-	if _, c, got := dropped.Join("p1", "w", start); got != JoinWaiting || c.Number != 1 {
+	if _, c, got := dropped.Join("p1", "w", nil, start); got != JoinWaiting || c.Number != 1 {
 		t.Errorf("after the drop: got outcome %d of change %d", got, c.Number)
 	}
 	for after, want := range map[int64]string{forgetAfter - 1: "1 2", forgetAfter: "2"} {
-		if later, _, _ := dropped.Join("p2", "w", start+after); placesOf(later) != want {
+		if later, _, _ := dropped.Join("p2", "w", nil, start+after); placesOf(later) != want {
 			t.Errorf("%d seconds later the line is %q, want %q", after, placesOf(later), want)
 		}
 	}
-	if month, _, _ := line.Join("p2", "w", start+forgetAfter); placesOf(month) != "c1 2" {
+	if month, _, _ := line.Join("p2", "w", nil, start+forgetAfter); placesOf(month) != "c1 2" {
 		t.Errorf("a month later a submission is forgotten: %q", placesOf(month))
 	}
 }
 
+func TestWithdraw(t *testing.T) {
+	waiting, _, _ := trainOf("").Join("p2", "w", nil, start)
+	for _, tc := range []struct {
+		number int
+		want   string
+		found  bool
+	}{{1, "c1- 2", true}, {2, "c1", true}, {3, "c1 2", false}} {
+		if got, found := waiting.Withdraw(tc.number); placesOf(got) != tc.want || found != tc.found {
+			t.Errorf("change %d: got %q, found %v, want %q, %v", tc.number, placesOf(got), found, tc.want, tc.found)
+		}
+	}
+	if _, found := marked(waiting, 1).Withdraw(1); found {
+		t.Error("withdrawn twice")
+	}
+}
+
 func TestStepsLeaveTheirInputAlone(t *testing.T) {
-	line, _, _ := trainOf("", "", "").Join("p4", "w", start)
+	line, _, _ := trainOf("", "", "").Join("p4", "w", nil, start)
 	before := slices.Clone(line.Changes)
-	line.Join("p5", "w", start+forgetAfter)
+	line.Join("p5", "w", nil, start+forgetAfter)
 	line.Stack(4, Submission{SHA: "c4", Base: "c3"})
+	line.Withdraw(1)
 	line.Report(1, "c1", ResultFailed).Settle("trunk", queuedSubmissions(line), start+1)
 	if !slices.Equal(before, line.Changes) {
 		t.Fatalf("got %+v, want %+v", line.Changes, before)
@@ -195,13 +238,13 @@ func TestADroppedChangeGoesToTheEnd(t *testing.T) {
 }
 
 func TestFate(t *testing.T) {
-	line := alone(trainOf("", ResultNone), "trunk", ResultAsked)
+	line := marked(alone(trainOf("", ResultNone, ""), "trunk", ResultAsked), 3)
 	for _, tc := range []struct {
 		number int
 		sha    string
 		want   Fate
 		result Result
-	}{{1, "c1", FateWaits, ""}, {2, "c2", FateWaits, ResultNone}, {3, "alone", FateNeedsPerson, ResultAsked}, {1, "old", FateDropped, "before"}, {4, "c4", FateGone, "before"}} {
+	}{{1, "c1", FateWaits, ""}, {2, "c2", FateWaits, ResultNone}, {3, "c3", FateWithdrawn, ""}, {4, "alone", FateNeedsPerson, ResultAsked}, {1, "old", FateDropped, "before"}, {5, "c5", FateGone, "before"}} {
 		got, fate := line.Fate(LineChange{Number: tc.number, SHA: tc.sha, Result: "before"})
 		if fate != tc.want || got.SHA != tc.sha || got.Result != tc.result {
 			t.Errorf("%d %s: got %d with %+v, want %d with %q", tc.number, tc.sha, fate, got, tc.want, tc.result)
@@ -211,7 +254,7 @@ func TestFate(t *testing.T) {
 
 func TestWhoseResultIsMissing(t *testing.T) {
 	const passed = ResultPassed
-	waiting, _, _ := trainOf("").Join("waits", "w", 0)
+	waiting, _, _ := trainOf("").Join("waits", "w", nil, 0)
 	for _, tc := range []struct {
 		name string
 		line Line

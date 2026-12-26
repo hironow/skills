@@ -149,6 +149,8 @@ func (s settler) landNumbered(c core.LineChange) error {
 			return fmt.Errorf("変更 %d は %w", c.Number, errNotQueued)
 		}
 		return err
+	case core.FateWithdrawn:
+		return fmt.Errorf("変更 %d は %w", c.Number, errNotQueued)
 	case core.FateNeedsPerson:
 		return fmt.Errorf("変更 %d は人を待つ。queue に残してある", c.Number)
 	case core.FateWaits:

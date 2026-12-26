@@ -157,8 +157,8 @@ func makeSubmissionGH(t *testing.T) submissionGH {
 	t.Helper()
 	made, now := newQueueLandRepo(t), time.Now().Unix()
 	if err := updateLine(made.dir, "queue/", func(l core.Line) core.Line {
-		l, _, _ = l.Join("one", "", now)
-		l, _, _ = l.Join("two", "", now)
+		l, _, _ = l.Join("one", "", nil, now)
+		l, _, _ = l.Join("two", "", nil, now)
 		return l.Stack(1, core.Submission{SHA: made.verified, Base: made.base})
 	}); err != nil {
 		t.Fatal(err)

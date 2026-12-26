@@ -33,7 +33,7 @@ func newLineRepo(t *testing.T) (repo, bare string) {
 
 func joinAt(patch string) func(core.Line) core.Line {
 	return func(l core.Line) core.Line {
-		l, _, _ = l.Join(patch, "w", 1000)
+		l, _, _ = l.Join(patch, "w", nil, 1000)
 		return l
 	}
 }

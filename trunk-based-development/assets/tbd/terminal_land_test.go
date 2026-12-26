@@ -138,6 +138,29 @@ func TestAnApprovedChangeJoinsTheOthersWhenItComesAgain(t *testing.T) {
 	}
 }
 
+func TestAWithdrawnChangeDoesNotComeAgain(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	out, submitted := tt.out, 0
+	tt.stdout = writerFunc(func(text string) {
+		_, _ = out.Write([]byte(text))
+		switch {
+		case strings.Contains(text, "CI の判定を待つ"):
+			submitted++
+			state := tt.state(t)
+			sub := state.line.Changes[0]
+			if _, err := pushWithLine(tt.dir, "queue/", state.Commit, state.line.Drop(sub, state.Queued, 0).Line, ":heads/"+tt.branchOf(sub)); err != nil {
+				t.Error(err)
+			}
+		case strings.Contains(text, "出し直す"):
+			tt.updateLine(t, func(l core.Line) core.Line { return withdraw(l, 1) })
+		}
+	})
+	if code := tt.land(); code != core.ExitViolation || submitted != 1 || !strings.Contains(tt.errOut.String(), "取り下げられた") {
+		t.Errorf("exit %d after %d submissions, want that the change stays withdrawn\n%s%s", code, submitted, out, tt.errOut)
+	}
+}
+
 func TestLandEndsWithoutASubmission(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)

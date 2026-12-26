@@ -76,7 +76,11 @@ func (w *trainWalk) step(i, dice int) {
 			w.line = w.line.Report(c.number, c.sha, "")
 		}
 	case dice == 20:
-		if j := slices.Index(w.queued, SubmissionName(c.number, c.sha)); j >= 0 && c.sha != "" {
+		j := slices.Index(w.queued, SubmissionName(c.number, c.sha))
+		switch line, found := w.line.Withdraw(c.number); {
+		case w.rng.IntN(2) == 0 && found:
+			w.line, c.withdrawn = line, true
+		case j >= 0 && c.sha != "":
 			w.queued, c.withdrawn = slices.Delete(w.queued, j, j+1), true
 			w.jobs++
 		}
@@ -110,10 +114,10 @@ func (w *trainWalk) commit(base string, i int) string {
 
 func (w *trainWalk) submit(i int) {
 	c := &w.changes[i]
-	if c.gone || w.line.Freeze != nil && !c.urgent {
+	if c.gone || c.withdrawn || w.line.Freeze != nil && !c.urgent {
 		return
 	}
-	line, entry, outcome := w.line.Join("p"+strconv.Itoa(i), "", start)
+	line, entry, outcome := w.line.Join("p"+strconv.Itoa(i), "", w.queued, start)
 	if outcome != JoinWaiting {
 		return
 	}
@@ -182,7 +186,7 @@ func (w *trainWalk) settle() {
 		w.queued = slices.DeleteFunc(w.queued, func(name string) bool { return slices.Contains(m.Branches, name) })
 		for j := range w.changes {
 			o := &w.changes[j]
-			if _, fate := w.line.Fate(LineChange{Number: o.number, SHA: o.sha}); o.sha != "" && fate == FateGone {
+			if _, fate := w.line.Fate(LineChange{Number: o.number, SHA: o.sha}); o.sha != "" && (fate == FateGone || fate == FateWithdrawn) {
 				if !o.gone && !o.withdrawn {
 					w.t.Fatalf("change %d is lost in %+v", o.number, m)
 				}

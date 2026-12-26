@@ -69,7 +69,7 @@ func (m *madeTrain) queue(t *testing.T, from queueLandRepo, results []core.Resul
 		runGitOut(t, r.dir, "commit", "--allow-empty", "-m", fmt.Sprintf("feat: change %d #2", n))
 		sha := headOf(t, r.dir)
 		result, unwatched := strings.CutSuffix(string(result), "*")
-		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", time.Now().Unix())
+		line, _, _ = line.Join("p"+strconv.Itoa(n), "w", nil, time.Now().Unix())
 		line = line.Stack(n, core.Submission{SHA: sha, Base: line.Tail(r.base), Wording: "w", Unwatched: unwatched}).Report(n, sha, core.Result(result))
 		shas, refs = append(shas, sha), append(refs, sha+":refs/heads/queue/"+core.SubmissionName(n, sha))
 	}
@@ -137,7 +137,7 @@ func TestSettlePushesEveryMove(t *testing.T) {
 			runGitOut(t, r.bare, "branch", "--delete", "--force", "queue/"+core.SubmissionName(2, r.shas[1]))
 		}, landed: 1, cancels: 2, postlands: 1},
 		{name: "somebody writes the line during the push", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
-			r.writeLineDuringThePush(t, func(l core.Line) core.Line { l, _, _ = l.Join("new", "w", time.Now().Unix()); return l })
+			r.writeLineDuringThePush(t, func(l core.Line) core.Line { l, _, _ = l.Join("new", "w", nil, time.Now().Unix()); return l })
 		}, landed: 1, postlands: 1},
 		{name: "the freeze is only in a comment", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) { r.write(t, "freeze") }, left: []int{1}},
 		{name: "the trunk is red", results: []core.Result{passed, ""}, arrange: func(t *testing.T, r *trainRepo) {

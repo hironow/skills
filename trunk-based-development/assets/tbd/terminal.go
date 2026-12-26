@@ -6,14 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-var errOtherWording = errors.New("同じ変更の別のコミットを検証中。その結果を待ってから実行する")
+var (
+	errOtherWording = errors.New("同じ変更の別のコミットを検証中。その結果を待ってから実行する")
+	errWithdrawn    = errors.New("この変更は queue から取り下げられた。入れるなら、もう一度 tbd land を実行する")
+)
 
 // errExit ends tbd land with an exit code after the reason was printed.
 type errExit int
@@ -38,7 +40,9 @@ type terminal struct {
 // change is what the working tree adds to base.
 type change struct {
 	base, head, patch, wording string
-	needsPerson                bool
+	// number is the one that the change got from this terminal before.
+	number      int
+	needsPerson bool
 	// checked means that the rules were applied, and built that the local build passed.
 	checked, built bool
 }
@@ -100,10 +104,12 @@ func (t terminal) submit(c *change) (core.LineChange, error) {
 
 // enter submits the change if it may go to the queue now. The error is errLineMoved when the line has to be read again.
 func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait string, err error) {
-	line, entry, outcome := state.line.Join(c.patch, c.wording, time.Now().Unix())
+	line, entry, outcome := state.line.Join(c.patch, c.wording, state.Queued, time.Now().Unix())
 	trunk := state.Heads[t.cfg.Trunk]
 	place := line.Place(c.head, trunk, c.needsPerson, t.urgent)
 	switch {
+	case entry.Renumbered(c.number):
+		return entry, "", errWithdrawn
 	case outcome == core.JoinWaiting && place.Wait != "":
 		return entry, place.Wait, nil
 	case outcome == core.JoinWaiting && c.checked:
@@ -112,20 +118,10 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 			return entry, "", err
 		}
 		return entry, "", errLineMoved
-	case !slices.Contains(state.Queued, core.SubmissionName(entry.Number, entry.SHA)):
-		if err := t.settler().settle(); err != nil {
-			return entry, "", err
-		}
-		return entry, "", errLineMoved
 	case outcome == core.JoinFoundRun:
 		return entry, "", nil
-	case !entry.WaitsForPerson():
-		return entry, "", errOtherWording
 	default:
-		if err := t.settler().replace(state, entry); err != nil {
-			return entry, "", err
-		}
-		return entry, "", errLineMoved
+		return entry, "", errOtherWording
 	}
 
 	if state.line.IsLeased(entry.Number, time.Now().Unix()) {
@@ -145,9 +141,11 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 		return entry, err.Error(), nil
 	}
 	// Only a rebase of the working tree lets its owner solve the conflict.
+	number := c.number
 	if *c, err = t.readChange(); err != nil {
 		return entry, "", err
 	}
+	c.number = number
 	return entry, "", errLineMoved
 }
 

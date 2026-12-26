@@ -58,7 +58,7 @@ func (tt trainTerminal) conflictOnQueue(t *testing.T) string {
 	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", below)
 	sha := tt.commit(t, "mine.txt", "theirs\n", "feat: another one #2")
 	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", head)
-	line, c, _ := state.line.Join("another", "w", 0)
+	line, c, _ := state.line.Join("another", "w", state.Queued, 0)
 	line = line.Stack(c.Number, core.Submission{SHA: sha, Base: below, Wording: "w"})
 	if out, err := pushWithLine(tt.dir, "queue/", state.Commit, line, sha+":refs/heads/queue/"+core.SubmissionName(c.Number, sha)); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -232,28 +232,33 @@ func TestSubmittingTheSameChangeAgain(t *testing.T) {
 		file    string
 		between func(*testing.T, *trainTerminal, core.LineChange)
 		// number is the one of the second submission, or 0 when the first one counts.
-		number  int
+		number int
+		// left is how many submissions stay in the queue until a job clears it.
+		left    int
 		builds  int
 		wantErr error
 	}{
-		{name: "it is being checked", between: func(*testing.T, *trainTerminal, core.LineChange) {}, builds: 1},
+		{name: "it is being checked", between: func(*testing.T, *trainTerminal, core.LineChange) {}, builds: 1, left: 1},
 		{name: "main moved", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			runGitOut(t, tt.bare, "update-ref", "refs/heads/main", tt.other)
-		}, builds: 1},
+		}, builds: 1, left: 1},
 		{name: "a freeze began", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			tt.updateLine(t, freezeLine)
 			tt.noWait = true
-		}, builds: 1},
+		}, builds: 1, left: 1},
 		{name: "with another message", between: func(t *testing.T, tt *trainTerminal, _ core.LineChange) {
 			runGitOut(t, tt.dir, "commit", "--amend", "-m", "feat: other words #2")
-		}, builds: 1, wantErr: errOtherWording},
+		}, builds: 1, left: 1, wantErr: errOtherWording},
 		{name: "with another message after CI asked for an approval", file: "guarded/x", between: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			tt.updateLine(t, func(l core.Line) core.Line { return l.Report(sub.Number, sub.SHA, core.ResultAsked) })
 			runGitOut(t, tt.dir, "commit", "--amend", "-m", "feat: other words #2")
-		}, number: 1, builds: 2},
-		{name: "somebody withdrew it", between: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+		}, number: 2, builds: 2, left: 2},
+		{name: "somebody deleted its branch", between: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
 			runGitOut(t, tt.bare, "update-ref", "-d", "refs/heads/"+tt.branchOf(sub))
-		}, number: 2, builds: 2},
+		}, number: 2, builds: 2, left: 1},
+		{name: "somebody withdrew it", between: func(t *testing.T, tt *trainTerminal, sub core.LineChange) {
+			tt.updateLine(t, func(l core.Line) core.Line { return withdraw(l, sub.Number) })
+		}, number: 2, builds: 2, left: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -273,11 +278,16 @@ func TestSubmittingTheSameChangeAgain(t *testing.T) {
 			if got := tt.countBuilds(t); got != tc.builds {
 				t.Errorf("%d local builds, want %d", got, tc.builds)
 			}
-			if left := tt.submitted(t); len(left) != 1 {
-				t.Errorf("submissions %v, want one", left)
+			if left := tt.state(t).Queued; len(left) != tc.left {
+				t.Errorf("in the queue: %q, want %d", left, tc.left)
 			}
 		})
 	}
+}
+
+func withdraw(l core.Line, number int) core.Line {
+	l, _ = l.Withdraw(number)
+	return l
 }
 
 func TestSubmitWaits(t *testing.T) {

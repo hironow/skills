@@ -54,12 +54,16 @@ func (l Line) Train() []LineChange {
 	return slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.SHA == "" || c.Alone })
 }
 
-// Tail returns the commit that the next submission goes on top of.
+// Tail returns the commit that the next submission goes on top of. Nothing goes on top of a withdrawn one.
 func (l Line) Tail(trunk string) string {
-	if train := l.Train(); len(train) > 0 {
-		return train[len(train)-1].SHA
+	tail := trunk
+	for _, c := range l.Train() {
+		if c.Withdrawn {
+			break
+		}
+		tail = c.SHA
 	}
-	return trunk
+	return tail
 }
 
 // Place is where a change that waits goes when it is submitted.
@@ -106,9 +110,14 @@ func (l Line) CanBeDesignated(c LineChange, trunk string) bool {
 	return c.Result == ResultPassed && c.Base == trunk && l.WhyFrozen(c.SHA) != ""
 }
 
-// Join finds the change in the line, or puts it at the end. Only a change that waits may be submitted.
-func (l Line) Join(patch, wording string, now int64) (Line, LineChange, JoinOutcome) {
-	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch })
+// Join finds the change in the line, or puts it at the end. Only a change that waits may be submitted. It gets a new number when
+// its submission is not in the queue any more, or waits for a person and has other messages now.
+func (l Line) Join(patch, wording string, queued []string, now int64) (Line, LineChange, JoinOutcome) {
+	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch && !c.Withdrawn })
+	if i >= 0 && l.Changes[i].SHA != "" && (!l.Changes[i].queued(queued) || l.Changes[i].Wording != wording && l.Changes[i].WaitsForPerson()) {
+		l, _ = l.Withdraw(l.Changes[i].Number)
+		i = -1
+	}
 	switch {
 	case i < 0:
 		l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.SHA == "" && now >= c.Since+forgetAfter })
@@ -123,6 +132,22 @@ func (l Line) Join(patch, wording string, now int64) (Line, LineChange, JoinOutc
 	default:
 		return l, l.Changes[i], JoinTaken
 	}
+}
+
+// Renumbered reports whether the change had another number before. That one was withdrawn.
+func (c LineChange) Renumbered(before int) bool { return before != 0 && before != c.Number }
+
+// Withdraw marks a submission so that it never lands, and forgets a change without one. It reports false when the line does not
+// have the change.
+func (l Line) Withdraw(number int) (Line, bool) {
+	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number && !c.Withdrawn })
+	if i < 0 {
+		return l, false
+	}
+	l.Changes = slices.Clone(l.Changes)
+	l.Changes[i].Withdrawn = true
+	l.Changes = slices.DeleteFunc(l.Changes, func(c LineChange) bool { return c.Withdrawn && c.SHA == "" })
+	return l.sayOf(number, "取り下げる"), true
 }
 
 // Stack records the submission of a change that waits, behind all others, and ends the lease.
@@ -169,7 +194,7 @@ func (c LineChange) WaitsForPerson() bool {
 // Settle returns the next move that clears the line. trunk is the commit of the trunk, and queued has the names of the
 // submissions whose queue branch exists.
 func (l Line) Settle(trunk string, queued []string, now int64) Move {
-	if i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.SHA != "" && !c.queued(queued) }); i >= 0 {
+	if i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.SHA != "" && (c.Withdrawn || !c.queued(queued)) }); i >= 0 {
 		return l.move(MoveWithdraw, l.Changes[i], queued, now)
 	}
 	train := l.Train()
@@ -234,13 +259,16 @@ func (l Line) FreesUnnumbered(c LineChange) bool { return c.Number == 0 && l.Why
 func (l Line) move(kind MoveKind, c LineChange, queued []string, now int64) Move {
 	m := Move{Kind: kind, Change: c, Line: l.sayOf(c.Number, kind.words())}
 	m.Line.Changes = nil
-	above := false
+	var gone []string
 	for _, o := range l.Changes {
-		switch isIt := o.Number == c.Number; {
-		case isIt:
-			above = !c.Alone && kind != MoveLand
+		switch {
+		case o.Number == c.Number:
+			if kind != MoveLand {
+				gone = append(gone, o.SHA)
+			}
 			m.take(kind, o, queued, now)
-		case above && o.SHA != "" && !o.Alone:
+		case o.SHA != "" && slices.Contains(gone, o.Base):
+			gone = append(gone, o.SHA)
 			m.take(MoveDrop, o, queued, now)
 		default:
 			m.Line.Changes = append(m.Line.Changes, o)
@@ -276,6 +304,8 @@ const (
 	FateDropped
 	// FateGone means that the change landed, was rejected, or was withdrawn.
 	FateGone
+	// FateWithdrawn means that it is marked as withdrawn.
+	FateWithdrawn
 )
 
 // Fate returns the submission as the line knows it now, and what became of it.
@@ -286,6 +316,8 @@ func (l Line) Fate(s LineChange) (LineChange, Fate) {
 		return s, FateGone
 	case l.Changes[i].SHA != s.SHA:
 		return s, FateDropped
+	case l.Changes[i].Withdrawn:
+		return l.Changes[i], FateWithdrawn
 	case l.Changes[i].WaitsForPerson():
 		return l.Changes[i], FateNeedsPerson
 	default:
