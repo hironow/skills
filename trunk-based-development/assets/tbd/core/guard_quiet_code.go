@@ -1,9 +1,16 @@
 package core
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 const (
-	patSetsOptions = `^(NODE_(OPTIONS|PATH)|BUN_OPTIONS|PERL5(OPT|DB|LIB)|PERLLIB|RUBY(OPT|LIB))$`
+	patPythonName  = `^python(3(\.\d+)?)?$`
+	patUVFlags     = `^(-q|-n|--(quiet|no-project|isolated|offline|frozen|locked|no-sync|no-progress|no-config|no-cache|no-dev))$`
+	patUVVersion   = `^(-p|--python)$`
+	patVersion     = `^\d+(\.\d+)*$`
+	patSetsOptions = `^(PYTHON(INSPECT|PATH|HOME|USERBASE)|NODE_(OPTIONS|PATH)|BUN_OPTIONS|PERL5(OPT|DB|LIB)|PERLLIB|RUBY(OPT|LIB))$`
 
 	patJSLoads = `\b(?:require|import)\s*\(\s*["'](?:(?:node:)?` + jsModules + `|\.{1,2}/[\w./-]+\.json)["']\s*\)|\bimport\s+[\w\s{},*$]+?\s+from\s*["'](?:node:)?` + jsModules + `["']|\bprocess\.std(?:out|err)\.write\b`
 	jsModules  = `(?:fs|fs/promises|path|os|util|url|assert|crypto|events|buffer|string_decoder|readline|perf_hooks|zlib)`
@@ -30,6 +37,7 @@ type codeRules struct {
 	editsFiles string
 	loads      string
 	runs       string
+	isPython   bool
 	opensPipes bool
 }
 
@@ -37,6 +45,8 @@ func rulesOfCode(program string) (rules codeRules, isKnown bool) {
 	switch {
 	case !isInterpreter(program):
 		return codeRules{}, false
+	case regexp.MustCompile(patPythonName).MatchString(program):
+		return codeRules{isPython: true, takesCode: `^-[BEIOPSbdqsuv]*c$`, keepsQuiet: `^(-[BEIOPSbdqsuv]+|-W\w+|-X\w+)$`}, true
 	case program == "node":
 		return codeRules{takesCode: `^(-e|-p|-pe|--eval|--print)$`, keepsQuiet: `^--(input-type=(module|commonjs)|no-warnings)$`, loads: patJSLoads, runs: patJSRuns}, true
 	case program == "bun":
@@ -72,6 +82,7 @@ type quietCode struct {
 // whole. It reports false for one that can run a text, and for one that the guard
 // cannot read to its end.
 func (s *evalState) readQuietCode(name string, args []Word, redirects []Redirect) (code quietCode, isQuiet bool) {
+	name, args = programBehindUV(name, args)
 	rules, isKnown := rulesOfCode(name)
 	if !isKnown || s.setsInterpreterOptions() {
 		return quietCode{}, false
@@ -80,6 +91,8 @@ func (s *evalState) readQuietCode(name string, args []Word, redirects []Redirect
 	switch {
 	case !isWhole:
 		return quietCode{}, false
+	case rules.isPython:
+		return s.readQuietPython(text)
 	case s.compiled(rules.runs).MatchString(s.compiled(rules.loads).ReplaceAllString(text, " ")):
 		return quietCode{}, false
 	}
@@ -98,6 +111,24 @@ func (s *evalState) readQuietCode(name string, args []Word, redirects []Redirect
 // withLineBreaks breaks the lines of a text where a code writes \n for it.
 func withLineBreaks(text string) string {
 	return strings.ReplaceAll(text, `\n`, "\n")
+}
+
+// programBehindUV returns the program that uv run starts, and its arguments.
+func programBehindUV(name string, args []Word) (program string, rest []Word) {
+	if name != "uv" || len(args) == 0 || args[0].Value != "run" {
+		return name, args
+	}
+	reFlags, reVersion := regexp.MustCompile(patUVFlags), regexp.MustCompile(patUVVersion)
+	for i := 1; i < len(args); i++ {
+		switch v := args[i].Value; {
+		case reFlags.MatchString(v):
+		case reVersion.MatchString(v) && i+1 < len(args) && regexp.MustCompile(patVersion).MatchString(args[i+1].Value):
+			i++
+		default:
+			return v, args[i+1:]
+		}
+	}
+	return name, args
 }
 
 // setsInterpreterOptions reports whether the script sets a variable from which an
@@ -134,6 +165,10 @@ read:
 			}
 			texts = append(texts, args[1].Value)
 			args = args[1:]
+			if rules.isPython {
+				args = args[1:]
+				break read
+			}
 		case arg.Value == "-" && len(texts) == 0:
 			readsInput = true
 			args = args[1:]

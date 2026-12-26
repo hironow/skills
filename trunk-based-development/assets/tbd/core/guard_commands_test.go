@@ -322,6 +322,9 @@ func TestDecideGuardJudgesALongScriptInASecond(t *testing.T) {
 		"many searches":           strings.Repeat("grep -r a $D | xargs rm\n", 2600),
 		"many listed files":       strings.Repeat("git ls-files a\n", 4000),
 		"ordinary commands":       ordinaryScript(60),
+		"many codes":              strings.Repeat("python3 -c 'print(1)'\n", 2500),
+		"code with open brackets": "python3 - <<'EOF'\n" + strings.Repeat("open(", 12000) + "\nEOF",
+		"code with many texts":    "python3 - <<'EOF'\n" + strings.Repeat("f'{\"a\"}'\n", 6000) + "EOF",
 		"many texts":              strings.Repeat("echo a\n", 4000) + strings.Repeat("ls | xargs git push\n", 1700),
 	} {
 		checkWork(t, name, func() {
