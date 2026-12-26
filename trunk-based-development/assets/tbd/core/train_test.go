@@ -228,6 +228,64 @@ func TestJoin(t *testing.T) {
 	}
 }
 
+// returnedAll submits a change for each patch, with the messages "w", and gives all of them back to their authors.
+func returnedAll(patches ...string) Line {
+	line := NewLine()
+	for i, patch := range patches {
+		line, _, _ = line.Join(patch, "w", nil, start)
+		line = line.Stack(i+1, Submission{SHA: "c" + strconv.Itoa(i+1), Base: "trunk", Wording: "w"})
+	}
+	for _, c := range line.Changes {
+		line = line.Return(c, ReasonConflictTrunk, "", nil, start).Line
+	}
+	return untitled(line)
+}
+
+func TestTheOldNumberGoesWhenAReturnedChangeComesBackWithANewOne(t *testing.T) {
+	t.Parallel()
+	joined := func(line Line, patch string) Line {
+		line, _, _ = line.Join(patch, "w", nil, start)
+		return untitled(line)
+	}
+	unknown := returnedAll("a@7")
+	unknown.Changes[0].Wording = ""
+	for name, tc := range map[string]struct {
+		line           Line
+		patch, wording string
+		want           string
+		title          string
+	}{
+		"its author solved a conflict":                                {returnedAll("a@7"), "b@7", "w", "new", "変更 1: 変更 2 として出し直した。変更 2: queue に出した"},
+		"only one of the returned ones can be it":                     {returnedAll("a@7", "b@8"), "c@8", "w", "1 new", "変更 2: 変更 3 として出し直した。変更 3: queue に出した"},
+		"two of them can be it":                                       {returnedAll("a@7", "b@7"), "c@7", "w", "1 2 new", "変更 3: queue に出した"},
+		"its messages changed too":                                    {returnedAll("a@7"), "b@7", "v", "1 new", "変更 2: queue に出した"},
+		"its author wrote it at another time":                         {returnedAll("a@7"), "b@17", "w", "1 new", "変更 2: queue に出した"},
+		"its author did not change it":                                {returnedAll("a@7", "b@7"), "a@7", "w", "2 new", "変更 1: queue に出した"},
+		"an older tbd returned it":                                    {unknown, "b@7", "w", "1 new", "変更 2: queue に出した"},
+		"the other one is in the queue":                               {withPatch(trainOf(""), "a@7"), "b@7", "w", "c1 new", "変更 2: queue に出した"},
+		"the other one is in the queue with a new base":               {withPatch(restacked(trainOf("")), "a@7"), "b@7", "w", "n1 new", "変更 2: queue に出した"},
+		"the other one is about to be submitted":                      {joined(NewLine(), "a@7"), "b@7", "w", "1 new", "変更 2: queue に出した"},
+		"another terminal died before it submitted it":                {joined(returnedAll("a@7"), "b@7"), "b@7", "w", "new", "変更 1: 変更 2 として出し直した。変更 2: queue に出した"},
+		"another terminal died, and now its messages changed as well": {joined(returnedAll("a@7"), "b@7"), "b@7", "v", "1 new", "変更 2: queue に出した"},
+	} {
+		waiting, c, _ := tc.line.Join(tc.patch, tc.wording, queuedSubmissions(tc.line), start)
+		if before, places := placesOf(tc.line), placesOf(waiting); !strings.HasPrefix(places, before) {
+			t.Errorf("%s: the line %q becomes %q before the change is in the queue", name, before, places)
+		}
+		after := waiting.Stack(c.Number, Submission{SHA: "new", Base: "trunk", Wording: tc.wording})
+		if places := placesOf(after); places != tc.want || after.Title != tc.title {
+			t.Errorf("%s: the line %q and the title %q, want %q and %q", name, places, after.Title, tc.want, tc.title)
+		}
+	}
+}
+
+// withPatch gives the first change of the line this patch.
+func withPatch(line Line, patch string) Line {
+	line = untitled(line)
+	line.Changes[0].Patch = patch
+	return line
+}
+
 func TestRenumbered(t *testing.T) {
 	for before, want := range map[int]bool{0: false, 2: false, 1: true} {
 		if got := (LineChange{Number: 2}).Renumbered(before); got != want {

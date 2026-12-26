@@ -121,8 +121,8 @@ func (l Line) AsksForDesignation(run int64, c LineChange, trunk string) bool {
 	return (c.PassedIn == run || c.PassedIn == 0) && l.CanBeDesignated(c, trunk)
 }
 
-// Join finds the change in the line, or puts it at the end. Only a change that waits may be submitted. It gets a new number when
-// its submission is not in the queue any more, or waits for a person and has other messages now.
+// Join finds the change in the line, or puts it at the end. Only a change that waits may be submitted. It gets a new number when its patch
+// changed, when its submission is not in the queue any more, and when that waits for a person and the change has other messages now.
 func (l Line) Join(patch, wording string, queued []string, now int64) (Line, LineChange, JoinOutcome) {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Patch == patch && !c.Withdrawn })
 	if i >= 0 && l.Changes[i].SHA != "" && (!l.Changes[i].queued(queued) || l.Changes[i].Wording != wording && l.Changes[i].WaitsForPerson()) {
@@ -161,15 +161,21 @@ func (l Line) Withdraw(number int) (Line, bool) {
 	return l.sayOf(number, "取り下げる"), true
 }
 
-// Stack records the submission of a change that waits, behind all others, and ends the lease.
+// Stack records the submission of a change that waits, behind all others, and ends the lease. The old number of a returned change that has
+// a new one goes now and not in Join: the terminal can die before the change is in the queue.
 func (l Line) Stack(number int, s Submission) Line {
 	i := slices.IndexFunc(l.Changes, func(c LineChange) bool { return c.Number == number && c.SHA == "" })
 	if i < 0 {
 		return l
 	}
-	c := LineChange{Number: number, Patch: l.Changes[i].Patch, Since: l.Changes[i].Since}
+	waited := l.Changes[i]
+	c := LineChange{Number: number, Patch: waited.Patch, Since: waited.Since}
 	c.SHA, c.Base, c.Wording, c.Alone, c.Unwatched, c.Urgent = s.SHA, s.Base, s.Wording, s.Alone, s.Unwatched, s.Urgent
-	l.Changes, l.Lease = append(slices.Delete(slices.Clone(l.Changes), i, i+1), c), nil
+	l.Changes, l.Lease = slices.Delete(slices.Clone(l.Changes), i, i+1), nil
+	if waited.Reason == "" {
+		l = l.forgetReturned(c)
+	}
+	l.Changes = append(l.Changes, c)
 	return l.sayOf(number, "queue に出した")
 }
 

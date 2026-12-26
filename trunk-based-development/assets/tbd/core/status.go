@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -61,7 +62,7 @@ func (l Line) Status(c LineChange, trunk string) ChangeStatus {
 	case c.Withdrawn:
 		return c.status(StateWithdrawn, "取り下げた。次に動く job が queue から外す")
 	case c.SHA == "" && c.Reason != "":
-		return c.status(StateReturned, "出した人に差し戻した（"+c.WhyReturned()+"）。もう一度 tbd land を実行する")
+		return c.status(StateReturned, fmt.Sprintf("出した人に差し戻した（%s）。もう一度 tbd land を実行する。済んだ変更か、やめる変更なら、tbd withdraw %d で消す", c.WhyReturned(), c.Number))
 	case c.SHA == "":
 		return c.status(StateWaiting, "queue に出る順番を待っている")
 	case c.Result == ResultAsked:
@@ -100,9 +101,9 @@ func (l Line) hasOldBase(c LineChange, trunk string) bool {
 	return false
 }
 
-// Ended tells how a change left the line. c is the change as the line had it last. shallow means that the clone lacks a part of
-// the history of the trunk.
-func (c LineChange) Ended(onTrunk, shallow bool, reverts Reverts) ChangeStatus {
+// Ended tells how a change left the line. c is the change as the line had it last, and past are the earlier lines with the newest first.
+// shallow means that the clone lacks a part of the history of the trunk.
+func (l Line) Ended(c LineChange, past []Line, onTrunk, shallow bool, reverts Reverts) ChangeStatus {
 	if c.SHA != "" {
 		c.Reason = "" // it says why a job restacked the change, and that is over
 	}
@@ -120,12 +121,32 @@ func (c LineChange) Ended(onTrunk, shallow bool, reverts Reverts) ChangeStatus {
 	case c.Result == ResultFailed:
 		return c.status(StateRejected, c.whyFailed()+"。trunk には入っていない。run は、コミットへのコメントか、Actions の tbd-queue で見る。直して、もう一度 tbd land を実行する")
 	case c.SHA == "" && c.Reason != "":
-		return c.status(StateReturned, "出した人に差し戻した（"+c.WhyReturned()+"）後、出し直されないまま列から外れた")
+		return c.status(StateReturned, "出した人に差し戻した（"+c.WhyReturned()+"）後、"+l.afterReturn(c, past))
 	case c.SHA != "" && shallow:
 		return c.status(StateUnknown, "この clone は履歴が浅いので、trunk に入ったか分からない。git fetch --unshallow の後にもう一度見る")
 	default:
 		return c.status(StateWithdrawn, "取り下げられた")
 	}
+}
+
+// afterReturn says why a returned change is not in the line any more. It came back with a new number when the step that took it out submitted
+// a change that fits.
+func (l Line) afterReturn(c LineChange, past []Line) string {
+	after := l
+	for _, before := range past {
+		if _, fate := before.Fate(c); fate != FateReturned {
+			after = before
+			continue
+		}
+		i := slices.IndexFunc(after.Changes, func(o LineChange) bool {
+			return o.SHA != "" && c.comesBackAs(o) && !slices.ContainsFunc(before.Changes, func(b LineChange) bool { return b.Number == o.Number && b.SHA != "" })
+		})
+		if i >= 0 {
+			return fmt.Sprintf("変更 %d として出し直した", after.Changes[i].Number)
+		}
+		break
+	}
+	return fmt.Sprintf("取り下げられたか、%d 日たったので、列から外れた", forgetAfter/(24*60*60))
 }
 
 // Reverts are the commits of the trunk that are undone now.

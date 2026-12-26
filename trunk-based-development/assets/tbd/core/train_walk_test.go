@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- a walk needs a seed so that it can be repeated
 	"slices"
-	"strconv"
 	"testing"
 )
 
@@ -26,6 +25,8 @@ type walkedSubmission struct {
 	sha                            string
 	bad, needsApproval, approved   bool
 	urgent, withdrawn, gone, asked bool
+	// solved is how many conflicts its author solved by changing the commit.
+	solved int
 }
 
 type trainWalk struct {
@@ -63,6 +64,9 @@ func (w *trainWalk) play() {
 		}
 		if c.SHA == "" && c.Reason == "" {
 			w.t.Fatalf("nobody knows why %+v is not in the queue", c)
+		}
+		if !slices.ContainsFunc(w.changes[:], func(o walkedSubmission) bool { return o.number == c.Number }) {
+			w.t.Fatalf("the change has another number now, and %+v stays", c)
 		}
 	}
 	for _, c := range w.changes {
@@ -143,7 +147,7 @@ func (w *trainWalk) submit(i int) {
 	if c.gone || c.withdrawn || w.line.Freeze != nil && !c.urgent {
 		return
 	}
-	line, entry, outcome := w.line.Join("p"+strconv.Itoa(i), "", w.queued, start)
+	line, entry, outcome := w.line.Join(fmt.Sprintf("%d.%d@%d", i, c.solved, i), "", w.queued, start)
 	if outcome != JoinWaiting {
 		return
 	}
@@ -229,6 +233,7 @@ func (w *trainWalk) restack(m Move, c *walkedSubmission) Move {
 	if w.rng.IntN(20) == 0 {
 		w.returned++
 		c.asked = false
+		c.solved += w.rng.IntN(2)
 		return w.line.Return(m.Change, ReasonConflictBelow, "", w.queued, start)
 	}
 	if w.line.WhyFrozen(m.Change.SHA) != "" && !m.Change.Urgent {

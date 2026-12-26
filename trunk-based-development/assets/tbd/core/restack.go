@@ -124,6 +124,28 @@ func (l Line) LeftBranches(queued []string, old Line) Move {
 
 // Return gives a change back to its author, who has to submit it again.
 func (l Line) Return(c LineChange, why Reason, detail string, queued []string, now int64) Move {
-	back := LineChange{Number: c.Number, Patch: c.Patch, Since: now, Reason: why, Detail: detail}
+	back := LineChange{Number: c.Number, Patch: c.Patch, Wording: c.Wording, Since: now, Reason: why, Detail: detail}
 	return l.leave(MoveReturn, c, "出した人に差し戻した（"+why.Words()+"）", queued, back)
+}
+
+// comesBackAs reports whether c was returned and o can be the same change with another patch: when its author solved a conflict, the time of
+// the author and the messages stay the same.
+func (c LineChange) comesBackAs(o LineChange) bool {
+	return c.SHA == "" && c.Reason != "" && c.Wording == o.Wording && c.writtenAt() == o.writtenAt()
+}
+
+// writtenAt is the end of the patch, which has the time of the author.
+func (c LineChange) writtenAt() string { return c.Patch[strings.LastIndexByte(c.Patch, '@')+1:] }
+
+// forgetReturned takes out the returned change that comes back as c, which has a new number. When two can be it, nobody knows which one, and
+// both stay. c does not take over the number: if it is another change after all, a terminal that waits for that number would say that its
+// change landed when c does. Without the number it says that the change was withdrawn, and keeps the commits.
+func (l Line) forgetReturned(c LineChange) Line {
+	i := slices.IndexFunc(l.Changes, func(o LineChange) bool { return o.comesBackAs(c) })
+	if i < 0 || slices.ContainsFunc(l.Changes[i+1:], func(o LineChange) bool { return o.comesBackAs(c) }) {
+		return l
+	}
+	before := l.Changes[i].Number
+	l.Changes = slices.Delete(slices.Clone(l.Changes), i, i+1)
+	return l.sayOf(before, fmt.Sprintf("変更 %d として出し直した", c.Number))
 }

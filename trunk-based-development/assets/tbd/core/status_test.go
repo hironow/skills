@@ -38,6 +38,7 @@ func TestStatusOfAChangeInTheLine(t *testing.T) {
 		"a person has to approve it":      {alone(NewLine(), "trunk", ResultAsked), 1, StateNeedsPerson, "承認"},
 		"its run has no result":           {trainOf(ResultNone), 1, StateNeedsPerson, "run をやり直す"},
 		"it is on top of a conflict":      {conflicting, 2, StateReturned, "衝突する: 変更 1"},
+		"it can be over already":          {conflicting, 2, StateReturned, "tbd withdraw 2 で消す"},
 		"somebody marked it as withdrawn": {marked(trainOf(ResultPassed), 1), 1, StateWithdrawn, "取り下げた"},
 
 		"it failed on the trunk":                                {trainOf(ResultFailed), 1, StateFailed, "検査に落ちた。次を待つ: CI の job"},
@@ -81,10 +82,10 @@ func TestStatusOfAChangeThatLeftTheLine(t *testing.T) {
 		"somebody withdrew it after it failed":    {LineChange{SHA: "c1", Result: ResultFailed, Withdrawn: true}, false, true, StateWithdrawn, "取り下げた"},
 		"somebody deleted its branch":             {LineChange{SHA: "c1", Result: ResultPassed}, false, false, StateWithdrawn, "取り下げられた"},
 		"its commit may be older than the clone":  {LineChange{SHA: "c1", Result: ResultPassed}, false, true, StateUnknown, "git fetch --unshallow"},
-		"its author did not submit it again":      {LineChange{Reason: ReasonConflictTrunk}, false, true, StateReturned, "出し直されないまま"},
+		"its author did not submit it again":      {LineChange{Reason: ReasonConflictTrunk}, false, true, StateReturned, "取り下げられたか、30 日たったので"},
 		"its author gave up before it was queued": {LineChange{}, false, true, StateWithdrawn, "取り下げられた"},
 	} {
-		if got := tc.last.Ended(tc.onTrunk, tc.shallow, undone); got.State != tc.want || !strings.Contains(got.Says, tc.says) {
+		if got := NewLine().Ended(tc.last, nil, tc.onTrunk, tc.shallow, undone); got.State != tc.want || !strings.Contains(got.Says, tc.says) {
 			t.Errorf("%s: %+v, want %s that says %q", name, got, tc.want, tc.says)
 		}
 	}
@@ -94,13 +95,46 @@ func TestOnlyAReturnedChangeLeavesTheLineWithAReason(t *testing.T) {
 	t.Parallel()
 	for _, onTrunk := range []bool{true, false} {
 		for _, result := range []Result{"", ResultPassed, ResultFailed} {
-			if got := (LineChange{SHA: "c1", Result: result, Reason: ReasonBelowChanged}).Ended(onTrunk, false, nil); got.Reason != "" {
+			if got := NewLine().Ended(LineChange{SHA: "c1", Result: result, Reason: ReasonBelowChanged}, nil, onTrunk, false, nil); got.Reason != "" {
 				t.Errorf("a job restacked it, and then it left with %q on the trunk %v: %+v", result, onTrunk, got)
 			}
 		}
 	}
-	if got := (LineChange{Reason: ReasonConflictTrunk}).Ended(false, false, nil); got.Reason != ReasonConflictTrunk {
+	if got := NewLine().Ended(LineChange{Reason: ReasonConflictTrunk}, nil, false, false, nil); got.Reason != ReasonConflictTrunk {
 		t.Errorf("returned: %+v", got)
+	}
+}
+
+func TestStatusNamesTheNumberUnderWhichAReturnedChangeCameBack(t *testing.T) {
+	t.Parallel()
+	submit := func(line Line, patch string, now int64) (waiting, queued Line) {
+		waiting, c, _ := line.Join(patch, "w", nil, now)
+		return waiting, waiting.Stack(c.Number, Submission{SHA: "commit of " + patch, Base: "trunk", Wording: "w"})
+	}
+	const cameBack, left = "変更 2 として出し直した", "取り下げられたか、30 日たったので、列から外れた"
+	returned, two := returnedAll("a@7"), returnedAll("a@7", "b@7")
+	waiting, again := submit(returned, "b@7", start)
+	_, third := submit(two, "c@7", start)
+	_, monthLater := submit(returned, "b@8", start+forgetAfter)
+	unsure := marked(marked(third, 2), 3)
+	waitingAgain, fourth := submit(unsure, "c@7", start)
+	for name, tc := range map[string]struct {
+		now  Line
+		past []Line
+		says string
+	}{
+		"it is in the queue":                         {again, []Line{again, waiting, returned}, cameBack},
+		"it is in the queue, and nobody saw it wait": {again, []Line{again, returned}, cameBack},
+		"it landed":           {Line{Next: again.Next}, []Line{again, waiting, returned}, cameBack},
+		"somebody gave it up": {Line{Next: returned.Next}, []Line{returned}, left},
+		"somebody gave it up before the next one came":                   {marked(waiting, 1), []Line{waiting, returned}, left},
+		"somebody gave it up after one like it came":                     {marked(third, 1), []Line{third, two}, left},
+		"another change came when its time was over":                     {monthLater, []Line{returned}, left},
+		"the same commit had another number, and the queue still has it": {fourth, []Line{waitingAgain, unsure, third, two}, "変更 4 として出し直した"},
+	} {
+		if got := tc.now.Ended(returned.Changes[0], tc.past, false, false, nil); got.State != StateReturned || !strings.Contains(got.Says, "trunk と衝突する") || !strings.HasSuffix(got.Says, "後、"+tc.says) {
+			t.Errorf("%s: %+v, want it to say %q", name, got, tc.says)
+		}
 	}
 }
 
@@ -108,11 +142,11 @@ func TestStatusNamesTheRevertOfAChange(t *testing.T) {
 	t.Parallel()
 	undone := ReadReverts("5e5e5e5e5e\nrevert: it\n\nThis reverts commit c1c1c1c.\n")
 	for sha, want := range map[string]string{"c1c1c1c1": "5e5e5e5e5e", "c2c2c2c2": ""} {
-		if got := (LineChange{SHA: sha, Result: ResultPassed}).Ended(true, false, undone); got.RevertedBy != want || got.State != StateLanded {
+		if got := NewLine().Ended(LineChange{SHA: sha, Result: ResultPassed}, nil, true, false, undone); got.RevertedBy != want || got.State != StateLanded {
 			t.Errorf("%s: %+v, want it reverted by %q", sha, got, want)
 		}
 	}
-	if got := (LineChange{SHA: "c1c1c1c1", Result: ResultFailed}).Ended(false, false, undone); got.RevertedBy != "" {
+	if got := NewLine().Ended(LineChange{SHA: "c1c1c1c1", Result: ResultFailed}, nil, false, false, undone); got.RevertedBy != "" {
 		t.Errorf("it never landed: %+v", got)
 	}
 }

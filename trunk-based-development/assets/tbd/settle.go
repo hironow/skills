@@ -226,7 +226,7 @@ func (s settler) tell(m core.Move) {
 		now, _ := m.Line.Fate(c)
 		fmt.Fprintf(s.stdout, "✗ 変更 %d を出した人に差し戻した（%s）: %s\n", c.Number, now.WhyReturned(), c.SHA)
 		s.cancel(c)
-		s.comment(c, "⚠ この変更を差し戻した（"+now.WhyReturned()+"）。もう一度 `tbd land` を実行する（中身が同じなら、承認は書いた時から 24 時間、そのまま効く）")
+		s.comment(c, fmt.Sprintf("⚠ この変更を差し戻した（%s）。もう一度 `tbd land` を実行する（中身が同じなら、承認は書いた時から 24 時間、そのまま効く）。その後も `tbd status` で変更 %d が「差し戻した」のままなら、`tbd withdraw %d` で消す", now.WhyReturned(), c.Number, c.Number))
 	}
 }
 

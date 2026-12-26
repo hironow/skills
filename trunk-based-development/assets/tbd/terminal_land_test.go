@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -213,6 +214,42 @@ func TestAWithdrawnChangeDoesNotComeAgain(t *testing.T) {
 	}
 	if says := out.String(); !strings.Contains(says, "tbd withdraw 1") {
 		t.Errorf("does not say how to withdraw the change:\n%s", says)
+	}
+}
+
+func TestASolvedConflictLeavesNoOldNumber(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	if _, err := tt.enterOnce(t); err != nil {
+		t.Fatalf("%v\n%s", err, tt.errOut)
+	}
+	mine := headOf(t, tt.dir)
+	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", tt.base)
+	theirs := tt.commit(t, "mine.txt", "theirs\n", "feat: theirs #2")
+	runGitOut(t, tt.dir, "push", "--no-verify", "--quiet", "origin", theirs+":refs/heads/main")
+	runGitOut(t, tt.dir, "checkout", "--quiet", "--detach", mine)
+	if err := tt.settle(); err != nil {
+		t.Fatal(err)
+	}
+	if _, says, _ := tt.tbd(t, "status"); !strings.Contains(says, "変更 1: 出した人に差し戻した（trunk と衝突する") {
+		t.Fatalf("the job did not return the change:\n%s", says)
+	}
+
+	if _, err := tt.enterOnce(t); !errors.Is(err, errRebaseConflict) {
+		t.Fatalf("err = %v, want the conflict", err)
+	}
+	writeFile(t, filepath.Join(tt.dir, "mine.txt"), "both\n", 0o644)
+	runGitOut(t, tt.dir, "add", ".")
+	runGitOut(t, tt.dir, "-c", "core.editor=true", "rebase", "--continue")
+	again, err := tt.enterOnce(t)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, tt.errOut)
+	}
+	if left := tt.state(t).line.Changes; again.Number != 2 || len(left) != 1 || left[0].SHA != again.SHA {
+		t.Errorf("submitted as change %d, and the line has %+v, want only change 2", again.Number, left)
+	}
+	if _, says, _ := tt.tbd(t, "status", "1"); !strings.Contains(says, "変更 2 として出し直した") {
+		t.Errorf("nobody knows what became of change 1:\n%s", says)
 	}
 }
 

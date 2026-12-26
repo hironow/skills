@@ -98,6 +98,7 @@ func TestWhyAChangeIsRestackedOrReturned(t *testing.T) {
 			})
 		}, want: core.ReasonBehindTrain, queued: true},
 		{name: "it needs what the rejected one added", results: []core.Result{failed, ""}, arrange: put("change-1.txt", "y\n"), number: 2, want: core.ReasonConflictTrunk, detail: "trunk の", comment: "trunk と衝突する"},
+		{name: "its author can change it", results: []core.Result{failed, ""}, arrange: put("change-1.txt", "y\n"), number: 2, want: core.ReasonConflictTrunk, comment: "変更 2 が「差し戻した」のままなら、`tbd withdraw 2`"},
 		{name: "the trunk is red", results: []core.Result{failed, ""}, arrange: func(t *testing.T, r *trainRepo) { r.turnRed(t) }, number: 2, want: core.ReasonTrunkRed, comment: "trunk が赤い"},
 		{name: "GitHub does not let a job push it", results: []core.Result{failed, ""}, arrange: func(t *testing.T, r *trainRepo) {
 			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\ncase $1 in refs/heads/queue/2-*) [ \"$3\" = 0000000000000000000000000000000000000000 ] || exit 1 ;; esac\n", 0o755)
