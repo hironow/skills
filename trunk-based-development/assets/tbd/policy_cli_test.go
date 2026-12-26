@@ -3,10 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -72,24 +72,6 @@ func writeFile(t *testing.T, path, content string, mode os.FileMode) {
 	}
 }
 
-func buildFakeGH(t *testing.T, src string) string {
-	t.Helper()
-	srcDir := t.TempDir()
-	binDir := t.TempDir()
-	srcFile := filepath.Join(srcDir, "main.go")
-	writeFile(t, srcFile, src, 0o644)
-	name := "gh"
-	if runtime.GOOS == "windows" {
-		name = "gh.exe"
-	}
-	cmd := exec.Command("go", "build", "-o", filepath.Join(binDir, name), srcFile)
-	cmd.Dir = srcDir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build fake gh: %v\n%s", err, out)
-	}
-	return binDir
-}
-
 func withCWD(t *testing.T, dir string) {
 	t.Helper()
 	orig, err := os.Getwd()
@@ -117,35 +99,25 @@ func TestParseConfigYAMLStrict(t *testing.T) {
 	}
 }
 
-func TestGHClientSecurityContracts(t *testing.T) {
-	logFile := filepath.Join(t.TempDir(), "gh.log")
-	failMarker := filepath.Join(t.TempDir(), "fail")
-	src := fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"io"
-	"os"
-	"strings"
-)
-
-func main() {
+var loggingGH = newFakeGH("logging", func(c ghCall) {
 	secret := os.Getenv("TOP_SECRET")
 	if secret == "" {
 		secret = "unset"
 	}
 	stdin, _ := io.ReadAll(os.Stdin)
-	entry := fmt.Sprintf("ARGS:%%s\nSECRET_LEAK:%%s\nSTDIN:%%s\n", strings.Join(os.Args[1:], " "), secret, stdin)
-	_ = os.WriteFile(%q, []byte(entry), 0o644)
+	entry := fmt.Sprintf("ARGS:%s\nSECRET_LEAK:%s\nSTDIN:%s\n", strings.Join(c.args, " "), secret, stdin)
+	_ = os.WriteFile(c.file("log"), []byte(entry), 0o600)
 	fmt.Fprintln(os.Stderr, "raw secret stderr token=xyz")
-	if _, err := os.Stat(%q); err == nil {
+	if c.has("broken") {
 		os.Exit(1)
 	}
-	fmt.Print(%q)
-}
-`, logFile, failMarker, `[{"number":10},{"number":11,"pull_request":{}}][{"number":12}]`)
-	binDir := buildFakeGH(t, src)
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fmt.Print(`[{"number":10},{"number":11,"pull_request":{}}][{"number":12}]`)
+})
+
+func TestGHClientSecurityContracts(t *testing.T) {
+	binDir := loggingGH.install(t)
+	logFile := filepath.Join(binDir, "log")
+	t.Setenv("PATH", pathWith(binDir))
 	t.Setenv("TOP_SECRET", "must-not-pass")
 
 	gh := newGHClient()
@@ -176,7 +148,7 @@ func main() {
 		t.Fatalf("expected JSON body via --input -, got:\n%s", logged)
 	}
 
-	writeFile(t, failMarker, "1", 0o644)
+	writeFile(t, filepath.Join(binDir, "broken"), "1", 0o644)
 	_, err = gh.api("GET", "repos/o/r/issues", nil, false)
 	if err == nil || strings.Contains(err.Error(), "token=xyz") || strings.Contains(err.Error(), "raw secret stderr") {
 		t.Fatalf("expected sanitized error without stderr leak, got: %v", err)
@@ -271,36 +243,10 @@ build:
 	}
 }
 
-func TestAuditTitleUpdateDedupeAndRunsFailure(t *testing.T) {
-	t.Parallel()
-	repo := initTestRepo(t)
-	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
-	runGitOut(t, repo, "add", ".")
-	runGitOut(t, repo, "commit", "-m", "chore: init #1")
-	writeFile(t, filepath.Join(repo, "a.txt"), "hi\n", 0o644)
-	runGitOut(t, repo, "add", "a.txt")
-	runGitOut(t, repo, "commit", "-m", "feat: big #2", "-m", "TBD-Large-Change: init")
-	runGitOut(t, repo, "push", "-u", "origin", "main")
-	short := runGitOut(t, repo, "rev-parse", "--short", "HEAD")
-	finding := core.FormatAuditHuman("audit-exception-trailer", "- [ ] 例外トレーラー付き "+short+" feat: big #2（Test User） → 妥当だったか人が確認")
-
-	tmp := t.TempDir()
-	logFile := filepath.Join(tmp, "gh.log")
-	issueFile := filepath.Join(tmp, "issue.json")
-	failRuns := filepath.Join(tmp, "fail-runs")
-	src := fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"io"
-	"os"
-	"strings"
-)
-
-func main() {
+var auditGH = newFakeGH("audit", func(c ghCall) {
 	var method, endpoint string
 	hasInput := false
-	args := os.Args[1:]
+	args := c.args
 	for i := 0; i < len(args); {
 		switch args[i] {
 		case "--method":
@@ -321,28 +267,37 @@ func main() {
 		b, _ := io.ReadAll(os.Stdin)
 		body = strings.TrimRight(string(b), "\r\n")
 	}
-	f, err := os.OpenFile(%q, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err == nil {
-		fmt.Fprintf(f, "%%s %%s %%s\n", method, endpoint, body)
-		_ = f.Close()
-	}
+	c.add("log", fmt.Sprintf("%s %s %s\n", method, endpoint, body))
 	switch {
 	case method == "GET" && strings.HasPrefix(endpoint, "repos/owner/repo/actions/workflows/tbd-queue.yaml/runs"):
-		if _, err := os.Stat(%q); err == nil {
+		if c.has("broken-runs") {
 			os.Exit(1)
 		}
-		fmt.Print(%q)
+		fmt.Print(`{"workflow_runs":[]}`)
 	case method == "GET" && strings.HasPrefix(endpoint, "repos/owner/repo/issues") && strings.Contains(endpoint, "labels=tbd-audit") && strings.Contains(endpoint, "state=open"):
-		data, _ := os.ReadFile(%q)
-		_, _ = os.Stdout.Write(data)
+		fmt.Print(c.read("issues"))
 	case method == "GET":
 		fmt.Print("[]")
 	default:
-		fmt.Print(%q)
+		fmt.Print(`{"number":209,"id":1}`)
 	}
-}
-`, logFile, failRuns, `{"workflow_runs":[]}`, issueFile, `{"number":209,"id":1}`)
-	binDir := buildFakeGH(t, src)
+})
+
+func TestAuditTitleUpdateDedupeAndRunsFailure(t *testing.T) {
+	t.Parallel()
+	repo := initTestRepo(t)
+	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	runGitOut(t, repo, "add", ".")
+	runGitOut(t, repo, "commit", "-m", "chore: init #1")
+	writeFile(t, filepath.Join(repo, "a.txt"), "hi\n", 0o644)
+	runGitOut(t, repo, "add", "a.txt")
+	runGitOut(t, repo, "commit", "-m", "feat: big #2", "-m", "TBD-Large-Change: init")
+	runGitOut(t, repo, "push", "-u", "origin", "main")
+	short := runGitOut(t, repo, "rev-parse", "--short", "HEAD")
+	finding := core.FormatAuditHuman("audit-exception-trailer", "- [ ] 例外トレーラー付き "+short+" feat: big #2（Test User） → 妥当だったか人が確認")
+
+	binDir := auditGH.install(t)
+	logFile, issueFile, failRuns := filepath.Join(binDir, "log"), filepath.Join(binDir, "issues"), filepath.Join(binDir, "broken-runs")
 	writeFile(t, failRuns, "1", 0o644)
 	writeFile(t, issueFile, `[{"number":208,"title":"TBD 監査: 逸脱 2 件","body":"## TBD 監査 2026-12-17\n\n`+finding+`\n\n### 直近 7 日の推移\n- old\n"}]`, 0o644)
 	p := process{dir: repo, env: map[string]string{"PATH": pathWith(binDir), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_STEP_SUMMARY": ""}}

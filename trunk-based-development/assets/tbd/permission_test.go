@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,32 +84,24 @@ func TestTheApprovalIsRequestedWhereItCanBe(t *testing.T) {
 	}
 }
 
+var roleGH = newFakeGH("role", func(c ghCall) {
+	switch endpoint := c.endpoint(); {
+	case strings.Contains(endpoint, "/issues/7/"):
+		os.Exit(1)
+	case strings.HasSuffix(endpoint, "/permission"):
+		fmt.Print(c.read("permission"))
+	default:
+		fmt.Print(c.read("comments"))
+	}
+})
+
 func TestAdminsAndMaintainersMayApprove(t *testing.T) {
 	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"
-	permission := filepath.Join(t.TempDir(), "permission")
-	comment := fmt.Sprintf(`[{"user":{"login":"someone","type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":%[2]q}]`, time.Now().UTC().Format(time.RFC3339), strings.Join([]string{"/tbd", "approve", sha}, " "))
+	ghDir := roleGH.install(t)
+	writeFile(t, filepath.Join(ghDir, "comments"), fmt.Sprintf(`[{"user":{"login":"someone","type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":%[2]q}]`, time.Now().UTC().Format(time.RFC3339), strings.Join([]string{"/tbd", "approve", sha}, " ")), 0o600)
 	gh := newGHClient()
-	gh.bin = filepath.Join(buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"os"
-	"strings"
-)
-
-func main() {
-	if strings.Contains(os.Args[len(os.Args)-1], "/issues/7/") {
-		os.Exit(1)
-	}
-	if strings.HasSuffix(os.Args[len(os.Args)-1], "/permission") {
-		data, _ := os.ReadFile(%q)
-		fmt.Print(string(data))
-		return
-	}
-	fmt.Print(%q)
-}
-`, permission, comment)), "gh")
+	gh.bin = filepath.Join(ghDir, "gh")
 	for _, tc := range []struct {
 		permission, role string
 		want             bool
@@ -118,7 +111,7 @@ func main() {
 		{"write", "write", false},
 		{"read", "triage", false},
 	} {
-		writeFile(t, permission, fmt.Sprintf(`{"permission":%q,"role_name":%q}`, tc.permission, tc.role), 0o600)
+		writeFile(t, filepath.Join(ghDir, "permission"), fmt.Sprintf(`{"permission":%q,"role_name":%q}`, tc.permission, tc.role), 0o600)
 		who := approverOf(t.TempDir(), gh, "owner/repo", sha, []int{7, 1}, "", nil, io.Discard)
 		if (who != "") != tc.want {
 			t.Errorf("%s: approved by %q, want %v", tc.role, who, tc.want)

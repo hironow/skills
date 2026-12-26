@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,15 @@ import (
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
+
+var refusingGH = newFakeGH("refusing", func(c ghCall) {
+	body, _ := io.ReadAll(os.Stdin)
+	c.add("calls", c.endpoint()+" "+string(body)+"\n")
+	if c.has("refuse") {
+		os.Exit(1)
+	}
+	fmt.Print("{}")
+})
 
 func TestOnRedNoResultOnlyTellsPeople(t *testing.T) {
 	t.Parallel()
@@ -20,29 +30,10 @@ func TestOnRedNoResultOnlyTellsPeople(t *testing.T) {
 	sha := headOf(t, repo)
 	refsBefore := runGitOut(t, repo, "ls-remote", "origin")
 
-	calls := filepath.Join(t.TempDir(), "calls")
-	refuse := filepath.Join(t.TempDir(), "refuse")
-	fakeGH := buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"io"
-	"os"
-)
-
-func main() {
-	body, _ := io.ReadAll(os.Stdin)
-	f, _ := os.OpenFile(%q, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	_, _ = fmt.Fprintf(f, "%%s %%s\n", os.Args[len(os.Args)-1], body)
-	_ = f.Close()
-	if _, err := os.Stat(%q); err == nil {
-		os.Exit(1)
-	}
-	fmt.Print("{}")
-}
-`, calls, refuse))
+	ghDir := refusingGH.install(t)
+	calls := filepath.Join(ghDir, "calls")
 	p := process{dir: repo, env: map[string]string{
-		"PATH": pathWith(fakeGH), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "main", "GITHUB_SHA": sha, "GITHUB_RUN_ID": "77",
+		"PATH": pathWith(ghDir), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "main", "GITHUB_SHA": sha, "GITHUB_RUN_ID": "77",
 	}}
 
 	if code, _, errOut := p.tbd(t, "on-red", "no-result"); code != core.ExitOK {
@@ -60,7 +51,7 @@ func main() {
 		t.Errorf("remote refs changed from %q to %q", refsBefore, refs)
 	}
 
-	writeFile(t, refuse, "", 0o644)
+	writeFile(t, filepath.Join(ghDir, "refuse"), "", 0o644)
 	if code, _, _ := p.tbd(t, "on-red", "no-result"); code != core.ExitViolation {
 		t.Errorf("exit %d when the comment fails, want %d", code, core.ExitViolation)
 	}

@@ -4,8 +4,16 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
+
+var protectionGH = newFakeGH("protection", func(c ghCall) {
+	if strings.HasSuffix(c.endpoint(), "/protection") {
+		c.fail(c.read("protection"))
+	}
+	fmt.Print("[]")
+})
 
 func TestDetectClassicProtectionAnswers(t *testing.T) {
 	t.Parallel()
@@ -21,22 +29,9 @@ func TestDetectClassicProtectionAnswers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gh := newGHClient()
-			gh.bin = filepath.Join(buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"os"
-	"strings"
-)
-
-func main() {
-	if strings.HasSuffix(os.Args[len(os.Args)-1], "/protection") {
-		fmt.Fprintln(os.Stderr, %q)
-		os.Exit(1)
-	}
-	fmt.Print("[]")
-}
-`, tc.stderr)), "gh")
+			ghDir := protectionGH.install(t)
+			writeFile(t, filepath.Join(ghDir, "protection"), tc.stderr, 0o600)
+			gh.bin = filepath.Join(ghDir, "gh")
 			var got []string
 			detectGitHub(gh, "owner/repo", "main", true, func(id, detail string) { got = append(got, id+" "+detail) })
 			if !slices.Equal(got, tc.want) {

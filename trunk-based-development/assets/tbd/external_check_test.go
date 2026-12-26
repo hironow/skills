@@ -16,6 +16,17 @@ func checkRun(status, conclusion string) string {
 	return fmt.Sprintf(`{"check_runs":[{"id":5,"status":%q,"conclusion":%q,"app":{"id":99}}]}`, status, conclusion)
 }
 
+var checkRunsGH = newFakeGH("check-runs", func(c ghCall) {
+	switch {
+	case !strings.Contains(c.endpoint(), "/check-runs?"):
+		fmt.Print("[]")
+	case !c.has("check-runs"):
+		os.Exit(1)
+	default:
+		fmt.Print(c.read("check-runs"))
+	}
+})
+
 func TestQueueVerifyReadsTheExternalCheckOnce(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)
@@ -23,27 +34,9 @@ func TestQueueVerifyReadsTheExternalCheckOnce(t *testing.T) {
 	runGitOut(t, repo, "add", ".")
 	runGitOut(t, repo, "commit", "-m", "chore: init (Refs #1)")
 	runGitOut(t, repo, "push", "-u", "origin", "main")
-	answer := filepath.Join(t.TempDir(), "check-runs")
-	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "PATH": pathWith(buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"os"
-	"strings"
-)
-
-func main() {
-	if !strings.Contains(strings.Join(os.Args, " "), "/check-runs?") {
-		fmt.Print("[]")
-		return
-	}
-	data, err := os.ReadFile(%q)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(string(data))
-}
-`, answer)))}}
+	ghDir := checkRunsGH.install(t)
+	answer := filepath.Join(ghDir, "check-runs")
+	p := process{dir: repo, env: map[string]string{"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "PATH": pathWith(ghDir)}}
 
 	const notThere = `{"check_runs":[]}`
 	const code, protected, broken = "feat: a (Refs #1)", ".github/workflows/ci.yaml", "feat: no issue"

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,70 +43,43 @@ func jobLogLines(lines ...string) string {
 	return b.String()
 }
 
-func landFakeGH(t *testing.T, state string) string {
-	t.Helper()
-	return buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
-)
-
-const state = %q
-
-func read(name string) string {
-	data, _ := os.ReadFile(filepath.Join(state, name))
-	return string(data)
-}
-
-func fail(msg string) {
-	fmt.Fprintln(os.Stderr, msg)
-	os.Exit(1)
-}
-
-func main() {
-	endpoint := os.Args[len(os.Args)-1]
-	allowEscapes := slices.Contains(os.Args, "--allow-escape-sequences")
-	mode := read("gh")
+var logsGH = newFakeGH("logs", func(c ghCall) {
+	endpoint, mode := c.endpoint(), c.read("version")
+	allowEscapes := slices.Contains(c.args, "--allow-escape-sequences")
 	if allowEscapes && mode == "old" {
-		fail("unknown flag: --allow-escape-sequences\n\nUsage:  gh api <endpoint> [flags]")
+		c.fail("unknown flag: --allow-escape-sequences\n\nUsage:  gh api <endpoint> [flags]")
 	}
 	switch {
 	case strings.Contains(endpoint, "/workflows/tbd-queue.yaml/runs"):
-		if read("run") == "" {
-			fail("gh: HTTP 502")
+		if c.read("run") == "" {
+			c.fail("gh: HTTP 502")
 		}
 		fmt.Print("{\"workflow_runs\":[{\"id\":7}]}")
 	case strings.HasSuffix(endpoint, "/actions/runs/7"):
-		fmt.Printf("{\"id\":7,\"run_attempt\":1,\"status\":\"completed\",\"conclusion\":%%q}", read("run"))
+		fmt.Printf("{\"id\":7,\"run_attempt\":1,\"status\":\"completed\",\"conclusion\":%q}", c.read("run"))
 	case strings.Contains(endpoint, "/actions/runs/7/attempts/1/jobs"):
-		fmt.Print(read("jobs"))
+		fmt.Print(c.read("jobs"))
 	case strings.HasSuffix(endpoint, "/logs"):
-		log := read("log")
+		log := c.read("log")
 		if mode == "gone" {
 			fmt.Print("<Error><Code>BlobNotFound</Code></Error>")
-			fail("gh: HTTP 404 token=xyz")
+			c.fail("gh: HTTP 404 token=xyz")
 		}
 		if mode == "new" && !allowEscapes && strings.Contains(log, "\x1b") {
-			fail("the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway")
+			c.fail("the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway")
 		}
 		fmt.Print(log)
 	default:
-		fail("unexpected endpoint " + endpoint)
+		c.fail("unexpected endpoint " + endpoint)
 	}
-}
-`, state))
-}
+})
 
 func TestTheTerminalReadsTheLogsOfTheRun(t *testing.T) {
 	t.Parallel()
 	r := newTrainRepo(t, newSubmissionGH(t), "")
-	state := t.TempDir()
+	state := logsGH.install(t)
 	client := newGHClient()
-	client.bin = filepath.Join(landFakeGH(t, state), filepath.Base(r.gh.bin))
+	client.bin = filepath.Join(state, ghFileName())
 	sub := core.LineChange{Number: 1, SHA: r.shas[0], Base: r.base}
 
 	command := "\x1b[36;1mbash .tbd/bin/tbd queue-verify\x1b[0m"
@@ -125,7 +99,7 @@ func TestTheTerminalReadsTheLogsOfTheRun(t *testing.T) {
 		{name: "unreadable job list", gh: "new", run: "failure", jobs: "not json", wantCode: core.ExitConfigError, wantErr: []string{"gh run view 7"}, forbidden: []string{"TBD-NO-RESULT"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for name, content := range map[string]string{"gh": tc.gh, "run": tc.run, "jobs": tc.jobs, "log": tc.log} {
+			for name, content := range map[string]string{"version": tc.gh, "run": tc.run, "jobs": tc.jobs, "log": tc.log} {
 				writeFile(t, filepath.Join(state, name), content, 0o644)
 			}
 			outBuf, errBuf := &lockedBuffer{}, &lockedBuffer{}

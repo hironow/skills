@@ -3,52 +3,42 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
-func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
-	repo := initTestRepo(t)
-	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
-	sent := filepath.Join(t.TempDir(), "rulesets")
-	fakeGH := buildFakeGH(t, fmt.Sprintf(`package main
-
-import (
-	"fmt"
-	"io"
-	"os"
-	"strings"
-)
-
-func main() {
-	endpoint := os.Args[len(os.Args)-1]
+var rulesetsGH = newFakeGH("rulesets", func(c ghCall) {
 	body, _ := io.ReadAll(os.Stdin)
-	switch {
+	switch endpoint := c.endpoint(); {
 	case endpoint == "repos/owner/repo":
-		fmt.Print("{\"default_branch\":\"main\",\"has_issues\":true,\"has_pull_requests\":false}")
+		fmt.Print(`{"default_branch":"main","has_issues":true,"has_pull_requests":false}`)
 	case strings.HasSuffix(endpoint, "/rulesets") && len(body) == 0:
 		fmt.Print("[]")
 	case strings.HasSuffix(endpoint, "/rulesets"):
-		f, _ := os.OpenFile(%q, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-		_, _ = f.Write(body)
-		_ = f.Close()
+		c.add("sent", string(body))
 		fmt.Print("{}")
 	default:
 		fmt.Print("{}")
 	}
-}
-`, sent))
-	t.Setenv("PATH", fakeGH+string(os.PathListSeparator)+os.Getenv("PATH"))
+})
+
+func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
+	repo := initTestRepo(t)
+	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	ghDir := rulesetsGH.install(t)
+	t.Setenv("PATH", pathWith(ghDir))
 	withCWD(t, repo)
 
 	var out, errOut bytes.Buffer
 	if rc := runApplyGitHub([]string{"owner/repo"}, &out, &errOut); rc != core.ExitOK {
 		t.Fatalf("rc=%d out=%s err=%s", rc, out.String(), errOut.String())
 	}
-	raw, err := os.ReadFile(sent)
+	raw, err := os.ReadFile(filepath.Join(ghDir, "sent"))
 	if err != nil {
 		t.Fatalf("no ruleset was sent: %v\n%s", err, errOut.String())
 	}

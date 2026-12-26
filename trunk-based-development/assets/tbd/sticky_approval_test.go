@@ -64,30 +64,22 @@ func TestWhyAnApprovalDoesNotStick(t *testing.T) {
 	}
 }
 
-func TestQueueVerifyTakesAnApprovalOfTheSameContent(t *testing.T) {
-	t.Parallel()
-	gh := buildFakeGH(t, `package main
-
-import (
-	"fmt"
-	"os"
-	"strings"
-)
-
-func main() {
-	switch endpoint := strings.Join(os.Args, " "); {
+var approvalGH = newFakeGH("approval", func(c ghCall) {
+	switch endpoint := c.endpoint(); {
 	case strings.Contains(endpoint, "/issues/2/comments?"):
-		data, _ := os.ReadFile("../comments")
-		fmt.Print(string(data))
+		fmt.Print(c.read("comments"))
 	case strings.Contains(endpoint, "/owner/permission"):
-		fmt.Print("{\"role_name\":\"maintain\"}")
+		fmt.Print(`{"role_name":"maintain"}`)
 	case strings.Contains(endpoint, "/permission"):
-		fmt.Print("{\"role_name\":\"write\"}")
+		fmt.Print(`{"role_name":"write"}`)
 	default:
 		fmt.Print("[]")
 	}
-}
-`)
+})
+
+func TestQueueVerifyTakesAnApprovalOfTheSameContent(t *testing.T) {
+	t.Parallel()
+	ghDir := approvalGH.install(t)
 	r := revertRepo{process: process{dir: initTestRepo(t)}}
 	writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	base := r.commit(t, protectedChange, "a\n", "chore: init #1")
@@ -97,10 +89,9 @@ func main() {
 	rebased := r.put(t, trunk, approved)
 	runGitOut(t, r.dir, "push", "origin", trunk+":refs/heads/main", rebased+":refs/heads/queue/x", approved+":refs/heads/queue/asked")
 
-	dir := t.TempDir()
 	bare := runGitOut(t, r.dir, "remote", "get-url", "origin")
-	job := process{dir: filepath.Join(dir, "job"), env: map[string]string{
-		"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/x", "PATH": pathWith(gh),
+	job := process{dir: filepath.Join(t.TempDir(), "job"), env: map[string]string{
+		"TBD_AGENT": "", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REF_NAME": "queue/x", "PATH": pathWith(ghDir),
 	}}
 	runGitOut(t, r.dir, "push", "origin", ":refs/heads/queue/asked")
 	runGitOut(t, bare, "config", "uploadpack.allowAnySHA1InWant", "true")
@@ -116,7 +107,7 @@ func main() {
 		{"the approval is too old", "owner", approved, 25 * time.Hour, core.ExitAwaiting},
 		{"the same content", "owner", approved, time.Hour, core.ExitOK},
 	} {
-		writeFile(t, filepath.Join(dir, "comments"), fmt.Sprintf(`[
+		writeFile(t, filepath.Join(ghDir, "comments"), fmt.Sprintf(`[
 			{"user":{"login":%[3]q,"type":"User"},"created_at":%[1]q,"updated_at":%[1]q,"body":"/tbd `+`approve %[2]s"}
 		]`, time.Now().Add(-tc.age).UTC().Format(time.RFC3339), tc.sha, tc.person), 0o600)
 		if code, out := job.tbdOutput(t, "queue-verify"); code != tc.want {
