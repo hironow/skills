@@ -283,15 +283,26 @@ model-checks:
     # Several claims may cite the same check as evidence; run each distinct check once.
     claims="$(lake exe claims gate | awk '!seen[$0]++')"
     [[ -n "$claims" ]] || { echo "spec-check: the list of claims is empty" >&2; exit 1; }
+    tab=$'\t'
     checks=()
     for file in Spec/*.qnt; do
-      checks+=("passes"$'\t'"types"$'\t'"$file")
+      checks+=("passes${tab}types${tab}$file")
     done
     while IFS=' ' read -r file main; do
       [[ -z "$file" || "$file" == \#* ]] && continue
-      checks+=("passes"$'\t'"script"$'\t'"$file"$'\t'"$main")
+      checks+=("passes${tab}script${tab}$file${tab}$main")
     done < Spec/tests.txt
     while IFS= read -r claim; do checks+=("$claim"); done <<<"$claims"
+    # TLC needs no longer for all invariants of a module than for one, so one run checks all that hold there.
+    # leader[i] is the check that decides check i: itself, or the first claim of an invariant that holds in its module.
+    leader=()
+    for i in "${!checks[@]}"; do
+      leader[i]=$i
+      [[ "${checks[i]}" == "holds${tab}invariant${tab}"* ]] || continue
+      for first in "${!leader[@]}"; do
+        if [[ "${checks[first]%"$tab"*}" == "${checks[i]%"$tab"*}" ]]; then leader[i]=$first; break; fi
+      done
+    done
 
     work="$(mktemp -d)"
     # Each worker leads a process group (set -m below), so this also ends the checks that still run. On Windows a
@@ -309,20 +320,58 @@ model-checks:
 
     # What a check prints waits in its folder until its turn.
     (cd "$work" && mkdir "${!checks[@]}")
-    # Takes the next check until none is left or one has failed. They are taken in their order, so every check before
-    # a failed one has run. With noclobber only one worker can make the file `taken`. mkdir does not promise that: the
-    # one of uutils (Ubuntu 26.04) can succeed for two.
+    run_check() { (check "${checks[$1]}") >"$work/$1/out" 2>"$work/$1/err"; }
+    # Decides check $1 and those it leads, and marks each as passed, up to the first that failed.
+    decide() {
+      local i group=() names=() failed="" file main out states
+      for i in "${!checks[@]}"; do
+        if [[ "${leader[i]}" == "$1" ]]; then
+          group+=("$i")
+          names+=("${checks[i]##*"$tab"}")
+        fi
+      done
+      if ((${#group[@]} == 1)); then
+        run_check "$1" || failed=$1
+      else
+        IFS=$'\t' read -r _ _ file main _ <<<"${checks[$1]}"
+        if out="$(verify --main="$main" "$file" --invariants "${names[@]}")" && rg -q '^\[ok\]' <<<"$out"; then
+          states="$(rg -o '[0-9]+ distinct states found' <<<"$out" | tail -1 || true)"
+          for i in "${!group[@]}"; do
+            echo "ok  holds     $main.${names[i]} ($states)" >"$work/${group[i]}/out"
+            : >"$work/${group[i]}/err"
+          done
+        else
+          # TLC does not say which invariant a counterexample breaks. A run of its own for each does. A run without
+          # a verdict has had its attempts, so it is not asked again in parts.
+          if rg -q '^\[violation\]' <<<"$out"; then
+            for i in "${group[@]}"; do run_check "$i" || { failed=$i; break; }; done
+          fi
+          if [[ -z "$failed" ]]; then
+            failed=$1
+            tail -30 <<<"$out" >"$work/$1/out"
+            echo "FAIL holds$(printf " $main.%s" "${names[@]}"): their common run did not end with [ok]" >"$work/$1/err"
+          fi
+        fi
+      fi
+      for i in "${group[@]}"; do
+        if [[ "$i" == "$failed" ]]; then : >"$work/$i/failed"; return; fi
+        : >"$work/$i/passed"
+      done
+    }
+    failed_before() {
+      local i
+      for ((i = 0; i < $1; i++)); do if [[ -e "$work/$i/failed" ]]; then return 0; fi; done
+      return 1
+    }
+    # Takes the next check until none is left, or one before it has failed. With noclobber only one worker can make
+    # the file `taken`. mkdir does not promise that: the one of uutils (Ubuntu 26.04) can succeed for two.
     worker() {
       local i
       for i in "${!checks[@]}"; do
-        if [[ -e "$work/stop" ]]; then return; fi
+        [[ "${leader[i]}" == "$i" ]] || continue
         (set -o noclobber; : >"$work/$i/taken") 2>/dev/null || continue
-        if (check "${checks[i]}") >"$work/$i/out" 2>"$work/$i/err"; then
-          : >"$work/$i/passed"
-        else
-          : >"$work/stop"
-          : >"$work/$i/failed"
-        fi
+        if failed_before "$i"; then return; fi
+        decide "$i"
       done
     }
     echo "spec-check: ${#checks[@]} checks, up to $SPEC_CHECK_JOBS at the same time"

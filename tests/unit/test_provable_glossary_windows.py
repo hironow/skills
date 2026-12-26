@@ -203,7 +203,14 @@ if args[:1] in (["typecheck"], ["test"]):
     sys.exit(0)
 # What a test says about a property: how long its check takes, and who finds a counterexample.
 named = [a.split("=", 1)[1] for a in args if a.startswith(("--invariant=", "--temporal="))]
-told = json.loads(os.environ.get("FAKE_QUINT_PROPERTIES", "{}")).get("".join(named), {})
+if "--invariants" in args:
+    named = args[args.index("--invariants") + 1:]
+properties = json.loads(os.environ.get("FAKE_QUINT_PROPERTIES", "{}"))
+told = {}
+for name in named:
+    told.update(properties.get(name, {}))
+if told.get("found_by") == "tlc, together with others":
+    told["found_by"] = "tlc" if len(named) > 1 else "nobody"
 if args[:1] == ["run"]:
     if told.get("found_by") == "simulator":
         print("[violation] Found an issue")
@@ -646,6 +653,96 @@ def test_spec_check_fails_when_one_claim_among_others_is_wrong(
     )
     assert ends in ran.stdout
     assert re.findall(r"ok  \w+ +(\S+)", ran.stdout) == ["a.A"]
+
+
+HOLDS_AND_NOT = claims(
+    "holds/invariant a.A",
+    "violated/invariant a.Shallow",
+    "holds/invariant b.B",
+    "holds/invariant a.C",
+    "holds/temporal a.D",
+)
+
+
+@needs_just
+@needs_rg
+@pytest.mark.parametrize("at_once", [1, THREE_AT_ONCE])
+def test_spec_check_asks_once_for_the_invariants_that_hold_together_in_a_module(
+    tmp_path: Path, at_once: int
+) -> None:
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=0,
+        SPEC_CHECK_JOBS=str(at_once),
+        FAKE_CLAIMS=HOLDS_AND_NOT,
+        FAKE_QUINT_PROPERTIES=json.dumps({"Shallow": {"found_by": "simulator"}}),
+    )
+
+    assert ran.returncode == 0, world.explain(ran)
+    reported = re.findall(r"ok  \w+ +(\S+)", ran.stdout)
+    assert reported == ["a.A", "a.Shallow", "b.B", "a.C", "a.D"]
+    asked = sorted(re.sub(r".*--main=", "", call) for call in world.verify_calls())
+    assert asked == [
+        "a --temporal=D Spec/model.qnt",
+        "a Spec/model.qnt --invariants A C",
+        "b --invariant=B Spec/model.qnt",
+    ]
+
+
+@needs_just
+@needs_rg
+@pytest.mark.parametrize("at_once", [1, THREE_AT_ONCE])
+@pytest.mark.parametrize(
+    ("found_by", "says", "passed"),
+    [
+        ("tlc", "FAIL holds a.C", ["a.A", "b.B"]),
+        # A run of its own does not confirm it. That is no reason to pass.
+        ("tlc, together with others", "FAIL holds a.A a.C a.E", []),
+    ],
+)
+def test_spec_check_names_the_invariant_that_does_not_hold(
+    tmp_path: Path, found_by: str, says: str, passed: list[str], at_once: int
+) -> None:
+    """The claims before it are reported first, also those that its run did not include."""
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=0,
+        SPEC_CHECK_JOBS=str(at_once),
+        FAKE_CLAIMS=claims(
+            "holds/invariant a.A",
+            "holds/invariant b.B",
+            "holds/invariant a.C",
+            "holds/invariant a.E",
+        ),
+        FAKE_QUINT_PROPERTIES=json.dumps({"C": {"found_by": found_by}}),
+    )
+
+    assert ran.returncode != 0
+    assert says in ran.stderr
+    assert "[violation] Found an issue" in ran.stdout
+    assert re.findall(r"ok  \w+ +(\S+)", ran.stdout) == passed
+
+
+@needs_just
+@needs_rg
+def test_spec_check_does_not_ask_again_in_parts_without_a_verdict(
+    tmp_path: Path,
+) -> None:
+    """With one attempt, a run without a verdict is the result."""
+    world = SpecWorld(tmp_path)
+
+    ran = world.spec_check(
+        no_verdict=1,
+        QUINT_VERIFY_ATTEMPTS="1",
+        FAKE_CLAIMS=claims("holds/invariant a.A", "holds/invariant a.C"),
+    )
+
+    assert ran.returncode != 0
+    assert "FAIL holds a.A" in ran.stderr
+    assert "the connection to the server was dropped" in ran.stdout
+    assert len(world.verify_calls()) == 1
 
 
 @needs_just

@@ -216,7 +216,7 @@ Quint:
 - `assign` is a reserved name.
 - A `match` cannot mix actions and booleans across its branches. Compute the value with a pure function and use it in one action.
 - `quint verify --invariants A B <path>` swallows the path. Put the path first, or use one `--invariant=` per run.
-- TLC does not name which invariant broke when several are given. Check them one at a time.
+- Quint does not name which invariant broke when TLC checks several. `just spec-check` checks all invariants that hold in a module in one run, which takes as long as a run for one. Only when that run finds a counterexample does it check them one at a time, to name the claim that fails.
 - A scripted test that passes trivially proves nothing. End it with an `.expect` that states what the trace is meant to show.
 - An invariant can hold for the wrong reason. If a property and the repair that is meant to establish it share the same condition, the property is true by construction and shows nothing. For every `.holds` claim about a repaired design, add a scripted test in which the repair is seen to act (the stuck loan is swept, the late result is turned into a refund request), and ask of the property: could a broken design also satisfy this?
 - The simulator can miss a violation that TLC finds. Never treat "the simulator found nothing" as "holds".
