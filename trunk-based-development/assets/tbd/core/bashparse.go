@@ -31,7 +31,7 @@ func parseBash(src string, isInner bool) ScriptFacts {
 		facts.TooLarge = true
 		return facts
 	}
-	if strings.IndexByte(src, 0) >= 0 {
+	if strings.Contains(src, "\x00") {
 		facts.HasUnseenCode, facts.IsUnparsed = true, true
 		return facts
 	}
@@ -129,7 +129,7 @@ func errorOffset(err error) int {
 // subscript of a variable. A shell runs it when it calculates with the text.
 func hasSubscriptCode(src string, file *syntax.File) bool {
 	reCode := regexp.MustCompile(patSubscriptCode)
-	if !strings.Contains(src, "[") || !reCode.MatchString(src) {
+	if !reCode.MatchString(src) {
 		return false
 	}
 	found := false
@@ -168,25 +168,17 @@ func blankComments(src string) string {
 }
 
 func exceedsGuardLimit(src string) bool {
-	if len(src) > maxGuardTotalBytes {
-		return true
-	}
-	total := 0
-	for line := range strings.SplitSeq(src, "\n") {
-		if len(line) > maxGuardLineBytes {
-			return true
-		}
-		total += len(line)
-		if total > maxGuardTotalBytes {
-			return true
-		}
-	}
-	return false
+	return len(src) > maxGuardTotalBytes ||
+		slices.ContainsFunc(strings.Split(src, "\n"), func(line string) bool { return len(line) > maxGuardLineBytes })
 }
 
 type byteRange struct {
 	start uint
 	end   uint
+}
+
+func (r byteRange) holds(inner byteRange) bool {
+	return r.start <= inner.start && inner.end <= r.end
 }
 
 // commandStarts returns, in order, the offset of each operator that ends one
@@ -320,7 +312,7 @@ func listLinks(cmd *syntax.BinaryCmd) []*syntax.BinaryCmd {
 	for {
 		st := cmd.X
 		inner, ok := st.Cmd.(*syntax.BinaryCmd)
-		if !ok || len(st.Redirs) > 0 || st.Negated || st.Background || st.Coprocess {
+		if !ok || st.Negated {
 			return links
 		}
 		cmd = inner
@@ -370,7 +362,7 @@ func partsOf(cmd *syntax.BinaryCmd) []listPart {
 				list, isList = liftFunction(fn, body), true
 			}
 		}
-		if !isList || len(st.Redirs) > 0 || st.Negated || st.Background || st.Coprocess {
+		if !isList || st.Negated {
 			parts = append(parts, listPart{op, st})
 			return
 		}
@@ -657,7 +649,7 @@ func (b *astBuilder) convertDeclaredWord(a *syntax.Assign) []Assignment {
 	}
 	w := b.convertWord(a.Value)
 	name, value, ok := strings.Cut(w.Value, "=")
-	computed := len(w.Expansions) > 0 && w.Expansions[0].Start <= len(name) || w.HasOtherExpansion && !ok
+	computed := len(w.Expansions) > 0 && !strings.Contains(w.Value[:w.Expansions[0].Start], "=") || w.HasOtherExpansion && !ok
 	switch {
 	case computed:
 		b.unknownNames = append(b.unknownNames, anyName)
@@ -853,41 +845,20 @@ func (b *astBuilder) heredocClosed(r *syntax.Redirect, delim string) bool {
 		return false
 	}
 	matches := func(line string) bool {
+		line = strings.TrimSuffix(line, "\r")
 		if r.Op == syntax.DashHdoc {
 			line = strings.TrimLeft(line, "\t")
 		}
 		return line == delim
 	}
-	if r.Hdoc != nil && r.Hdoc.End().IsValid() {
-		end := min(int(r.Hdoc.End().Offset()), len(b.src))
-		trimmed := strings.TrimSuffix(strings.TrimSuffix(b.src[:end], "\n"), "\r")
-		lastLine := trimmed[strings.LastIndexByte(trimmed, '\n')+1:]
-		if matches(lastLine) {
-			return true
-		}
-		if end < len(b.src) {
-			nextLine, _, _ := strings.Cut(b.src[end:], "\n")
-			return matches(strings.TrimSuffix(nextLine, "\r"))
-		}
-		return false
+	if r.Hdoc == nil {
+		_, body, _ := strings.Cut(b.src[r.Word.End().Offset():], "\n")
+		return slices.ContainsFunc(strings.Split(body, "\n"), matches)
 	}
-	if r.Word == nil || !r.Word.End().IsValid() {
-		return false
-	}
-	start := int(r.Word.End().Offset())
-	if start >= len(b.src) {
-		return false
-	}
-	_, afterNL, ok := strings.Cut(b.src[start:], "\n")
-	if !ok {
-		return false
-	}
-	for line := range strings.SplitSeq(afterNL, "\n") {
-		if matches(strings.TrimSuffix(line, "\r")) {
-			return true
-		}
-	}
-	return false
+	end := min(int(r.Hdoc.End().Offset()), len(b.src))
+	text := strings.TrimSuffix(b.src[:end], "\n")
+	nextLine, _, _ := strings.Cut(b.src[end:], "\n")
+	return matches(text[strings.LastIndexByte(text, '\n')+1:]) || matches(nextLine)
 }
 
 func wordIsQuoted(w *syntax.Word) bool {
@@ -978,12 +949,11 @@ func (b *astBuilder) convertWord(w *syntax.Word) Word {
 	if w.Lit() == "[" {
 		res = Word{Value: "["}
 	}
-	if start, end := w.Pos().Offset(), w.End().Offset(); start < end && end <= uint(len(b.src)) {
-		res.Source = b.src[start:end]
-		if !b.isInner {
-			res.at = byteRange{start, end}
-			res.quotes = quotedParts(w)
-		}
+	at := byteRange{w.Pos().Offset(), w.End().Offset()}
+	res.Source = b.src[at.start:at.end]
+	if !b.isInner {
+		res.at = at
+		res.quotes = quotedParts(w)
 	}
 	return res
 }
@@ -1113,11 +1083,10 @@ func (b *astBuilder) appendParameter(p *syntax.ParamExp, inDbl bool, buf *string
 
 // expansionText returns the source of an expansion that is more than a name.
 func (b *astBuilder) expansionText(p *syntax.ParamExp) string {
-	start, end := p.Pos().Offset(), p.End().Offset()
-	if p.Short || start >= end || end > uint(len(b.src)) {
+	if p.Short {
 		return ""
 	}
-	return b.src[start:end]
+	return b.src[p.Pos().Offset():p.End().Offset()]
 }
 
 // isPlainExpansion reports whether only the value of its variable decides what
@@ -1229,7 +1198,7 @@ func (b *astBuilder) printStmts(stmts []*syntax.Stmt) string {
 func outputName(code string) string { return "$(" + code + ")" }
 
 func (b *astBuilder) scanNode(node syntax.Node) {
-	if node == nil || b.namesOnly {
+	if b.namesOnly {
 		return
 	}
 	syntax.Walk(node, func(n syntax.Node) bool {

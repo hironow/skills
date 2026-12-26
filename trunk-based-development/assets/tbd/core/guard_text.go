@@ -132,7 +132,7 @@ func (t scriptText) silentRanges() []byteRange {
 		}
 	}
 	return slices.DeleteFunc(silent, func(r byteRange) bool {
-		return slices.ContainsFunc(kept, func(k byteRange) bool { return k.start <= r.start && r.end <= k.end })
+		return slices.ContainsFunc(kept, func(k byteRange) bool { return k.holds(r) })
 	})
 }
 
@@ -176,7 +176,7 @@ type namedFiles struct {
 
 func (t scriptText) filesOf(c spelledCommand) namedFiles {
 	files := namedFiles{writer: -1}
-	if len(c.notes) > 0 && !c.isLoud && !c.isHeld && !t.loudPipes[c.pipeline] && !c.copiesFiles() {
+	if !c.isLoud && !c.isHeld && !t.loudPipes[c.pipeline] && !c.copiesFiles() {
 		files.writer = c.number
 		if len(c.notes) == 1 {
 			files.writtenTo = c.notes[0]
@@ -276,13 +276,13 @@ func messageFiles(commands []spelledCommand) []string {
 func (t scriptText) textsInside(c spelledCommand) []byteRange {
 	var texts []byteRange
 	for _, w := range c.args {
-		if !w.HasCmdSubst || w.wasSplit || liftsSubstitutions(c.name) {
+		if w.wasSplit || liftsSubstitutions(c.name) {
 			continue
 		}
 		var inside []byteRange
 		onlyPrints := true
 		for _, d := range t.commands {
-			if len(d.words) > 0 && w.at.start < d.words[0].at.start && d.words[0].at.end <= w.at.end {
+			if len(d.words) > 0 && w.at.holds(d.words[0].at) {
 				onlyPrints = onlyPrints && isDataCommand(d.name) && !d.isWritten
 				inside = append(inside, d.texts...)
 			}

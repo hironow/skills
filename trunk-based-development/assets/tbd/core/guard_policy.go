@@ -29,29 +29,10 @@ const (
 	patSubscriptCode  = "[A-Za-z_][A-Za-z0-9_]*\\[[^]{]*(\\$\\([^)]*\\)|`[^`]*`)"
 )
 
+// stripLineContinuations joins the lines behind a backslash. A pair of
+// backslashes stands for a backslash.
 func stripLineContinuations(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); {
-		if s[i] == '\\' {
-			j := i
-			for j < len(s) && s[j] == '\\' {
-				j++
-			}
-			count := j - i
-			if count%2 == 1 && j < len(s) && s[j] == '\n' {
-				b.WriteString(s[i : j-1])
-				i = j + 1
-				continue
-			}
-			b.WriteString(s[i:j])
-			i = j
-			continue
-		}
-		b.WriteByte(s[i])
-		i++
-	}
-	return b.String()
+	return strings.NewReplacer(`\\`, `\\`, "\\\n", "").Replace(s)
 }
 
 func anyLineMatches(lines []string, pattern string) bool {
