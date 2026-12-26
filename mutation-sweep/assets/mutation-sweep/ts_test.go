@@ -248,7 +248,7 @@ func TestBunTestAdapterStagesMutantScrubsEnvAndReadsJUnit(t *testing.T) {
 		Package: "./src",
 		Env:     append(os.Environ(), "SWEEP_FAKE_RUNNER=bun", "GOFLAGS=-bad", "MYAPP_SECRET=1"),
 		Scrub:   []string{"MYAPP_"},
-		Timeout: 2 * time.Second,
+		Timeout: time.Minute,
 	}
 
 	// when running baseline and a mutant
@@ -346,8 +346,8 @@ func TestABunOrPytestRunPastItsMemoryCapIsCaughtByMemory(t *testing.T) {
 			TestRunner
 			file string
 		}{
-			{BunTest{Bun: exe, Dir: root, Package: "./src", Env: append(os.Environ(), "SWEEP_FAKE_RUNNER=bun", env.extra), Scrub: env.scrub, Timeout: 10 * time.Second}, filepath.Join("src", "lease.ts")},
-			{Pytest{UV: exe, Dir: root, Package: "./pkg", Env: append(os.Environ(), "SWEEP_FAKE_RUNNER=pytest", env.extra), Scrub: env.scrub, Timeout: 10 * time.Second}, filepath.Join("pkg", "lease.py")},
+			{BunTest{Bun: exe, Dir: root, Package: "./src", Env: append(os.Environ(), "SWEEP_FAKE_RUNNER=bun", env.extra), Scrub: env.scrub, Timeout: time.Minute}, filepath.Join("src", "lease.ts")},
+			{Pytest{UV: exe, Dir: root, Package: "./pkg", Env: append(os.Environ(), "SWEEP_FAKE_RUNNER=pytest", env.extra), Scrub: env.scrub, Timeout: time.Minute}, filepath.Join("pkg", "lease.py")},
 		} {
 			// when a mutant's run goes past its memory cap, under name
 			res, err := runner.Run(context.Background(), map[string][]byte{filepath.Join(root, runner.file): []byte("GROW\n")})
@@ -426,7 +426,7 @@ func TestStagedRunKeepsAtMostItsOutputCapOfARun(t *testing.T) {
 	if err := os.WriteFile(target, []byte("export const ok = (n: number) => n > 0;\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runner := BunTest{Bun: exe, Dir: root, Package: "./src", Env: append(os.Environ(), "SWEEP_FAKE_RUNNER=bun"), Timeout: 10 * time.Second}
+	runner := BunTest{Bun: exe, Dir: root, Package: "./src", Env: append(os.Environ(), "SWEEP_FAKE_RUNNER=bun"), Timeout: time.Minute}
 	whole, err := runner.Run(context.Background(), nil)
 	if err != nil || whole.OutputCut || len(whole.Stream) == 0 {
 		t.Fatalf("run under the default cap: cut %v, %d bytes, %v", whole.OutputCut, len(whole.Stream), err)

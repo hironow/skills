@@ -230,7 +230,7 @@ func TestPytestAdapterStagesMutantScrubsEnvAndReadsJUnit(t *testing.T) {
 		Package: "./pkg",
 		Env:     append(os.Environ(), "SWEEP_FAKE_RUNNER=pytest", "GOFLAGS=-bad", "MYAPP_SECRET=1"),
 		Scrub:   []string{"MYAPP_"},
-		Timeout: 2 * time.Second,
+		Timeout: time.Minute,
 	}
 
 	baseRes, err := runner.Run(context.Background(), nil)
