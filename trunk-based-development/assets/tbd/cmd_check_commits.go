@@ -103,12 +103,17 @@ func collectCommitRecord(root string, cfg *core.Config, sha string) (core.Commit
 	if err != nil {
 		return core.CommitRecord{}, err
 	}
+	signed, err := gitIsSigned(root, sha)
+	if err != nil {
+		return core.CommitRecord{}, err
+	}
 	rec := core.CommitRecord{
 		SHA:         sha,
 		Parents:     parents,
 		AuthorEmail: email,
 		Subject:     subject,
 		Body:        body,
+		Signed:      signed,
 	}
 	if len(parents) > 1 {
 		return rec, nil

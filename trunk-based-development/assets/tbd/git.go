@@ -77,6 +77,14 @@ func gitCommitMeta(root, sha string) (parents []string, authorEmail, subject, bo
 	return parents, authorEmail, subject, body, nil
 }
 
+func gitIsSigned(root, sha string) (bool, error) {
+	res, err := gitRun(defaultCmdTimeout, root, "cat-file", "commit", sha)
+	if err != nil {
+		return false, gitFailure("cat-file "+sha, res, err)
+	}
+	return core.HasSignature(string(res.stdout)), nil
+}
+
 func gitCommitNumstat(root, sha string) ([]core.NumstatEntry, error) {
 	res, err := gitRun(defaultCmdTimeout, root, "show", "--numstat", "--no-renames", "--format=", "-z", sha, "--")
 	if err != nil {

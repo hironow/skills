@@ -26,6 +26,7 @@ const (
 	patGitHubSlugURL    = `github\.com[:/]([^/\s]+)/([^/\s]+)`
 	patFixupPrefix      = `^(fixup|squash|amend)!`
 	patPlaceholderAngle = `(?i)<(名前|メール|name|email|mail)>`
+	patSignature        = `(?m)^gpgsig(-sha256)? \S`
 )
 
 func IsAgent(tbdAgent, claudeCode string) bool {
@@ -151,6 +152,12 @@ func RevertTargets(subject, body string) []string {
 	return targets
 }
 
+// HasSignature reports whether a commit, as git keeps it, has a signature. It does not tell whose it is.
+func HasSignature(commit string) bool {
+	header, _, _ := strings.Cut(commit, "\n\n")
+	return regexp.MustCompile(patSignature).MatchString(header)
+}
+
 func ParseRepoSlug(remoteURL string) string {
 	m := regexp.MustCompile(patGitHubSlugURL).FindStringSubmatch(strings.TrimSpace(remoteURL))
 	if m == nil {
@@ -203,6 +210,7 @@ type CommitRecord struct {
 	AuthorEmail         string
 	Subject             string
 	Body                string
+	Signed              bool
 	IsGenuineRevert     bool
 	ApprovedBy          string
 	Numstat             []NumstatEntry
@@ -234,6 +242,13 @@ func (in CheckCommitsInput) AgentLogins() []string {
 		}
 	}
 	return logins
+}
+
+// RequiresSignature reports whether people have to sign their commits between base and now. A change that takes the setting away does
+// not free itself yet.
+func RequiresSignature(now, base *Config) bool {
+	requires := func(cfg *Config) bool { return cfg != nil && cfg.Policy.RequireSignedCommits }
+	return requires(now) || requires(base)
 }
 
 type CheckCommitsResult struct {
@@ -286,6 +301,10 @@ func CheckCommits(in CheckCommitsInput) CheckCommitsResult {
 		if reFixupPrefix.MatchString(c.Subject) {
 			hardFail(c.SHA, "fixup!/squash!/amend! コミットは統合前にスカッシュする")
 		}
+		byBot := strings.Contains(c.AuthorEmail, "github-actions[bot]")
+		if RequiresSignature(cfg, in.BaseCfg) && !c.Signed && (!byBot || !c.IsGenuineRevert) {
+			hardFail(c.SHA, "署名が無い（policy.require_signed_commits）。git rebase --no-ff --gpg-sign origin/"+cfg.Trunk+" で付ける")
+		}
 		if c.IsGenuineRevert {
 			continue
 		}
@@ -294,7 +313,6 @@ func CheckCommits(in CheckCommitsInput) CheckCommitsResult {
 		checkCommitSize(cfg, c, issues, &res, needsHuman)
 		checkTestTampering(cfg, c, hardFail)
 		checkSensitivePaths(in, c, issues, needsHuman)
-		byBot := strings.Contains(c.AuthorEmail, "github-actions[bot]")
 		// A person is asked on an issue of this repository, and answers there.
 		if (!byBot && !cfg.IssuePatternRe.MatchString(c.Body)) || (needsPerson && len(issues) == 0) {
 			hardFail(c.SHA, "issue 参照（#123）が必要")

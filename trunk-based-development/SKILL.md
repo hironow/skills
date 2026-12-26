@@ -124,6 +124,8 @@ A person approves in one of two ways:
 
 **Test changes.** Deleting test files (`policy.test_paths`) or adding skip markers (`policy.skip_patterns`) requires `TBD-Test-Change: <reason>`. The daily audit lists those commits for human review.
 
+**Signed commits.** With `policy.require_signed_commits: true`, `tbd` refuses a commit without a signature; only the automatic revert needs none. It sees that a signature is there, not whose it is: GitHub shows that. `git config commit.gpgSign true` signs every new commit, and `git rebase --no-ff --gpg-sign origin/main` the ones that you have.
+
 ### Slicing large work
 
 - **Feature flags (`.tbd/flags`)** — one line per flag: `name type issue owner remove_by` (`release`, `ops`, `experiment`, `permission`). Release flags default to off and live at most `limits.release_flag_max_days` (14). Set `build.flag_modes: [default, all-off, all-on]` and honour `TBD_FLAGS` in code. Remove the flag, dead path, and registry line together once settled.
@@ -195,7 +197,7 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
    ```
    Defaults: `mode` auto-detects `queue` when the rulesets API succeeds (else `direct`); `runs-on` defaults to `ubuntu-latest`. `--light-runs-on` puts the jobs that only judge and push (`tbd-verify`, `land`, `reject` and the approval's re-run) on another runner: use it when a runner of `--runs-on` takes minutes to start, for example `ubuntu-slim`. `tbd init` writes `.tbd/config.yaml`, `.tbd/tbd.lock`, `.tbd/bin/{tbd,ensure-gh}`, `.tbd/{flags,quarantine,checkpoints.txt,badge.svg}`, `.githooks/{commit-msg,pre-push}`, `.github/workflows/tbd-*.yaml`, merges `.claude/settings.json` (no `jq` needed), and runs `tbd setup`.
 4. **Fit to the repository.**
-   - Edit `.tbd/config.yaml` (strict YAML, schema v1, RE2 regex arrays; unknown keys, duplicate keys, and invalid regexes fail with exit `2`): set `build.cmd`, `build.local_cmd`, optional `build.local_check`, `build.postland_cmd`, `build.skip_paths`, `build.include_paths`, `policy.sensitive_paths`, `postland_workflows` (workflows that must run after fast-forward; each needs `workflow_dispatch`), and `repo_files` (repository-owned scripts inside `.tbd/bin/`).
+   - Edit `.tbd/config.yaml` (strict YAML, schema v1, RE2 regex arrays; unknown keys, duplicate keys, and invalid regexes fail with exit `2`): set `build.cmd`, `build.local_cmd`, optional `build.local_check`, `build.postland_cmd`, `build.skip_paths`, `build.include_paths`, `policy.sensitive_paths`, `policy.require_signed_commits`, `postland_workflows` (workflows that must run after fast-forward; each needs `workflow_dispatch`), and `repo_files` (repository-owned scripts inside `.tbd/bin/`).
    - Add toolchain setup at the `TODO(tbd-setup)` markers in `tbd-queue.yaml` and `tbd-trunk.yaml`. In `tbd-queue.yaml` change only the `build` job. To check in parallel, add jobs like it, and name each in the `needs`, the `Every check passed` step and the `flaky` and `judged` outputs of `tbd-verify`.
    - Remove redundant legacy CI workflows (`git rm`) whose checks now run inside `tbd-queue`.
    - Put the badge line from the `tbd init` output in the root README, directly under its title. This is the default; leave it out only when the user says so.

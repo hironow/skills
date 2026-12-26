@@ -147,6 +147,7 @@
 | 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。 | 検査の結果, trunk | 積み直し |
 | 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。GitHub App を通したコメントは、本人のアカウントでも、その人が書いたと数えない。 |  |  |
 | 承認 | `approval` | queue | 承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。 | 変更, 承認できる人 |  |
+| 署名済みコミット必須 | `signedCommits` | queue | 人が作ったコミットは、署名が無ければ trunk に入れない設定。見るのは署名の有無だけで、誰の署名かは見ない。言葉は GitHub の規則に合わせた。 | trunk |  |
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
 | 取り下げ | `withdrawal` | queue | 反映の前に変更をやめること。tbd withdraw で列に印を付けるか、queue の枝を消す。印を付けた端末か、次に動く job が、列から外す。 | 変更, 反映, 列 |  |

@@ -24,6 +24,7 @@
 | 追い越し | `stale` | `trunk-based-development/assets/tbd/core/train.go` | `case c.Base != below.SHA:` |
 | 承認できる人 | `approver` | `trunk-based-development/assets/tbd/core/policy.go` | `func CanApprovePermission(` |
 | 承認 | `approval` | `trunk-based-development/assets/tbd/core/approval.go` | `func Approvals(` |
+| 署名済みコミット必須 | `signedCommits` | `trunk-based-development/assets/tbd/core/config.go` | `RequireSignedCommits bool` |
 | 待つ理由 | `waitReason` | `trunk-based-development/assets/tbd/core/queue.go` | `func ReasonToWait(` |
 | 反映 | `landing` | `trunk-based-development/assets/tbd/cmd_queue_land.go` | `func runQueueLand(` |
 | 取り下げ | `withdrawal` | `trunk-based-development/assets/tbd/core/train.go` | `func (l Line) Withdraw(` |

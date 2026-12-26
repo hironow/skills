@@ -373,6 +373,57 @@ func TestCheckCommitsOneRuleAtATime(t *testing.T) {
 	}
 }
 
+func TestCommitsWithoutASignature(t *testing.T) {
+	const missing = "git rebase --no-ff --gpg-sign origin/main"
+	requiring := func(set *bool) *Config {
+		return mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Policy: &RawPolicyConfig{RequireSignedCommits: set}})
+	}
+	silent, off, on := requiring(nil), requiring(new(false)), requiring(new(true))
+	for _, tc := range []struct {
+		name      string
+		now, base *Config
+		commit    CommitRecord
+		refused   bool
+	}{
+		{"the repository does not say anything", silent, silent, CommitRecord{}, false},
+		{"the repository does not ask for one", off, off, CommitRecord{}, false},
+		{"the repository asks for one", on, on, CommitRecord{}, true},
+		{"the change brings the setting", on, silent, CommitRecord{}, true},
+		{"the change takes the setting away", off, on, CommitRecord{}, true},
+		{"it has one", on, on, CommitRecord{Signed: true}, false},
+		{"a person reverts", on, on, CommitRecord{IsGenuineRevert: true}, true},
+		{"a person reverts with a signature", on, on, CommitRecord{IsGenuineRevert: true, Signed: true}, false},
+		{"tbd reverts", on, nil, CommitRecord{AuthorEmail: BotUserEmail, IsGenuineRevert: true}, false},
+		{"another commit in the name of the bot", on, on, CommitRecord{AuthorEmail: BotUserEmail}, true},
+	} {
+		tc.commit.SHA, tc.commit.Subject, tc.commit.Body, tc.commit.Parents = "abcdef1234567", "feat: x", "feat: x #1", []string{"p"}
+		got := CheckCommits(CheckCommitsInput{CurrentCfg: tc.now, BaseCfg: tc.base, Commits: []CommitRecord{tc.commit}})
+		if said := strings.Contains(strings.Join(got.Lines, "\n"), missing); (got.ExitCode == ExitViolation) != tc.refused || said != tc.refused {
+			t.Errorf("%s: exit %d, want it refused: %v\n%q", tc.name, got.ExitCode, tc.refused, got.Lines)
+		}
+	}
+}
+
+func TestHasSignature(t *testing.T) {
+	const header = "tree 1\nparent 2\nauthor a <a@example.com> 1 +0000\ncommitter a <a@example.com> 1 +0000\n"
+	const signature = " -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n"
+	for name, tc := range map[string]struct {
+		commit string
+		want   bool
+	}{
+		"none":                         {header + "\nfeat: x\n", false},
+		"one":                          {header + "gpgsig" + signature + "\nfeat: x\n", true},
+		"in a repository with SHA-256": {header + "gpgsig-sha256" + signature + "\nfeat: x\n", true},
+		"an empty one":                 {header + "gpgsig \n\nfeat: x\n", false},
+		"only in the message":          {header + "\nfeat: x\n\ngpgsig" + signature, false},
+		"another header":               {header + "gpgsigner x\n x gpgsig" + signature + "\nfeat: x\n", false},
+	} {
+		if got := HasSignature(tc.commit); got != tc.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
 func TestACommitThatNeedsAPersonNamesAnIssue(t *testing.T) {
 	const missing = "✗ abcdef1: issue 参照（#123）が必要"
 	cfg := mustCompile(t, RawConfig{SchemaVersion: intPtr(1), Limits: &RawLimitsConfig{MaxLines: intPtr(10)}})

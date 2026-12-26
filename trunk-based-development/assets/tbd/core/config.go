@@ -54,6 +54,8 @@ type RawPolicyConfig struct {
 	SkipPatterns   []string `yaml:"skip_patterns"`
 	SensitivePaths []string `yaml:"sensitive_paths"`
 	AgentLogins    []string `yaml:"agent_logins"`
+
+	RequireSignedCommits *bool `yaml:"require_signed_commits"`
 }
 
 type Config struct {
@@ -110,6 +112,8 @@ type PolicyConfig struct {
 	SkipPatterns   []string
 	SensitivePaths []string
 	AgentLogins    []string
+
+	RequireSignedCommits bool
 }
 
 const (
@@ -344,6 +348,9 @@ func applyPolicyConfig(cfg *Config, p *RawPolicyConfig) error {
 		}
 		if p.AgentLogins != nil {
 			cfg.Policy.AgentLogins = cloneStrings(p.AgentLogins)
+		}
+		if p.RequireSignedCommits != nil {
+			cfg.Policy.RequireSignedCommits = *p.RequireSignedCommits
 		}
 	}
 	if cfg.Policy.IssuePattern == "" {

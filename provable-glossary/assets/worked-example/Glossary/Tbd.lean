@@ -11,7 +11,7 @@ namespace Glossary.Tbd
 inductive Term where
   | trunk | change | changeNumber | line | checkResult | stale | approval | waitReason | landing
   | freeze | urgent | designation | approver | withdrawal | trunkRed | mergeTrain | stickyApproval
-  | restack | returnToAuthor
+  | restack | returnToAuthor | signedCommits
   deriving DecidableEq, Repr
 
 inductive Ctx where
@@ -48,6 +48,9 @@ def terms : List (Entry Term Ctx) := [
   { id := approval, label := "承認", context := .queue,
     gloss := "承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。",
     defDeps := [change, approver], anchors := [tbd "core/approval.go" "func Approvals("] },
+  { id := signedCommits, label := "署名済みコミット必須", context := .queue,
+    gloss := "人が作ったコミットは、署名が無ければ trunk に入れない設定。見るのは署名の有無だけで、誰の署名かは見ない。言葉は GitHub の規則に合わせた。",
+    defDeps := [trunk], anchors := [tbd "core/config.go" "RequireSignedCommits bool"] },
   { id := waitReason, label := "待つ理由", context := .queue,
     gloss := "tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。",
     defDeps := [checkResult, approval], anchors := [tbd "core/queue.go" "func ReasonToWait("] },

@@ -266,6 +266,56 @@ build:
 	}
 }
 
+// signsWith makes git sign with a program that needs no key.
+func signsWith(t *testing.T, repo, program string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "sign")
+	writeFile(t, path, "#!/bin/sh\n"+program+"\n", 0o755)
+	runGitOut(t, repo, "config", "gpg.program", filepath.ToSlash(path))
+}
+
+// signedCommits is a config of a repository that requires signed commits.
+const signedCommits = "schema_version: 1\npolicy:\n  require_signed_commits: true\n"
+
+const signing = `cat >/dev/null; echo '[GNUPG:] SIG_CREATED ' >&2; echo a signature`
+
+func TestCheckCommitsAsksForASignature(t *testing.T) {
+	t.Parallel()
+	r := newRevertRepo(t)
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", "origin/main")
+	r.commit(t, configRelPath, signedCommits, "chore: sign commits #1")
+	runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:main")
+	signsWith(t, r.dir, signing)
+	const refused = core.ExitViolation
+	for _, tc := range []struct {
+		name string
+		make []string
+		want int
+	}{
+		{"a commit", []string{"commit", "--allow-empty", "-m", "feat: x #2"}, refused},
+		{"a signed commit", []string{"commit", "--allow-empty", "--gpg-sign", "-m", "feat: x #2"}, core.ExitOK},
+		{"a person reverts", []string{"revert", "--no-edit", r.app}, refused},
+		{"a person reverts and signs", []string{"revert", "--no-edit", "--gpg-sign", r.app}, core.ExitOK},
+		{"tbd reverts", []string{"-c", "user.email=" + core.BotUserEmail, "revert", "--no-edit", r.app}, core.ExitOK},
+	} {
+		runGitOut(t, r.dir, "checkout", "--quiet", "--detach", "origin/main")
+		runGitOut(t, r.dir, tc.make...)
+		code, out, errOut := r.tbd(t, "check-commits", "origin/main..HEAD")
+		if code != tc.want {
+			t.Errorf("%s: exit %d, want %d\n%s%s", tc.name, code, tc.want, out, errOut)
+		}
+		if code != refused {
+			continue
+		}
+		_, command, _ := strings.Cut(out, "git ")
+		command, _, _ = strings.Cut(command, " で")
+		runGitOut(t, r.dir, strings.Fields(command)...)
+		if code, out, errOut := r.tbd(t, "check-commits", "origin/main..HEAD"); code != core.ExitOK {
+			t.Errorf("%s: exit %d after git %s\n%s%s", tc.name, code, command, out, errOut)
+		}
+	}
+}
+
 var auditGH = newFakeGH("audit", func(c ghCall) {
 	var method, endpoint string
 	hasInput := false
