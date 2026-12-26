@@ -189,6 +189,10 @@
 | 反例あり | 赤の印が読めない時に、赤でないとみなして検査を進めても、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_green.onlyFixesPassInRed` |
 | 証明済み | 赤の印が読めない時は結果なしで終えるなら、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint + TLC 全状態: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesPassInRed` |
 | 反例あり | 赤の印を検査の時にだけ読んでも、赤の間に反映されるのは直しだけである | 赤, 反映 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesLandInRed` |
+| 反例あり | 新しい版の列が、前の版が出した変更も引き継いでも、反映された変更を取り下げとみなすことはない | 列, 取り下げ, 反映 | Quint 反例: `Spec/tbd_line_move.qnt` `take_over.landedIsNotWithdrawn` |
+| 反例あり | 新しい版が最初に列へ書く時に前の版の列を閉じても、trunk にある版の job は、いつも自分の列に書ける | 列, trunk | Quint 反例: `Spec/tbd_line_move.qnt` `retire_first.trunkCanUseItsLine` |
+| 証明済み | 新しい版の列が番号と凍結だけを引き継ぐなら、反映された変更を取り下げとみなすことはない | 列, 取り下げ, 反映 | Quint + TLC 全状態: `Spec/tbd_line_move.qnt` `numbers_only.landedIsNotWithdrawn` |
+| 証明済み | trunk が新しい版になってから前の版の列を閉じるなら、trunk にある版の job は、いつも自分の列に書ける | 列, trunk | Quint + TLC 全状態: `Spec/tbd_line_move.qnt` `numbers_only.trunkCanUseItsLine` |
 | 反例あり | land の job が凍結を読んでから trunk を進めるなら、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `read_then_push.onlyDesignatedLands` |
 | 反例あり | 指定を SHA でなく変更に付けても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 追い越し | Quint 反例: `Spec/tbd_freeze.qnt` `bound_to_change.onlyDesignatedLands` |
 | 反例あり | 前の凍結での指定が次の凍結に残っても、凍結中に入るのは、その凍結で指定した SHA だけである | 凍結, 指定, 特急 | Quint 反例: `Spec/tbd_freeze.qnt` `designation_outlives_freeze.onlyDesignatedLands` |

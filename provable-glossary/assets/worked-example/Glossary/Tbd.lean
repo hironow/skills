@@ -107,6 +107,7 @@ def frozen (main invariant : String) : QuintRef := { file := "Spec/tbd_freeze.qn
 def withdrawn (main invariant : String) : QuintRef := { file := "Spec/tbd_withdraw.qnt", main, invariant }
 def mergeTrainSpec (main invariant : String) : QuintRef := { file := "Spec/tbd_merge_train.qnt", main, invariant }
 def sticky (main invariant : String) : QuintRef := { file := "Spec/tbd_sticky_approval.qnt", main, invariant }
+def lineMove (main invariant : String) : QuintRef := { file := "Spec/tbd_line_move.qnt", main, invariant }
 def red (main invariant : String) : QuintRef := { file := "Spec/tbd_red.qnt", main, invariant }
 
 def claims : List (Claim Term) := [
@@ -218,6 +219,19 @@ def claims : List (Claim Term) := [
   { about := [trunkRed, landing],
     statement := "赤の印を検査の時にだけ読んでも、赤の間に反映されるのは直しだけである",
     verdict := .counterexample, evidence := .violated (red "unread_is_no_result" "onlyFixesLandInRed") },
+  -- 列の引っ越し
+  { about := [line, withdrawal, landing],
+    statement := "新しい版の列が、前の版が出した変更も引き継いでも、反映された変更を取り下げとみなすことはない",
+    verdict := .counterexample, evidence := .violated (lineMove "take_over" "landedIsNotWithdrawn") },
+  { about := [line, trunk],
+    statement := "新しい版が最初に列へ書く時に前の版の列を閉じても、trunk にある版の job は、いつも自分の列に書ける",
+    verdict := .counterexample, evidence := .violated (lineMove "retire_first" "trunkCanUseItsLine") },
+  { about := [line, withdrawal, landing],
+    statement := "新しい版の列が番号と凍結だけを引き継ぐなら、反映された変更を取り下げとみなすことはない",
+    verdict := .proved, evidence := .holds (lineMove "numbers_only" "landedIsNotWithdrawn") },
+  { about := [line, trunk],
+    statement := "trunk が新しい版になってから前の版の列を閉じるなら、trunk にある版の job は、いつも自分の列に書ける",
+    verdict := .proved, evidence := .holds (lineMove "numbers_only" "trunkCanUseItsLine") },
   -- 凍結と特急
   { about := [freeze, designation, landing],
     statement := "land の job が凍結を読んでから trunk を進めるなら、凍結中に入るのは指定した SHA だけである",

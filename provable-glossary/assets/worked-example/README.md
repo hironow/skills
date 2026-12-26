@@ -158,6 +158,7 @@ Quint は bunx がその版を取得して実行するので、導入は要ら�
 | `Spec/tbd_order.qnt` | TBD: 列の順番と、承認の取り直し |
 | `Spec/tbd_wait.qnt` | TBD: 検査の結果と承認を待つ理由 |
 | `Spec/tbd_freeze.qnt` | TBD: 凍結と特急 |
+| `Spec/tbd_line_move.qnt` | TBD: 版上げで列の置き場所が変わる間のこと |
 | `Spec/tbd_withdraw.qnt` | TBD: 取り下げた変更が入らないか |
 | `Spec/tbd_merge_train.qnt` | TBD: 積んで同時に検査する変更の並び (merge train) |
 | `Spec/tbd_sticky_approval.qnt` | TBD: 出し直しても使える承認 (sticky approval) |
