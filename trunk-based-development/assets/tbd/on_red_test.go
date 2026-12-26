@@ -59,3 +59,47 @@ func TestOnRedNoResultOnlyTellsPeople(t *testing.T) {
 		t.Errorf("exit %d for an unknown argument, want %d", code, core.ExitConfigError)
 	}
 }
+
+func TestOnRedTellsWhenTheCheckOfTheRevertDidNotStart(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	for _, tc := range []struct {
+		name, mode string
+		refused    bool
+		code       int
+		says, not  string
+	}{
+		{name: "in the queue", mode: "queue", says: "検証が通れば trunk に入る", not: "gh workflow run"},
+		{name: "in the queue, and no check started", mode: "queue", refused: true, code: core.ExitViolation, says: "`gh workflow run tbd-queue.yaml --ref queue/revert-", not: "検証が通れば trunk に入る"},
+		{name: "on the trunk", mode: "direct", says: "再検証を起動した", not: "gh workflow run"},
+		{name: "on the trunk, and no check started", mode: "direct", refused: true, code: core.ExitViolation, says: "`gh workflow run tbd-trunk.yaml --ref main`", not: "再検証を起動した"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh)
+			writeFile(t, filepath.Join(filepath.Dir(r.calls), "red"), `[{"number":2}]`, 0o600)
+			if tc.refused {
+				writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-dispatch"), "", 0o600)
+			}
+			writeFile(t, filepath.Join(r.dir, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: "+tc.mode+"\n", 0o644)
+			writeFile(t, filepath.Join(r.dir, "red.txt"), "x\n", 0o644)
+			runGitOut(t, r.dir, "add", ".")
+			runGitOut(t, r.dir, "commit", "-m", "feat: turns the trunk red #2")
+			red := headOf(t, r.dir)
+			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+			r.env["GITHUB_REF_NAME"], r.env["GITHUB_SHA"], r.env["BEFORE"] = "main", red, r.base
+
+			code, out, errOut := r.tbd(t, "on-red")
+			if code != tc.code {
+				t.Errorf("exit %d, want %d\nout=%s\nerr=%s", code, tc.code, out, errOut)
+			}
+			if posted := r.bodies(t); !strings.Contains(posted, tc.says) || strings.Contains(posted, tc.not) {
+				t.Errorf("posted %s, want %q and not %q", posted, tc.says, tc.not)
+			}
+			branch := map[string]string{"queue": "refs/heads/queue/revert-*", "direct": "refs/heads/main"}[tc.mode]
+			if got := runGitOut(t, r.bare, "log", "-1", "--format=%s", strings.Fields(runGitOut(t, r.dir, "ls-remote", "origin", branch))[0]); !strings.HasPrefix(got, "Revert "+red[:7]) {
+				t.Errorf("%s has %q, want the revert", branch, got)
+			}
+		})
+	}
+}

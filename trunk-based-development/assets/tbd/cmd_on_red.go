@@ -201,7 +201,10 @@ func publishAutoRevert(root, slug, rev string, cfg *core.Config, gh *ghClient, c
 			comment("⚠️ revert を queue に出せなかった。build cop が手動対応すること")
 			return core.ExitViolation
 		}
-		_ = gh.dispatchWorkflow(slug, "tbd-queue.yaml", ref)
+		if err := gh.dispatchWorkflow(slug, "tbd-queue.yaml", ref); err != nil {
+			comment(fmt.Sprintf("⚠️ 自動 revert `%s`（%d commits）を queue に出したが、検証を起動できなかった（%v）。このままでは trunk に入らない。人が `gh workflow run tbd-queue.yaml --ref %s` で起動する", revShort, count, err, ref))
+			return core.ExitViolation
+		}
 		comment(fmt.Sprintf("↩️ 自動 revert `%s`（%d commits）を queue に出した（`%s`）。検証が通れば trunk に入る。作者はローカルで直して出し直す", revShort, count, ref))
 		return core.ExitOK
 	}
@@ -221,8 +224,12 @@ func publishAutoRevert(root, slug, rev string, cfg *core.Config, gh *ghClient, c
 		comment("⚠️ 自動 revert の push に失敗。build cop が手動対応すること")
 		return core.ExitViolation
 	}
-	_ = gh.dispatchWorkflow(slug, "tbd-trunk.yaml", cfg.Trunk)
 	finalHead, _ := gitRevParse(root, "HEAD")
-	comment(fmt.Sprintf("↩️ 自動 revert: `%s`（%d commits）。再検証を起動した。作者はローカルで直して再 push する", finalHead[:min(7, len(finalHead))], count))
+	revShort = finalHead[:min(7, len(finalHead))]
+	if err := gh.dispatchWorkflow(slug, trunkCheck, cfg.Trunk); err != nil {
+		comment(fmt.Sprintf("⚠️ 自動 revert: `%s`（%d commits）を trunk に入れたが、緑に戻ったかの検証を起動できなかった（%v）。人が `gh workflow run %s --ref %s` で起動する", revShort, count, err, trunkCheck, cfg.Trunk))
+		return core.ExitViolation
+	}
+	comment(fmt.Sprintf("↩️ 自動 revert: `%s`（%d commits）。再検証を起動した。作者はローカルで直して再 push する", revShort, count))
 	return core.ExitOK
 }
