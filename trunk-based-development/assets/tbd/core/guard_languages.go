@@ -21,7 +21,7 @@ const (
 	patOnlyReads      = `(?:\b(?:open|readFile(?:Sync)?|readdir(?:Sync)?|File\.read|file_get_contents|listdir|exists(?:Sync)?|isfile|isdir|stat(?:Sync)?|getmtime|getsize) *\( *` +
 		patText + ` *(?:, *(?:encoding *= *)?["'](?:rb?|rt|(?i:utf-?8))["'] *)*\)|\b(?:Path|Bun\.file)\( *` + patText + ` *\)\.(?:read_text|read_bytes|exists|is_file|is_dir|stat|text|json)\b)`
 	patCallText    = "(?:" + patText + "|`(?:[^`\\\\]|\\\\.)*`)"
-	patProgramCall = `(?:\bsubprocess\.\w+|\bos\.(?:system|popen|exec\w*)|(?:^|[^-\w])(?:run|call|check_call|check_output|create_subprocess_exec|create_subprocess_shell|system|popen|Popen|shell_exec|passthru|exec|execSync|execFile|execFileSync|spawn|spawnSync|chdir))` +
+	patProgramCall = `(?:\bsubprocess\.\w+|\bos\.(?:system|popen|exec\w*)|(?:^|[^-\w])(?:run|call|check_call|check_output|create_subprocess_exec|create_subprocess_shell|system|popen|Popen|shell_exec|passthru|exec|execSync|execFile|execFileSync|spawn|spawnSync|chdir|(?i:do *(?:shell *)?script)))` +
 		`[\s(*]*((?:` + patCallText + `\s*,\s*)?\[\s*` + patCallText + `(?:\s*,\s*(?:` + patCallText + `|[A-Za-z_][\w.]*))*|` + patCallText + `(?:\s*,\s*` + patCallText + `)*)`
 	patCallItem     = patCallText + `|[A-Za-z_][\w.]*`
 	patCallEnd      = `^\s*(?:(\)|\]\s*[,)]|,\s*(?:\w+\s*=|[{()]|function\b|async\b))|[;\n}]|$)`

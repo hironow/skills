@@ -264,6 +264,11 @@ func TestDecideGuardKeepsSearchingCodeThatCanRunAText(t *testing.T) {
 		{`bun run helper 'git merge x'`, DecisionBlock},
 		{`php -r 'echo "git merge x";'`, DecisionBlock},
 		{`osascript -e 'do shell script "git merge x"'`, DecisionBlock},
+		{`osascript -e 'do shell script "rm .githooks/pre-push"'`, DecisionAsk},
+		{`osascript -e 'do shell script "rm .git" & "hooks/pre-push"'`, DecisionAsk},
+		{`osascript -e 'tell application "Terminal" to do script "rm .githooks/pre-push"'`, DecisionAsk},
+		{`osascript -l JavaScript -e 'Application("Terminal").doScript("rm .githooks/pre-push")'`, DecisionAsk},
+		{`osascript -e 'do shell script "ls .githooks"'`, DecisionAllow},
 
 		{"ruby -e '`git merge x`'", DecisionBlock},
 		{`ruby -e 'puts %x(git merge x)'`, DecisionBlock},
