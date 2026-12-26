@@ -38,9 +38,9 @@ func sweepContext() (context.Context, context.CancelFunc) {
 }
 
 type wiredTarget struct {
-	lang   Language
-	runner TestRunner
-	files  []SourceFile
+	lang    Language
+	runner  TestRunner
+	sources func(dir string) ([]SourceFile, error)
 }
 
 // realMain is the wiring: it reads the flags, selects the language's pure core
@@ -106,7 +106,12 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return exitToolError
 	}
 	pkgDir := filepath.Join(moduleDir, *pkg)
-	wired, err := wireTarget(*langFlag, moduleDir, pkgDir, *pkg, *testsPath, *goBin, *bunBin, *uvBin, *pyBin, scrub, maxMemory)
+	wired, err := wireTarget(*langFlag, moduleDir, *pkg, *testsPath, *goBin, *bunBin, *uvBin, *pyBin, scrub, maxMemory)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "mutation-sweep: %v\n", err)
+		return exitToolError
+	}
+	files, err := wired.sources(pkgDir)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "mutation-sweep: %v\n", err)
 		return exitToolError
@@ -134,21 +139,17 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := sweepContext()
 	defer stop()
 	start := time.Now()
-	code := sweep.Run(ctx, wired.files, expected)
+	code := sweep.Run(ctx, files, expected)
 	_, _ = fmt.Fprintf(stdout, "mutation sweep took %s\n", time.Since(start).Round(time.Second))
 	return code
 }
 
-func wireTarget(langName, moduleDir, pkgDir, pkg, testsPath, goBin, bunBin, uvBin, pyBin string, scrub []string, maxMemory int64) (wiredTarget, error) {
+func wireTarget(langName, moduleDir, pkg, testsPath, goBin, bunBin, uvBin, pyBin string, scrub []string, maxMemory int64) (wiredTarget, error) {
 	env := os.Environ()
 	switch langName {
 	case "go":
 		if goBin == "" {
 			return wiredTarget{}, errors.New("-go is required")
-		}
-		files, err := SourceFiles(pkgDir)
-		if err != nil {
-			return wiredTarget{}, err
 		}
 		importPath, name, err := goPackageOf(goBin, moduleDir, pkg, childEnvironment(env, scrub))
 		if err != nil {
@@ -160,33 +161,25 @@ func wireTarget(langName, moduleDir, pkgDir, pkg, testsPath, goBin, bunBin, uvBi
 				Go: goBin, Dir: moduleDir, Package: pkg, Env: env, Scrub: scrub, Timeout: runLimit,
 				MemoryCap: maxMemory, ImportPath: importPath, Name: name,
 			},
-			files: files,
+			sources: SourceFiles,
 		}, nil
 	case "ts", "typescript", "js", "javascript":
 		if bunBin == "" {
 			return wiredTarget{}, errors.New("-bun is required for -lang " + langName)
 		}
-		files, err := TSSourceFiles(pkgDir)
-		if err != nil {
-			return wiredTarget{}, err
-		}
 		return wiredTarget{
-			lang:   TSLanguage(),
-			runner: BunTest{Bun: bunBin, Dir: moduleDir, Package: pkg, TestTarget: testsPath, Env: env, Scrub: scrub, Timeout: runLimit, MemoryCap: maxMemory},
-			files:  files,
+			lang:    TSLanguage(),
+			runner:  BunTest{Bun: bunBin, Dir: moduleDir, Package: pkg, TestTarget: testsPath, Env: env, Scrub: scrub, Timeout: runLimit, MemoryCap: maxMemory},
+			sources: TSSourceFiles,
 		}, nil
 	case "python", "py":
 		if uvBin == "" && pyBin == "" {
 			return wiredTarget{}, errors.New("-uv or -python is required for -lang " + langName)
 		}
-		files, err := PythonSourceFiles(pkgDir)
-		if err != nil {
-			return wiredTarget{}, err
-		}
 		return wiredTarget{
-			lang:   PythonLanguage(),
-			runner: Pytest{UV: uvBin, Python: pyBin, Dir: moduleDir, Package: pkg, TestDir: testsPath, Env: env, Scrub: scrub, Timeout: runLimit, MemoryCap: maxMemory},
-			files:  files,
+			lang:    PythonLanguage(),
+			runner:  Pytest{UV: uvBin, Python: pyBin, Dir: moduleDir, Package: pkg, TestDir: testsPath, Env: env, Scrub: scrub, Timeout: runLimit, MemoryCap: maxMemory},
+			sources: PythonSourceFiles,
 		}, nil
 	default:
 		return wiredTarget{}, fmt.Errorf("unsupported -lang %q (want go, ts, js, or python)", langName)
