@@ -350,6 +350,8 @@ func TestDecideGuardAsksAboutCodeThatIsNestedTooDeep(t *testing.T) {
 		{nested(maxNesting, "rm .githooks/pre-push"), DecisionAsk},
 		{nested(maxNesting, "git push --force"), DecisionBlock},
 		{nested(maxNesting, "ls"), DecisionAllow},
+		{strings.Repeat("fd -x ", maxCodeDepth) + "ls; ls .githooks", DecisionAllow},
+		{strings.Repeat("fd -x ", maxCodeDepth+1) + "ls; ls .githooks", DecisionAsk},
 	})
 }
 
@@ -513,6 +515,7 @@ func TestDecideGuardKnowsEachDirectoryThatACommandMayRunIn(t *testing.T) {
 		{`cd .githooks; ls; cd /tmp; ls; cd -; rm pre-push`, DecisionAsk},
 		{`for d in a .githooks b; do cd "/repo/$d"; done; rm pre-push`, DecisionAsk},
 		{`cd .githooks; [ -d a ] && cd /tmp; cp /tmp/x pre-push`, DecisionAsk},
+		{`[ -d a ] && cd .githooks && [ -d b ] && exit; rm pre-push`, DecisionAsk},
 
 		{`cd /tmp/a || exit 1; rm x; ls .githooks`, DecisionAllow},
 		{`cd /tmp/a || { echo no; exit 1; }; rm x; ls .githooks`, DecisionAllow},
@@ -671,6 +674,9 @@ func TestDecideGuardAsksWhenItCannotReadToTheEnd(t *testing.T) {
 		deep = "eval " + quoteWord(deep)
 	}
 	loop := "for f in --force" + numberedWords(300)
+	pairs := func(a, b int) string {
+		return fmt.Sprintf(`for a in {1..%d}; do for b in {1..%d}; do git "x$a$b"; done; done`, a, b)
+	}
 	for _, tc := range []struct {
 		name, command string
 		want          GuardDecisionKind
@@ -679,11 +685,14 @@ func TestDecideGuardAsksWhenItCannotReadToTheEnd(t *testing.T) {
 		{"line too long", ": " + strings.Repeat("a", maxGuardLineBytes) + `; f=--force; g"i"t push origin "x" $f`, DecisionAsk},
 		{"too many words", "set -- " + strings.Repeat("a ", 8000) + "\n" + strings.Repeat("git add \"$@\"\n", 400) + `f=--force; git push origin "x" $f`, DecisionAsk},
 		{"code too deep", deep, DecisionAsk},
+		{"too many combinations", pairs(33, 32), DecisionAsk},
 		{"pattern for a guard rail in a text too long", strings.Repeat("echo hello\n", 8000) + "rm .githook[s]/pre-push", DecisionAsk},
 		{"long value", `f="--force` + strings.Repeat(" ", 5000) + `"; git push origin "x" $f`, DecisionBlock},
 		{"many values", loop + `; do git push origin "x" $f; done`, DecisionBlock},
 		{"command behind endless calls", `f() { f() { [ -d "$1a" ] && f "$1a"; rm "$1"; }; f x; }; f x; git "${o[@]}" push --force origin x`, DecisionBlock},
 
+		{"as many combinations as it reads", pairs(32, 32), DecisionAllow},
+		{"too many combinations without a command", "for a in {1..33}; do for b in {1..32}; do > \"$a$b\"; done; done", DecisionAllow},
 		{"long text without git", strings.Repeat("echo hello\n", 8000), DecisionAllow},
 		{"pattern for other files in a text too long", strings.Repeat("echo hello\n", 8000) + "rm docs/*", DecisionAllow},
 		{"long message", `B="` + strings.Repeat("why. ", 1500) + `"; gh issue create --body "$B"`, DecisionAllow},
@@ -819,6 +828,7 @@ func TestDecideGuardReadsAnUnfinishedCommand(t *testing.T) {
 		{"tar f", DecisionAllow},
 		{"parallel", DecisionAllow},
 		{"printf -v", DecisionAllow},
+		{"printf", DecisionAllow},
 		{"cat << EOF", DecisionAllow},
 		{"cat << 'EOF'", DecisionAllow},
 		{"cp docs/a -t", DecisionAllow},

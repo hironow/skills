@@ -109,6 +109,7 @@ func TestDecideGuardReadsRareSyntax(t *testing.T) {
 		{`a=($(cat x)); rm "/tmp/x/${a[@]}"; ls .githooks`, DecisionAsk},
 		{`D=$(mktemp docs/XXXX); rm -rf "$D"; ls .githooks`, DecisionAsk},
 		{`d=.githooks; for d in $(ls); do :; done; rm "$d/pre-push"`, DecisionAsk},
+		{"bash <<E\n./x\nE\nls .githooks", DecisionAsk},
 
 		{`d=$(echo x); rm "$d.githooks/pre-push"`, DecisionAllow},
 		{"bash <<-E\n\tcat <<X\n\tsee .githooks\n\tX\n\tE", DecisionAllow},
@@ -119,5 +120,6 @@ func TestDecideGuardReadsRareSyntax(t *testing.T) {
 		{`declare +r d=.githooks; d=docs; rm "$d/a"; ls .githooks`, DecisionAllow},
 		{`f() { rm "$1"; }; declare -x a=b; node a.js; ls .githooks`, DecisionAllow},
 		{"a=x; bash <<-E\n\tcat <<X\n\tsee .githooks $a\n\tX\n\tE", DecisionAllow},
+		{"a=; bash <<-E\n\tls$a\t.githooks\n\tE", DecisionAllow},
 	})
 }

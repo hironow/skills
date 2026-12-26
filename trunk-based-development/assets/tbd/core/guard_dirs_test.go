@@ -41,6 +41,7 @@ func TestDecideGuardKnowsThatADirectoryCanBeMissing(t *testing.T) {
 		{`cd /tmp; cd "$x"; cd /none; cd -; rm a; ls .githooks`, DecisionAsk},
 		{`cd "$x"; pushd /none; popd; rm a; ls .githooks`, DecisionAsk},
 
+		{`cd /tmp; cd /; cd /none; cd -; rm a; ls /repo/.githooks`, DecisionAllow},
 		{`cd .githooks; cd /none; cd /tmp; rm pre-push`, DecisionAllow},
 		{`cd .githooks; cd ..; rm notes.txt`, DecisionAllow},
 		{`cd .githooks; cd /none && rm pre-push`, DecisionAllow},

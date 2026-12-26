@@ -1,8 +1,12 @@
 package core
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFormatPrintf(t *testing.T) {
+	full := strings.Repeat("a", maxGuardTotalBytes)
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -13,9 +17,10 @@ func TestFormatPrintf(t *testing.T) {
 		{[]string{`%s\n`, "a", "b"}, "a\nb\n"},
 		{[]string{"%s-%s ", "a", "b", "c"}, "a-b c- "},
 		{[]string{"%b%%", `a\tb`}, "a\tb%"},
+		{[]string{"%s", full, "b", "c"}, full + "b"},
 	} {
 		if got := formatPrintf(tc.args); got != tc.want {
-			t.Errorf("formatPrintf(%q) = %q, want %q", tc.args, got, tc.want)
+			t.Errorf("formatPrintf(%.99q) = %.99q, want %.99q", tc.args, got, tc.want)
 		}
 	}
 }

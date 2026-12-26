@@ -16,6 +16,8 @@ func TestDecideGuardKnowsTheVariablesOfTheEnvironment(t *testing.T) {
 		{`BUILD=build; rm -rf "${BUILD:?}"/*; ls .githooks`, DecisionAllow},
 		{`BUILD=build; rm -rf "${BUILD:?missing}/x"; ls .githooks`, DecisionAllow},
 		{`EPOCHX=docs; rm "$EPOCHX/a"; ls .githooks`, DecisionAllow},
+		{`x=docs; rm "${x-a}/a"; ls .githooks`, DecisionAllow},
+		{`x=docs; rm "${x:-a}/a"; ls .githooks`, DecisionAllow},
 
 		{`cp x "$HOME/repo/.githooks/pre-push"`, DecisionAsk},
 		{`HOME=.githooks; rm "$HOME/pre-push"`, DecisionAsk},
@@ -30,6 +32,9 @@ func TestDecideGuardKnowsTheVariablesOfTheEnvironment(t *testing.T) {
 		{`rm -rf "${BUILD:?}"/*; ls .githooks`, DecisionAsk},
 		{`BUILD=.githooks; rm -rf "${BUILD:?}"/*`, DecisionAsk},
 		{`EPOCHSECONDS=docs; rm "$EPOCHSECONDS/a"; ls .githooks`, DecisionAsk},
+		{`BASHPID=docs; rm "$BASHPID/a"; ls .githooks`, DecisionAsk},
+		{`rm "${OLDPWD:-docs}/a"; ls .githooks`, DecisionAsk},
+		{`x=docs; rm "${x+a}/a"; ls .githooks`, DecisionAsk},
 		{`EPOCHREALTIME=docs; rm "$EPOCHREALTIME/a"; ls .githooks`, DecisionAsk},
 	})
 }
