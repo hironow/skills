@@ -110,7 +110,14 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 	if !s.spend(len(code)) {
 		return
 	}
-	code, runsPrograms := s.judgePrograms(name, s.withRealNames(s.withPlainQuotes(name, code)))
+	code = s.withRealNames(s.withPlainQuotes(name, code))
+	runsPrograms := false
+	if quiet, isQuiet := s.readQuietCode(name, args, s.ownInputs); isQuiet {
+		s.editedTexts = append(s.editedTexts, quiet.texts...)
+	} else {
+		s.editedTexts = append(s.editedTexts, strings.Split(withLineBreaks(code), "\n")...)
+		code, runsPrograms = s.judgePrograms(name, code)
+	}
 	if !namesGuardDir(code) {
 		return
 	}

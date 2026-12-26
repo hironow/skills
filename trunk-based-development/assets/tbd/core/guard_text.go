@@ -38,6 +38,7 @@ type spelledCommand struct {
 	args     []Word
 	files    []Word
 	texts    []byteRange
+	inCode   []string
 	assigned []Word
 	pipeline int
 	isLoud   bool
@@ -89,19 +90,21 @@ func (s *evalState) linesToSearch(sc ScriptFacts) []string {
 	return lines
 }
 
-// silentEdits returns the new texts of each sed that does nothing with them.
+// silentEdits returns the new texts of each sed, and the texts in each quiet code,
+// that do nothing.
 func (t scriptText) silentEdits() map[string]bool {
 	silent := map[string]bool{}
 	for _, c := range t.commands {
-		if c.name != "sed" {
-			continue
-		}
-		for _, script := range sedScripts(c.args) {
-			texts, _, _ := sedEdits(script)
-			for _, text := range texts {
-				before, isKnown := silent[text]
-				silent[text] = t.isSilent(c) && (before || !isKnown)
+		edits := c.inCode
+		if c.name == "sed" {
+			for _, script := range sedScripts(c.args) {
+				texts, _, _ := sedEdits(script)
+				edits = append(edits, texts...)
 			}
+		}
+		for _, text := range edits {
+			before, isKnown := silent[text]
+			silent[text] = t.isSilent(c) && (before || !isKnown)
 		}
 	}
 	return silent
@@ -369,6 +372,7 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 	switch {
 	case runsText || ev.Words[idx].HasExpansion || strings.ContainsAny(ev.Words[idx].Value, `/\\`) || setsDefault(c.args):
 		c.isLoud = true
+		c.files = append(c.files, ev.Words[idx])
 	case len(s.functions[c.name]) > 0:
 		c.isCall, c.isHeld = true, true
 		c.texts = quotedRanges(c.args)
@@ -391,8 +395,8 @@ func (s *evalState) spellCommand(ev ScriptEvent, at place) spelledCommand {
 		command, _ := xargsCommand(c.args)
 		c.isLoud, c.texts = !s.runsNoCode(command), quotedRanges(c.args)
 	default:
-		c.isLoud = !isQuiet(c.name, c.args)
 		c.texts = quotedRanges(c.args)
+		s.spellProgram(&c, ev.Redirects)
 	}
 	for _, r := range ev.Redirects {
 		c.texts = append(c.texts, r.at)

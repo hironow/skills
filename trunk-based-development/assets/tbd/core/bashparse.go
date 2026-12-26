@@ -792,7 +792,7 @@ func (b *astBuilder) convertRedirects(redirs []*syntax.Redirect) []Redirect {
 		isOther := r.N != nil && r.N.Value != "0"
 		switch r.Op {
 		case syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.RdrAll, syntax.AppAll, syntax.RdrInOut:
-			if isOverwriteMark(r.Word) {
+			if isOverwriteMark(r.Word) || r.Op == syntax.RdrInOut && !isOther {
 				b.hasUnseenCode = true
 			}
 			out = append(out, Redirect{Target: target, IsWrite: true, appends: r.Op == syntax.AppOut || r.Op == syntax.AppAll, isErrorOutput: r.N != nil && r.N.Value != "1"})
