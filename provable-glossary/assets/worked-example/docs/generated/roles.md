@@ -88,6 +88,8 @@
 | 反例あり | 赤の印が読めない時に、赤でないとみなして検査を進めても、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_green.onlyFixesPassInRed` |
 | 証明済み | 赤の印が読めない時は結果なしで終えるなら、赤の間に合格するのは直しだけである | 赤, 検査の結果 | Quint + TLC 全状態: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesPassInRed` |
 | 反例あり | 赤の印を検査の時にだけ読んでも、赤の間に反映されるのは直しだけである | 赤, 反映 | Quint 反例: `Spec/tbd_red.qnt` `unread_is_no_result.onlyFixesLandInRed` |
+| 反例あり | 新しい版が、最初に列へ書く時に凍結を写すだけでも、trunk が新しい版になった後は、列にある一番新しい凍結の命令に従う | 列, 凍結, trunk | Quint 反例: `Spec/tbd_line_move.qnt` `copy_once.newestCommandCounts` |
+| 証明済み | 新しい版が両方の列を読み、新しい命令を知っているほうの凍結に従うなら、trunk が新しい版になった後は、列にある一番新しい凍結の命令に従う | 列, 凍結, trunk | Quint + TLC 全状態: `Spec/tbd_line_move.qnt` `both_lines.newestCommandCounts` |
 | 反例あり | land の job が凍結を読んでから trunk を進めるなら、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 反映 | Quint 反例: `Spec/tbd_freeze.qnt` `read_then_push.onlyDesignatedLands` |
 | 反例あり | 指定を SHA でなく変更に付けても、凍結中に入るのは指定した SHA だけである | 凍結, 指定, 特急, 追い越し | Quint 反例: `Spec/tbd_freeze.qnt` `bound_to_change.onlyDesignatedLands` |
 | 反例あり | 前の凍結での指定が次の凍結に残っても、凍結中に入るのは、その凍結で指定した SHA だけである | 凍結, 指定, 特急 | Quint 反例: `Spec/tbd_freeze.qnt` `designation_outlives_freeze.onlyDesignatedLands` |

@@ -27,7 +27,8 @@ Spec/tbd_freeze.qnt designation_outlives_freeze
 Spec/tbd_withdraw.qnt asked_on_restart
 Spec/tbd_withdraw.qnt look_then_push
 Spec/tbd_withdraw.qnt with_entry
-Spec/tbd_line_move.qnt numbers_only
+Spec/tbd_line_move.qnt both_lines
+Spec/tbd_line_move.qnt copy_once
 Spec/tbd_line_move.qnt take_over
 Spec/tbd_line_move.qnt retire_first
 Spec/tbd_red.qnt unread_is_no_result
