@@ -96,59 +96,69 @@ func (s settler) readState() (lineState, error) {
 
 // push makes the next move of line, which follows state.
 func (s settler) push(state lineState, line core.Line, now int64) (core.Move, error) {
-	trunk := state.Heads[s.cfg.Trunk]
-	move := line.Settle(trunk, state.Queued, now)
-	if move.Kind == core.MoveLand {
-		if s.job == 0 {
-			return core.Move{}, nil
-		}
-		red, err := s.isTooRedFor(trunk, move.Change.SHA)
-		if err != nil {
-			return core.Move{}, err
-		}
-		if red {
-			move = line.Drop(move.Change, state.Queued, now)
-		}
-	}
-	if move.Kind == "" {
+	move := line.Settle(state.Heads[s.cfg.Trunk], state.Queued, now)
+	switch move.Kind {
+	case "":
 		_, err := pushLine(s.root, s.cfg.QueuePrefix, state, line)
 		return move, err
+	case core.MoveLand:
+		if !s.isJob() {
+			return core.Move{}, nil
+		}
+	default:
+		return s.pushRefs(state, move)
 	}
-	refs := s.withoutBranches(move)
-	if move.Kind == core.MoveLand {
-		refs = append(refs, move.Change.SHA+":refs/heads/"+s.cfg.Trunk)
+	c := move.Change
+	red, err := s.isTooRedFor(c.Base, c.SHA)
+	switch {
+	case err != nil:
+		return core.Move{}, err
+	case red:
+		return s.pushRefs(state, line.Drop(c, state.Queued, now))
+	}
+	landed, err := s.pushRefs(state, move, c.SHA+":refs/heads/"+s.cfg.Trunk)
+	if refused, ok := errors.AsType[refusedPush](err); ok {
+		s.tellRefused(c, refused.output)
+		return s.push(state, line.Report(c.Number, c.SHA, core.ResultNone), now)
+	}
+	return landed, err
+}
+
+func (s settler) isJob() bool { return s.job != 0 }
+
+// refusedPush is the error of a push that the remote refused although nobody else wrote the line.
+type refusedPush struct{ output string }
+
+func (e refusedPush) Error() string {
+	return errPushRefused.Error() + ": " + strings.TrimSpace(e.output)
+}
+
+// pushRefs makes a move together with refs.
+func (s settler) pushRefs(state lineState, move core.Move, refs ...string) (core.Move, error) {
+	for _, name := range move.Branches {
+		// Without refs/ in front of it, git refuses to delete a branch that is gone, and then nothing moves.
+		refs = append(refs, ":heads/"+s.cfg.QueuePrefix+name)
 	}
 	output, err := pushMove(s.root, s.cfg.QueuePrefix, state, move.Line, refs...)
 	switch {
-	case err == nil:
-		return move, nil
-	case !errors.Is(err, errPushRefused):
+	case errors.Is(err, errPushRefused):
+		return core.Move{}, refusedPush{output}
+	case err != nil:
 		return core.Move{}, err
-	case move.Kind != core.MoveLand:
-		return core.Move{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(output))
+	default:
+		return move, nil
 	}
-	s.tellRefused(move.Change, output)
-	return s.push(state, line.Report(move.Change.Number, move.Change.SHA, core.ResultNone), now)
 }
 
-// withoutBranches returns the refs to push so that the move's branches go away. Without refs/ in front of it, git refuses to
-// delete a branch that is gone, and then nothing moves.
-func (s settler) withoutBranches(move core.Move) []string {
-	refs := make([]string, 0, len(move.Branches)+1)
-	for _, name := range move.Branches {
-		refs = append(refs, ":heads/"+s.cfg.QueuePrefix+name)
-	}
-	return refs
-}
-
-// isTooRedFor reports whether the trunk is red and sha does not repair it. The trunk can have turned red after the checks.
-func (s settler) isTooRedFor(trunk, sha string) (bool, error) {
-	for _, commit := range []string{trunk, sha} {
+// isTooRedFor reports whether the trunk is red and the commits after base do not repair it. The trunk can have turned red after
+// the checks.
+func (s settler) isTooRedFor(base, sha string) (bool, error) {
+	for _, commit := range []string{base, sha} {
 		if err := gitFetchCommit(s.root, commit); err != nil {
 			return false, err
 		}
 	}
-	switch code := redGate(s.root, s.slug, s.gh, []string{trunk + ".." + sha}, core.ExitNoResult, s.stderr); code {
+	switch code := redGate(s.root, s.slug, s.gh, []string{base + ".." + sha}, core.ExitNoResult, s.stderr); code {
 	case core.ExitOK:
 		return false, nil
 	case core.ExitViolation:

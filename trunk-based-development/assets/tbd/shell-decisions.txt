@@ -517,6 +517,11 @@ git.go	gitContents	len(res.stdout) >= maxStdoutBytes	branch	process adapter: the
 git.go	lookupRemoteOnlyBranch	res.exitCode > 0	branch	process adapter: git ends with a code when it refuses a directory, and has none when it was stopped or did not start
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
+settle.go	settler.isJob	s.job != 0	branch	env/event: tells whether this process runs in a job
+settle.go	settler.push	!s.isJob()	branch	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
+settle.go	settler.push	if !s.isJob()	nesting	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
+settle.go	settler.push	ok	branch	I/O result: only the push shows that a rule of GitHub refuses the landing, and core.Line.Settle goes on with that
+settle.go	settler.push	switch move.Kind	switch	orchestration: core.Line.Settle chose the move; each kind needs other git and GitHub calls
 stack.go	committer.gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
 stack.go	committer.gitCopyCommit	by != (committer{})	branch	adapter: a job has no identity of its own in git, and no key to sign with
 stack.go	committer.gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
@@ -557,10 +562,7 @@ settle.go	settler.cancel	r.ID == 0 || r.ID == s.job || r.Status == "completed"	b
 settle.go	settler.cancel	r.ID == s.job	branch	I/O guard: a job must not cancel the run that it belongs to
 settle.go	settler.cancel	r.Status == "completed"	branch	I/O guard: GitHub refuses to cancel a run that has ended
 settle.go	settler.isTooRedFor	switch code	switch	orchestration: core.EvalRedGate decided; an answer that could not be read is an error and lands nothing
-settle.go	settler.push	line.Report(move.Change.Number, move.Change.SHA, core.ResultNone)	pingpong	pingpong: core.Line.Settle chose the landing, only the push shows that a rule refuses it, and Settle goes on with that
-settle.go	settler.push	move.Kind == ""	branch	orchestration: core.Line.Settle says that there is nothing to do
 settle.go	settler.push	red	branch	orchestration: core.EvalRedGate decided, and core.Line.Drop makes the move
-settle.go	settler.push	s.job == 0	branch	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
 settle.go	settler.settle	err != nil || move.Kind == ""	branch	orchestration: the loop ends when core.Line.Settle has no move left
 settle.go	settler.settle	errors.Is(err, errLineMoved) && lost < lineWriteTries	branch	I/O race check: reads again after a lost compare-and-swap, a limited number of times in a row
 settle.go	settler.settle	lost < lineWriteTries	branch	I/O race check: a limited number of lost compare-and-swaps in a row
