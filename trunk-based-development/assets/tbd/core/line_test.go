@@ -44,7 +44,7 @@ func TestReadableLine(t *testing.T) {
 func TestParseLineRefs(t *testing.T) {
 	const queued = "1-0123456789ab"
 	got := ParseLineRefs("aaa\trefs/heads/main\neee\t"+OldLineRef+"\nbbb\trefs/heads/queue/line\nccc\trefs/heads/queue/"+queued+"\nddd\trefs/tags/v1\n", "queue/")
-	want := LineRefs{Commit: "bbb", Heads: map[string]string{"main": "aaa", "queue/line": "bbb", "queue/" + queued: "ccc"}, Queued: []string{queued}}
+	want := LineRefs{Commit: "bbb", Old: "eee", Heads: map[string]string{"main": "aaa", "queue/line": "bbb", "queue/" + queued: "ccc"}, Queued: []string{queued}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -63,11 +63,9 @@ func TestParseLineRefsBeforeTheLineIsABranch(t *testing.T) {
 	}
 }
 
-func TestTheSuccessorOfAnOldLine(t *testing.T) {
-	old := NewLine()
-	old, _, _ = old.Join("p", "w", start)
+func TestFollowTheLineOfAnOlderVersion(t *testing.T) {
+	old, _, _ := NewLine().Join("p", "w", start)
 	old.Freeze, old.LastCommand = &Freeze{Issue: 9}, 5
-	want := Line{Version: LineVersion, Next: 2, Freeze: old.Freeze, LastCommand: 5}
 	retired, ok := old.Retire()
 	if !ok || retired.CheckVersion() == nil {
 		t.Errorf("an older tbd can still read %+v", retired)
@@ -75,13 +73,27 @@ func TestTheSuccessorOfAnOldLine(t *testing.T) {
 	if _, again := retired.Retire(); again {
 		t.Error("retired twice")
 	}
-	for name, l := range map[string]Line{"in use": old, "retired": retired} {
-		if got, err := l.Successor(); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: got %+v, %v, want %+v", name, got, err, want)
+	known := func(next int, lastCommand int64) Line {
+		l := NewLine()
+		l.Next, l.LastCommand = next, lastCommand
+		return l
+	}
+	frozen := known(2, 5)
+	frozen.Freeze = old.Freeze
+	for name, tc := range map[string]struct{ line, want Line }{
+		"the first line of the branch": {NewLine(), frozen},
+		"the old line knows more":      {known(1, 4), frozen},
+		"both know the same command":   {known(2, 5), known(2, 5)},
+		"the branch knows more":        {known(7, 6), known(7, 6)},
+	} {
+		for state, l := range map[string]Line{"in use": old, "retired": retired} {
+			if got, err := tc.line.Follow(l); err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%s, %s: got %+v, %v, want %+v", name, state, got, err, tc.want)
+			}
 		}
 	}
 	for _, version := range []int{LineVersion - 1, retiredVersion + 1} {
-		if _, err := (Line{Version: version}).Successor(); err == nil {
+		if _, err := NewLine().Follow(Line{Version: version}); err == nil {
 			t.Errorf("version %d is not known", version)
 		}
 	}

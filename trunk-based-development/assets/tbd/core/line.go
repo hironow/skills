@@ -87,17 +87,20 @@ func (l Line) CheckVersion() error {
 	return nil
 }
 
-// Successor is the first line on LineBranch when l is on OldLineRef. It leaves the changes behind: the tbd that submitted them
-// still lands them from the old line, and a change that both lines had would look withdrawn to one when the other lands it.
-func (l Line) Successor() (Line, error) {
-	if l.Version != retiredVersion {
-		if err := l.CheckVersion(); err != nil {
+// Follow adds what old, the line on OldLineRef, knows better: an older tbd goes on writing it until the trunk has this one. It leaves
+// the changes behind: the tbd that submitted them still lands them from the old line, and a change that both lines had would look
+// withdrawn to one when the other lands it.
+func (l Line) Follow(old Line) (Line, error) {
+	if old.Version != retiredVersion {
+		if err := old.CheckVersion(); err != nil {
 			return Line{}, err
 		}
 	}
-	next := NewLine()
-	next.Next, next.Freeze, next.LastCommand = l.Next, l.Freeze, l.LastCommand
-	return next, nil
+	l.Next = max(l.Next, old.Next)
+	if old.LastCommand > l.LastCommand {
+		l.Freeze, l.LastCommand = old.Freeze, old.LastCommand
+	}
+	return l, nil
 }
 
 // Retire returns the line to leave on OldLineRef, and false when an older tbd cannot write there any more.
@@ -111,11 +114,9 @@ func (l Line) Retire() (Line, bool) {
 
 // LineRefs is what git ls-remote says about OldLineRef and the branches.
 type LineRefs struct {
-	// Commit is on LineBranch, and Heads has the commit of every branch.
-	Commit string
-	// Old is the commit on OldLineRef. It is empty as soon as there is a Commit.
-	Old   string
-	Heads map[string]string
+	// Commit is on LineBranch, Old is on OldLineRef, and Heads has the commit of every branch.
+	Commit, Old string
+	Heads       map[string]string
 	// Queued has the names of the queue branches without the prefix.
 	Queued []string
 }
@@ -135,9 +136,7 @@ func ParseLineRefs(lsRemote, queuePrefix string) LineRefs {
 			}
 		}
 	}
-	if refs.Commit = refs.Heads[LineBranch(queuePrefix)]; refs.Commit != "" {
-		refs.Old = ""
-	}
+	refs.Commit = refs.Heads[LineBranch(queuePrefix)]
 	return refs
 }
 

@@ -79,6 +79,30 @@ func TestTheFirstWriteMovesTheLineToItsBranch(t *testing.T) {
 	}
 }
 
+func TestAFreezeThatAnOlderVersionWritesLater(t *testing.T) {
+	t.Parallel()
+	repo, _ := newLineRepo(t)
+	old := writeOldLine(t, repo)
+	if err := updateLine(repo, "queue/", joinAt("a")); err != nil {
+		t.Fatal(err)
+	}
+	line, err := showLine(repo, old, core.OldLineRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line = line.Obey([]core.FreezeCommand{{ID: 7, Issue: 9, Verb: core.VerbFreeze}})
+	line.Next = 5
+	frozen, err := commitLine(repo, old, line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runGitOut(t, repo, "push", "--quiet", "origin", frozen+":"+core.OldLineRef)
+	got, err := readLine(repo, "queue/")
+	if err != nil || got.line.Freeze == nil || got.line.Next != 5 || !slices.Equal(patchesOf(got.line), []string{"a"}) {
+		t.Errorf("got %+v, %v, want the freeze and the numbers of the old line, and the changes of the branch", got.line, err)
+	}
+}
+
 func TestOnGreenRetiresTheOldLine(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)

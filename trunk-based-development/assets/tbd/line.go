@@ -35,18 +35,20 @@ func readLine(root, queuePrefix string) (lineState, error) {
 		return lineState{}, gitFailure("ls-remote", res, err)
 	}
 	state := lineState{LineRefs: core.ParseLineRefs(string(res.stdout), queuePrefix), line: core.NewLine()}
-	switch {
-	case state.Commit != "":
+	if state.Commit != "" {
 		if state.line, err = showLine(root, state.Commit, lineRef(queuePrefix)); err != nil {
 			return lineState{}, err
 		}
-		return state, state.line.CheckVersion()
-	case state.Old != "":
+		if err := state.line.CheckVersion(); err != nil {
+			return state, err
+		}
+	}
+	if state.Old != "" {
 		old, err := showLine(root, state.Old, core.OldLineRef)
 		if err != nil {
 			return lineState{}, err
 		}
-		state.line, err = old.Successor()
+		state.line, err = state.line.Follow(old)
 		return state, err
 	}
 	return state, nil
