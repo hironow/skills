@@ -16,6 +16,7 @@ import (
 func GoLanguage() Language {
 	return Language{
 		Mutants: Mutants,
+		TextOf:  DeclarationTexts,
 		Baseline: func(res testrun.Result) error {
 			events, err := ParseEvents(res.Stream)
 			if err != nil {

@@ -674,3 +674,99 @@ func TestShardedSweepFailsOnlyInTheShardOfAnUnlistedSurvivor(t *testing.T) {
 		}
 	}
 }
+
+// changedSince is p.go as it was before a change of Less.
+var changedSince = []SourceFile{{
+	Name: "p.go",
+	Src:  []byte("package p\n\nfunc Equal(a, b int) bool { return a == b }\n\nfunc Less(a, b int) bool { return a > b }\n"),
+}}
+
+func sweepSince(t *testing.T, runner TestRunner, base []SourceFile, expected []Expected, shard Shard) (int, string) {
+	t.Helper()
+	var out bytes.Buffer
+	s := Sweep{Lang: GoLanguage(), Runner: runner, PackageDir: "/pkg", Out: &out, Base: base, Shard: shard}
+	code := s.Run(context.Background(), twoSites, expected)
+	return code, out.String()
+}
+
+func TestASweepSinceABaseJudgesOnlyWhatChanged(t *testing.T) {
+	// given Less changed since the base, and the list names Equal's mutant, which this sweep does not judge
+	runner := &fake.Runner{Baseline: result(t, "pass", 0), Mutants: []testrun.Result{result(t, "failing-test", 1)}}
+
+	// when the sweep runs
+	code, out := sweepSince(t, runner, changedSince, []Expected{{Key: equalKey, Reason: "r"}}, Shard{})
+
+	// then it passes after the baseline and the mutant of Less, and says what it left out
+	if code != exitOK {
+		t.Fatalf("exit %d, want %d:\n%s", code, exitOK, out)
+	}
+	if len(runner.Replaced) != 2 || !strings.Contains(string(runner.Replaced[1][filepath.Join("/pkg", "p.go")]), "a <= b") {
+		t.Errorf("runs %q, want the baseline and Less's mutant", runner.Replaced)
+	}
+	if !strings.HasPrefix(out, "mutation sweep: 1 of 2 mutants are in code that changed since the base\n") {
+		t.Errorf("does not say what it left out:\n%s", out)
+	}
+	if !strings.Contains(out, "mutants 1, caught 1 (0 by timeout), survived 0 (listed 0), problems 0") {
+		t.Errorf("the summary is missing:\n%s", out)
+	}
+}
+
+func TestASweepSinceABaseHoldsItsSurvivorsToTheList(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		expected []Expected
+		want     int
+		says     string
+	}{
+		{"the list does not name it", nil, exitProblems, "FAILED: the survivors and the list disagree"},
+		{"the list names it", []Expected{{Key: lessKey, Reason: "equivalent"}}, exitOK, "problems 0"},
+	} {
+		runner := &fake.Runner{Baseline: result(t, "pass", 0), Mutants: []testrun.Result{result(t, "pass", 0)}}
+		if code, out := sweepSince(t, runner, changedSince, tc.expected, Shard{}); code != tc.want || !strings.Contains(out, tc.says) {
+			t.Errorf("%s: exit %d, want %d:\n%s", tc.name, code, tc.want, out)
+		}
+	}
+}
+
+func TestASweepSinceTheSameSourcesRunsNothing(t *testing.T) {
+	// given nothing changed: there is neither a mutant to judge nor an entry to check
+	runner := &fake.Runner{}
+	code, out := sweepSince(t, runner, twoSites, []Expected{{Key: lessKey, Reason: "equivalent"}}, Shard{})
+	if code != exitOK || len(runner.Replaced) != 0 || !strings.Contains(out, "nothing to judge") {
+		t.Errorf("exit %d after %d runs, want %d after none:\n%s", code, len(runner.Replaced), exitOK, out)
+	}
+}
+
+func TestASweepSinceABaseNamesAnEntryThatNoMutantHas(t *testing.T) {
+	// given nothing changed but the list, which names a condition that is not there
+	gone := key("p.go", "Less", "a > b", "> -> >=")
+	runner := &fake.Runner{Baseline: result(t, "pass", 0)}
+	code, out := sweepSince(t, runner, twoSites, []Expected{{Key: gone, Reason: "r"}}, Shard{})
+	if code != exitProblems || !strings.Contains(out, "PROBLEM: "+line(gone)+" is listed but no such mutant exists") || !strings.Contains(out, "FAILED: the survivors and the list disagree") {
+		t.Errorf("exit %d, want %d and the entry:\n%s", code, exitProblems, out)
+	}
+}
+
+func TestASweepSinceABaseSplitsOnlyWhatChanged(t *testing.T) {
+	// given one changed mutant and two shards: one judges it, and the other has nothing to do
+	runs := 0
+	for part := 1; part <= 2; part++ {
+		runner := &fake.Runner{Baseline: result(t, "pass", 0), Mutants: []testrun.Result{result(t, "failing-test", 1)}}
+		code, out := sweepSince(t, runner, changedSince, nil, Shard{Index: part, Count: 2})
+		if code != exitOK {
+			t.Errorf("shard %d/2: exit %d, want %d:\n%s", part, code, exitOK, out)
+		}
+		runs += len(runner.Replaced)
+	}
+	if runs != 2 {
+		t.Errorf("%d runs in both shards, want the baseline and the mutant in one of them", runs)
+	}
+}
+
+func TestASweepSinceABaseItCannotReadIsAToolError(t *testing.T) {
+	runner := &fake.Runner{}
+	code, out := sweepSince(t, runner, []SourceFile{{Name: "p.go", Src: []byte("package")}}, nil, Shard{})
+	if code != exitToolError || !strings.Contains(out, "base") || len(runner.Replaced) != 0 {
+		t.Errorf("exit %d after %d runs, want %d after none:\n%s", code, len(runner.Replaced), exitToolError, out)
+	}
+}

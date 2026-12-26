@@ -35,8 +35,10 @@ type TestRunner interface {
 // time. Each run is isolated, so they share nothing. The report does not depend
 // on it: mutants are reported in source order. Limit is the timeout Runner
 // gives each run; the report names the mutants caught only by it. Zero means
-// the runner has none to report. Shard limits the sweep to one part of the
-// mutants and of the list; the zero Shard sweeps them all.
+// the runner has none to report. Base, when not empty, is the target as it was:
+// the sweep then covers only what changed since (ChangedSince). Shard limits
+// the sweep to one part of those mutants and of the list; the zero Shard
+// sweeps them all.
 type Sweep struct {
 	Lang       Language
 	Runner     TestRunner
@@ -44,6 +46,7 @@ type Sweep struct {
 	Out        io.Writer
 	Workers    int
 	Limit      time.Duration
+	Base       []SourceFile
 	Shard      Shard
 }
 
@@ -59,21 +62,40 @@ type judged struct {
 // Run sweeps files and returns the exit code: exitToolError when a run could
 // not be judged (the baseline included), exitProblems when the survivors and
 // the list disagree, when there was no mutant, or when no mutant was caught --
-// a sweep that checked nothing must not pass -- and exitOK otherwise.
+// a sweep that checked nothing must not pass -- and exitOK otherwise. A sweep
+// since a Base may have nothing to judge, or only survivors that are listed.
 func (s Sweep) Run(ctx context.Context, files []SourceFile, expected []Expected) int {
 	mutants, err := s.Lang.Mutants(files)
 	if err != nil {
 		s.printf("mutation-sweep: %v\n", err)
 		return exitToolError
 	}
+	keep := func(in func(Key) bool) {
+		mutants = slices.DeleteFunc(mutants, func(m Mutant) bool { return !in(m.Key) })
+		expected = slices.DeleteFunc(slices.Clone(expected), func(e Expected) bool { return !in(e.Key) })
+	}
+	since := len(s.Base) > 0
+	if since {
+		changed, err := ChangedSince(s.Lang.TextOf, s.Base, files, mutants)
+		if err != nil {
+			s.printf("mutation-sweep: %v\n", err)
+			return exitToolError
+		}
+		total := len(mutants)
+		keep(changed)
+		s.printf("mutation sweep: %d of %d mutants are in code that changed since the base\n", len(mutants), total)
+	}
 	if s.Shard == (Shard{}) {
 		s.printf("mutation sweep: %d mutants in %d files\n", len(mutants), len(files))
 	} else {
 		total := len(mutants)
-		in := s.Shard.Members(mutants)
-		mutants = slices.DeleteFunc(mutants, func(m Mutant) bool { return !in(m.Key) })
-		expected = slices.DeleteFunc(slices.Clone(expected), func(e Expected) bool { return !in(e.Key) })
+		keep(s.Shard.Members(mutants))
 		s.printf("mutation sweep: shard %s: %d of %d mutants in %d files\n", s.Shard, len(mutants), total, len(files))
+	}
+
+	if since && len(mutants) == 0 && len(expected) == 0 {
+		s.printf("mutation sweep: nothing to judge\n")
+		return exitOK
 	}
 
 	if err := s.baseline(ctx); err != nil {
@@ -134,10 +156,10 @@ func (s Sweep) Run(ctx context.Context, files []SourceFile, expected []Expected)
 		len(mutants), caught, strings.Join(limits, ", "), len(survived), len(expected), len(problems))
 
 	switch {
-	case len(mutants) == 0:
+	case !since && len(mutants) == 0:
 		s.printf("mutation-sweep: FAILED: no mutant at all, so nothing was checked\n")
 		return exitProblems
-	case caught == 0:
+	case !since && caught == 0:
 		s.printf("mutation-sweep: FAILED: the tests caught no mutant\n")
 		return exitProblems
 	case len(problems) > 0:

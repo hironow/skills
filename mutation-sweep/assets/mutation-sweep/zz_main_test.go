@@ -64,3 +64,17 @@ func TestMainScrubsNoKnobByItself(t *testing.T) {
 		t.Fatalf("exit %d, want %d:\n%s", code, exitToolError, out)
 	}
 }
+
+func TestMainSweepsWhatChangedSinceTheBase(t *testing.T) {
+	// given the package itself as its base, then a base without a package
+	same, sameOut := sweepTiny(t, "-base", filepath.Join("testdata", "tiny"))
+	none, noneOut := sweepTiny(t, "-base", t.TempDir())
+
+	// then the first has nothing to judge, and the second is refused
+	if same != exitOK || !strings.Contains(sameOut, "nothing to judge") {
+		t.Errorf("exit %d, want %d and nothing to judge:\n%s", same, exitOK, sameOut)
+	}
+	if none != exitToolError || !strings.Contains(noneOut, "-base") {
+		t.Errorf("exit %d, want %d naming -base:\n%s", none, exitToolError, noneOut)
+	}
+}

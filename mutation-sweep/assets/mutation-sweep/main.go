@@ -58,6 +58,7 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 	pkg := fs.String("package", "", "the package or source directory to sweep, relative to -module (required)")
 	testsPath := fs.String("tests", "", "optional test file or directory relative to -module (for ts/js and python split layouts)")
 	survivors := fs.String("survivors", "", "the survivor list (required)")
+	baseDir := fs.String("base", "", "a directory with the swept package as it was before a change: judge only what differs from it (Go: by declaration, else by file)")
 	workers := fs.Int("workers", 1, "how many mutants to judge at once; the report does not depend on it; lowered so the runs fit in half the memory")
 	maxMemory := int64(sweepcore.DefaultMemoryCap)
 	fs.Func("max-memory", "the memory one run of the tests may use, in bytes with an optional K, M or G suffix (default 2G); a run past it is stopped", func(s string) error {
@@ -116,6 +117,13 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "mutation-sweep: %v\n", err)
 		return exitToolError
 	}
+	var base []SourceFile
+	if *baseDir != "" {
+		if base, err = wired.sources(*baseDir); err != nil {
+			_, _ = fmt.Fprintf(stderr, "mutation-sweep: -base: %v\n", err)
+			return exitToolError
+		}
+	}
 	text, err := os.ReadFile(*survivors)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "mutation-sweep: read the survivor list: %v\n", err)
@@ -134,6 +142,7 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		Out:        stdout,
 		Workers:    fitted,
 		Limit:      runLimit,
+		Base:       base,
 		Shard:      shard,
 	}
 	ctx, stop := sweepContext()

@@ -261,6 +261,12 @@ Cost is roughly (mutants) x (one cold test run of the target), divided by
 - When one CI job is still too slow, split the sweep across jobs with
   `-shard 1/n` ... `-shard n/n` against the same survivor list. The parts
   together check every mutant once; every part must pass.
+- When even the parts are too slow for a required check, let the check judge
+  only what the change touches: `-base TMP/PACKAGE`, after
+  `git archive BASE PACKAGE | tar -x -C TMP` with BASE the commit that the
+  change starts from. Then also run the whole sweep on a schedule: only that
+  one notices a test that became weaker, or a condition that a change elsewhere
+  made useless.
 - Measure the sweep on the CI machine, not only locally, before making it a
   required check.
 

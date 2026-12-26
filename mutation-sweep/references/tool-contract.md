@@ -364,9 +364,22 @@ does not count as a test.
   its hash, modulo n, picks. Every mutant with a key and every entry naming it
   fall in the same part, so the n parts' problems together are the whole
   sweep's, as long as every part sweeps the same mutants: the same commit,
-  tool, GOOS, GOARCH and build tags. Each part runs the baseline and fails on
-  0 mutants or 0 caught by itself, so a small package may need fewer parts.
+  tool, GOOS, GOARCH, build tags and `-base`. Without `-base` each part runs
+  the baseline and fails on 0 mutants or 0 caught by itself, so a small package
+  may need fewer parts.
   The first report line says `shard i/n: X of N mutants`.
+- `-base DIR` judges only what changed since DIR, a copy of the swept package
+  as it was before a change (its non-test files are enough). For Go it keeps
+  the declarations whose text is not the same, and for TypeScript, JavaScript
+  and Python the files. What stands outside the declarations of a Go file does
+  not count: its imports, its build tags and the comments above them. List
+  entries for the rest are left out; an entry whose key no mutant has stays,
+  and is a problem. With nothing to judge, no test runs and the exit code is
+  0; with only listed survivors it is 0 too. It cannot see a weaker test, an
+  entry that only left the list, or a change that makes a condition of other
+  code useless, so run the whole sweep now and then as well. `-shard` splits
+  what is left. The first report line says `X of N mutants are in code that
+  changed since the base`.
 - Exit codes: `0` pass, `1` survivor mismatch (or 0 mutants, or 0 caught), `2`
   tool error.
 - A signal to stop (Ctrl-C, SIGTERM or SIGHUP on Unix; Ctrl-C, Ctrl-Break

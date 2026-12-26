@@ -23,6 +23,7 @@ const (
 func TSLanguage() Language {
 	return Language{
 		Mutants:  tsmut.Mutants,
+		TextOf:   FileTexts,
 		Baseline: JUnitBaseline,
 		Judge:    JUnitJudge,
 	}
@@ -32,6 +33,7 @@ func TSLanguage() Language {
 func PythonLanguage() Language {
 	return Language{
 		Mutants:  pymut.Mutants,
+		TextOf:   FileTexts,
 		Baseline: JUnitBaseline,
 		Judge:    JUnitJudge,
 	}

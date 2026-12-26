@@ -75,10 +75,12 @@ func (o Outcome) String() string {
 }
 
 // Language bundles the pure core rules of one target language: how it lists
-// mutants from source bytes, and how it judges the baseline and a mutant run
-// from a captured testrun.Result. None of its functions does I/O.
+// mutants from source bytes, which text around a key's mutant has to change
+// for a sweep of the changes to judge it, and how it judges the baseline and
+// a mutant run from a captured testrun.Result. None of its functions does I/O.
 type Language struct {
 	Mutants  func(files []SourceFile) ([]Mutant, error)
+	TextOf   func(files []SourceFile) (func(Key) string, error)
 	Baseline func(res testrun.Result) error
 	Judge    func(res testrun.Result, limit time.Duration) (Outcome, bool, error)
 }
