@@ -21,6 +21,9 @@ func TestStatusOfAChangeInTheLine(t *testing.T) {
 	conflicting = conflicting.Return(conflicting.Changes[1], ReasonConflictBelow, "変更 1", nil, start).Line
 	stacked := trainOf("", "", "").Report(3, "c3", ResultFailed, "tbd-verify")
 	belowMoved := stacked.Restack(Move{Change: stacked.Changes[1], Onto: "c1"}, "n2", ReasonBelowChanged, true, nil).Line
+	asked := func(trunk string) Line {
+		return alone(NewLine(), trunk, "").Ask(LineChange{Number: 1, SHA: "alone"}, []ApprovalPlan{{SHA: "alone"}})
+	}
 	const checksAgain = "検査に落ちた（tbd-verify）が、土台（trunk か、下に積んだ変更）が変わったので、積み直して検査し直す。次を待つ: "
 	for name, tc := range map[string]struct {
 		line   Line
@@ -35,7 +38,8 @@ func TestStatusOfAChangeInTheLine(t *testing.T) {
 		"it passed":                       {trainOf(ResultPassed), 1, StatePassed, "CI の job"},
 		"it passed during a freeze":       {frozen(trainOf(ResultPassed)), 1, StatePassed, "凍結中"},
 		"it failed behind another one":    {trainOf("", "").Report(2, "c2", ResultFailed, "build", "lint"), 2, StateFailed, "（build、lint）。次を待つ: 先に出した変更 1"},
-		"a person has to approve it":      {alone(NewLine(), "trunk", ResultAsked), 1, StateNeedsPerson, "承認"},
+		"a person has to approve it":      {asked("trunk"), 1, StateNeedsPerson, "人の承認を待つ"},
+		"approved, but its run stands":    {asked("trunk").Report(1, "alone", ResultAsked), 1, StateNeedsPerson, "人を待つ。することは、"},
 		"its run has no result":           {trainOf(ResultNone), 1, StateNeedsPerson, "run をやり直す"},
 		"it is on top of a conflict":      {conflicting, 2, StateReturned, "衝突する: 変更 1"},
 		"it can be over already":          {conflicting, 2, StateReturned, "tbd withdraw 2 で消す"},
@@ -55,7 +59,7 @@ func TestStatusOfAChangeInTheLine(t *testing.T) {
 		"nobody knows what failed, and the trunk moved":         {onOldTrunk(trainOf(ResultFailed)), 1, StateFailed, "検査に落ちた。次を待つ: CI の job"},
 		"it passed, and the trunk moved during a freeze":        {frozen(onOldTrunk(trainOf(ResultPassed))), 1, StatePassed, "検査に通った。次を待つ: trunk は凍結中"},
 		"it is being checked, and the trunk moved":              {onOldTrunk(trainOf("")), 1, StateChecking, "検査中"},
-		"a person has to approve it, and the trunk moved":       {alone(NewLine(), "old", ResultAsked), 1, StateNeedsPerson, "承認"},
+		"a person has to approve it, and the trunk moved":       {asked("old"), 1, StateNeedsPerson, "人の承認を待つ"},
 		"somebody marked it as withdrawn, and the trunk moved":  {marked(onOldTrunk(trainOf(ResultFailed)), 1), 1, StateWithdrawn, "取り下げた"},
 	} {
 		c := tc.line.Changes[slices.IndexFunc(tc.line.Changes, func(c LineChange) bool { return c.Number == tc.number })]

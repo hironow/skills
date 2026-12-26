@@ -69,6 +69,9 @@ func (l Line) Status(c LineChange, trunk string) ChangeStatus {
 	case c.SHA == "":
 		// A terminal that waits for its turn does not write that into the line.
 		return c.status(StateWaiting, "queue に出す途中。何分もこのままなら、出した端末が止まっている。入れるなら、もう一度 tbd land を実行する")
+	case c.Result == ResultAsked && len(c.AwaitingApproval) == 0:
+		// GitHub did not start the run again after the last approval, or an older tbd wrote no list.
+		return c.status(StateNeedsPerson, "人を待つ。することは、コミットが指す issue の最後の依頼か知らせにある")
 	case c.Result == ResultAsked:
 		s := c.status(StateNeedsPerson, "人の承認を待つ。依頼は、コミットが指す issue にある")
 		s.AwaitingApproval = c.AwaitingApproval
