@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -107,6 +108,21 @@ func IgnoredHooksWarning(root, hooksPaths string, ofClone []string) string {
 	}
 	return "! 次の hook は、この clone では動かない（git は .githooks だけを見る）。皆に要る検査は .tbd/config.yaml の build.local_cmd に移す。" +
 		hintOwnHooks + ":\n" + strings.Join(ignored, "\n") + "\n"
+}
+
+// CheckHooksFolder fails when git looks for hooks in another folder than .githooks at root, and tells how to change that.
+// inForce is the setting that counts, as git config --show-scope --show-origin prints it: its scope, its origin and the folder.
+func CheckHooksFolder(root, inForce string) error {
+	setting := strings.TrimSuffix(inForce, "\n")
+	if isHooksFolderOfTBD(root, setting[strings.LastIndex(setting, "\t")+1:]) {
+		return nil
+	}
+	remove := "この設定を消してから"
+	if strings.HasPrefix(setting, "worktree\t") {
+		remove = "この設定を消してから（git config --worktree --unset-all core.hooksPath）"
+	}
+	return errors.New("ここでは TBD の hook が動かない。clone の core.hooksPath=.githooks より、次の設定（範囲、場所、値）が優先される:\n" + setting + "\n" +
+		"TBD の hook を動かすには、" + remove + "、tbd setup を実行する。" + hintOwnHooks)
 }
 
 type WorkflowFile struct {

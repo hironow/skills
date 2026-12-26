@@ -47,6 +47,20 @@ func TestInitRemovesTheFilesOfV1(t *testing.T) {
 	}
 }
 
+func TestInitFinishesWhereAnotherSettingWinsOverTheHooksOfTBD(t *testing.T) {
+	t.Parallel()
+	repo := v1Repo(t)
+	runGitOut(t, repo, "config", "extensions.worktreeConfig", "true")
+	runGitOut(t, repo, "config", "--worktree", "core.hooksPath", ".mine")
+	rc, out := runInitQueue(t, repo)
+	if rc != core.ExitConfigError || strings.Contains(out, "setup done") || !strings.Contains(out, "tbd apply-github") || !strings.Contains(out, "config.worktree\t.mine\n") {
+		t.Errorf("rc=%d\n%s", rc, out)
+	}
+	if _, err := os.Lstat(filepath.Join(repo, ".tbd", "bin", "land.sh")); !os.IsNotExist(err) {
+		t.Errorf("a file of v1 is still there (%v)", err)
+	}
+}
+
 func TestInitKeepsUncommittedWorkWhenItReplacesV1(t *testing.T) {
 	t.Parallel()
 	for edited, wantStatus := range map[string]string{

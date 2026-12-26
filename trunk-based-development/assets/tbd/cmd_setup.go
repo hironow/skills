@@ -91,11 +91,23 @@ func runSetupWithConfig(root string, cfg *core.Config, stdout, stderr io.Writer)
 			fmt.Fprintf(stderr, "! ローカルに trunk 以外のブランチがある（trunk に載せて削除する。クラウドのセッションが初めから持つ物は、push せずに残す）:\n%s\n", strings.Join(others, "\n"))
 		}
 	}
+	if err := hooksInForce(root); err != nil {
+		return err
+	}
 	fmt.Fprintf(stdout, "✓ TBD local setup done (mode=%s, hooksPath=.githooks)\n", cfg.Mode)
 	if cfg.Mode == "queue" {
 		fmt.Fprintln(stdout, "  trunk に入れるときは git land（= .tbd/bin/tbd land）")
 	}
 	return nil
+}
+
+// hooksInForce fails where git looks for hooks in another folder than the one that useHooksOfTBD names for the whole clone.
+func hooksInForce(root string) error {
+	res, err := gitRun(defaultCmdTimeout, root, "config", "--show-scope", "--show-origin", "--get", "core.hooksPath")
+	if err != nil {
+		return fmt.Errorf("git config core.hooksPath: %w", err)
+	}
+	return core.CheckHooksFolder(root, string(res.stdout))
 }
 
 // useHooksOfTBD warns as soon as the old value is gone: when another setting fails, the next run would not see it any more.

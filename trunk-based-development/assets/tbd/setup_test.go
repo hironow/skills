@@ -79,3 +79,34 @@ func TestSetupNamesTheHooksThatGitIgnores(t *testing.T) {
 		t.Errorf("setup cannot write a setting after core.hooksPath: rc=%d\n%s", rc, errOut)
 	}
 }
+
+func TestSetupFailsWhereAnotherSettingWinsOverTheHooksOfTBD(t *testing.T) {
+	t.Parallel()
+	const remove = "git config --worktree --unset-all core.hooksPath"
+	repo, worktree := initTestRepo(t), filepath.Join(t.TempDir(), "wt")
+	writeFile(t, filepath.Join(repo, ".tbd", "config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
+	runGitOut(t, repo, "add", ".")
+	runGitOut(t, repo, "commit", "-qm", "chore: init #1")
+	runGitOut(t, repo, "worktree", "add", "-q", "--detach", worktree)
+	runGitOut(t, repo, "config", "extensions.worktreeConfig", "true")
+	runGitOut(t, worktree, "config", "--worktree", "core.hooksPath", ".mine")
+
+	rc, out, errOut := process{dir: worktree}.tbd(t, "setup")
+	if rc != core.ExitConfigError || strings.Contains(out, "✓") || !strings.Contains(errOut, "config.worktree\t.mine\n") || !strings.Contains(errOut, remove) {
+		t.Errorf("git runs the hooks in .mine: rc=%d\n%s%s", rc, out, errOut)
+	}
+	if alias := runGitOut(t, worktree, "config", "alias.sync"); alias != "pull --rebase" {
+		t.Errorf("the other settings are missing: alias.sync=%q", alias)
+	}
+	if mine := runGitOut(t, worktree, "config", "--worktree", "core.hooksPath"); mine != ".mine" {
+		t.Errorf("setup changed the setting of the worktree to %q", mine)
+	}
+	if rc, out, errOut := (process{dir: repo}).tbd(t, "setup"); rc != core.ExitOK || !strings.Contains(out, "✓") {
+		t.Errorf("the clone itself uses .githooks: rc=%d\n%s%s", rc, out, errOut)
+	}
+
+	runGitOut(t, worktree, strings.Fields(remove)[1:]...)
+	if rc, out, errOut := (process{dir: worktree}).tbd(t, "setup"); rc != core.ExitOK || !strings.Contains(out, "✓") {
+		t.Errorf("the setting is gone: rc=%d\n%s%s", rc, out, errOut)
+	}
+}

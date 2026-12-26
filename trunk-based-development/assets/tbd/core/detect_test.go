@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -86,6 +87,30 @@ func TestIgnoredHooksWarning(t *testing.T) {
 		message, hooks, _ := strings.Cut(IgnoredHooksWarning("/r", tc.hooksPaths, tc.ofClone), "\n")
 		if hooks != tc.want || (message == "") != (tc.want == "") {
 			t.Errorf("%s: %q about %q, want %q", tc.name, message, hooks, tc.want)
+		}
+	}
+}
+
+func TestCheckHooksFolder(t *testing.T) {
+	const remove = "git config --worktree --unset-all core.hooksPath"
+	for _, tc := range []struct {
+		name, inForce string
+		says          []string
+	}{
+		{"the setting of the clone", "local\tfile:.git/config\t.githooks\n", nil},
+		{"the same folder in other words", "worktree\tfile:.git/config.worktree\t/r/.githooks/\n", nil},
+		{"a worktree with its own folder", "worktree\tfile:/r/.git/worktrees/w/config.worktree\t.mine\n", []string{"\nworktree\tfile:/r/.git/worktrees/w/config.worktree\t.mine\n", remove}},
+		{"a file that the clone includes", "local\tfile:.git/../shared\t.mine\n", []string{"\nlocal\tfile:.git/../shared\t.mine\n"}},
+		{"a folder whose name ends with a space", "local\tfile:.git/../shared\t.githooks \n", []string{"\t.githooks \n"}},
+	} {
+		got := fmt.Sprint(CheckHooksFolder("/r", tc.inForce))
+		if (got == "<nil>") != (tc.says == nil) || strings.Contains(got, remove) != slices.Contains(tc.says, remove) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.says)
+		}
+		for _, part := range tc.says {
+			if !strings.Contains(got, part) {
+				t.Errorf("%s: %q is not in %q", tc.name, part, got)
+			}
 		}
 	}
 }

@@ -70,18 +70,18 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "tbd init: %v\n", err)
 		return core.ExitConfigError
 	}
-	if err := runSetupWithConfig(root, cfg, stdout, stderr); err != nil {
-		fmt.Fprintf(stderr, "tbd init: %v\n", err)
-		return core.ExitConfigError
-	}
-
 	if err := removeFiles(root, v1Files); err != nil {
 		fmt.Fprintf(stderr, "tbd init: %v\n", err)
 		return core.ExitConfigError
 	}
+	setupErr := runSetupWithConfig(root, cfg, stdout, stderr)
 	printInitSummary(stdout, root, slug, mode, runsOn, claudeMsg, badges, hasLock)
 	if len(v1Files) > 0 {
 		fmt.Fprintf(stdout, "v1 のファイルを %d 件消した。前の設定は git show HEAD:.tbd/config で見て、.tbd/config.yaml に移す\n", len(v1Files))
+	}
+	if setupErr != nil {
+		fmt.Fprintf(stderr, "tbd init: %v\n", setupErr)
+		return core.ExitConfigError
 	}
 	return core.ExitOK
 }
