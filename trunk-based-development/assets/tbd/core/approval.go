@@ -54,12 +54,14 @@ type CommitApproval struct {
 // stops again. It leaves out a commit whose request has expired, because nobody but the next attempt asks again.
 func MissingApproval(commits []CommitApproval) string {
 	for _, c := range commits {
-		if c.Requested && c.By == "" && !c.Unread {
+		if c.isMissing() {
 			return c.SHA
 		}
 	}
 	return ""
 }
+
+func (c CommitApproval) isMissing() bool { return c.Requested && c.By == "" && !c.Unread }
 
 func expiredBefore(now time.Time) string { return now.Add(-ApprovalLife).UTC().Format(time.RFC3339) }
 

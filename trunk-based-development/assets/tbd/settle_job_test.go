@@ -386,13 +386,16 @@ func TestWhatARunWithoutSuccessLeavesInTheQueue(t *testing.T) {
 	}
 }
 
+// noLine lets nobody write the line.
+func noLine(t *testing.T, r submittedRepo) {
+	t.Helper()
+	writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+testLineRef+" ]\n", 0o755)
+}
+
 func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
 	const asked, none = core.ResultAsked, core.ResultNone
-	noLine := func(t *testing.T, r submittedRepo) {
-		writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+testLineRef+" ]\n", 0o755)
-	}
 	requeue := []string{"approve-requeue", "completed", "7", "1"}
 	for _, tc := range []struct {
 		name string

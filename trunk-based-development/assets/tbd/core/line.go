@@ -115,12 +115,17 @@ func (l Line) Printable() Line {
 	for i := range l.Changes {
 		c := &l.Changes[i]
 		c.SHA, c.Reason, c.Detail = StripTerminalControls(c.SHA), Reason(StripTerminalControls(string(c.Reason))), StripTerminalControls(c.Detail)
-		c.FailedChecks = slices.Clone(c.FailedChecks)
-		for j, name := range c.FailedChecks {
-			c.FailedChecks[j] = StripTerminalControls(name)
-		}
+		c.FailedChecks = printable(c.FailedChecks)
 	}
 	return l
+}
+
+func printable(texts []string) []string {
+	texts = slices.Clone(texts)
+	for i, text := range texts {
+		texts[i] = StripTerminalControls(text)
+	}
+	return texts
 }
 
 // Follow adds what old, the line on OldLineRef, knows better: an older tbd goes on writing it until the trunk has this one. It leaves

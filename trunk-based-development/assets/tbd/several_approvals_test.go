@@ -28,15 +28,22 @@ func twoCommits(t *testing.T, gh submissionGH, message string) (r submittedRepo,
 	t.Helper()
 	r = newSubmittedRepo(t, gh, "1-%s")
 	first = r.verified
-	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", first)
+	r = r.withOneMore(t, message)
+	return r, first, r.verified
+}
+
+// withOneMore puts another commit on top of the change.
+func (r submittedRepo) withOneMore(t *testing.T, message string) submittedRepo {
+	t.Helper()
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.verified)
 	runGitOut(t, r.dir, "commit", "--quiet", "--allow-empty", "-m", message)
-	second = headOf(t, r.dir)
-	r.verified, r.branch = second, "queue/"+core.SubmissionName(1, second)
+	r.verified = headOf(t, r.dir)
+	r.branch = "queue/" + core.SubmissionName(1, r.verified)
 	runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.branch)
 	r.setRun(t, "completed", "failure")
 	writeFile(t, r.run, fmt.Sprintf(`{"id":7,"status":"completed","conclusion":"failure","run_attempt":2,"run_started_at":%q,"head_sha":%q,"head_branch":%q}`,
-		time.Now().Add(-10*time.Minute).UTC().Format(time.RFC3339), second, r.branch), 0o600)
-	return r, first, second
+		time.Now().Add(-10*time.Minute).UTC().Format(time.RFC3339), r.verified, r.branch), 0o600)
+	return r
 }
 
 const secondAttemptEnded = "completed 7 2"
