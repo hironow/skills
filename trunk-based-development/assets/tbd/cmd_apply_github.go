@@ -52,23 +52,10 @@ func runApplyGitHub(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	if err := gh.patchRepo(slug, map[string]any{"has_pull_requests": false, "pull_request_creation_policy": "collaborators_only"}); err != nil {
-		_ = gh.patchRepo(slug, map[string]any{"has_pull_requests": false})
-	}
-	prsOff := false
-	for i := range 5 {
-		if cur, err := gh.getRepo(slug); err == nil && !cur.HasPullRequests {
-			prsOff = true
-			break
-		}
-		if i < 4 {
-			time.Sleep(time.Second)
-		}
-	}
-	if prsOff {
-		fmt.Fprintln(stdout, "✓ pull requests disabled")
+	if left := disablePullRequests(gh, slug, time.Second); left != "" {
+		manual = append(manual, left)
 	} else {
-		manual = append(manual, "Settings > General > Features で「Pull requests」を無効にする")
+		fmt.Fprintln(stdout, "✓ pull requests disabled")
 	}
 
 	if err := gh.disableAutomatedSecurityFixes(slug); err == nil {
@@ -185,4 +172,20 @@ func runApplyGitHub(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return core.ExitOK
+}
+
+// disablePullRequests returns what is left for a person to do, or nothing. pause is the time between two looks at the setting.
+func disablePullRequests(gh *ghClient, slug string, pause time.Duration) string {
+	if err := gh.patchRepo(slug, map[string]any{"has_pull_requests": false, "pull_request_creation_policy": "collaborators_only"}); err != nil {
+		_ = gh.patchRepo(slug, map[string]any{"has_pull_requests": false})
+	}
+	for i := range 5 {
+		if cur, err := gh.getRepo(slug); err == nil && !cur.HasPullRequests {
+			return ""
+		}
+		if i < 4 {
+			time.Sleep(pause)
+		}
+	}
+	return "Settings > General > Features で「Pull requests」を無効にする"
 }

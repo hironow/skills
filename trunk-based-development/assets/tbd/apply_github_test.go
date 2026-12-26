@@ -37,6 +37,40 @@ var rulesetsGH = newFakeGH("rulesets", func(c ghCall) {
 	}
 })
 
+// settingsGH shows the same settings whatever it is told, and refuses each change when the test says so.
+var settingsGH = newFakeGH("settings", func(c ghCall) {
+	if slices.Contains(c.args, "PATCH") && c.has("refuses") {
+		c.fail("gh: Not Found (HTTP 404)")
+	}
+	fmt.Print(c.read("settings"))
+})
+
+func TestDisablePullRequestsSaysWhatIsLeftToDo(t *testing.T) {
+	t.Parallel()
+	const on, off = `{"has_pull_requests":true}`, `{"has_pull_requests":false}`
+	const byHand = "Settings > General > Features で「Pull requests」を無効にする"
+	for name, tc := range map[string]struct {
+		settings string
+		refuses  bool
+		want     string
+	}{
+		"they are off":            {settings: off},
+		"they were off before":    {settings: off, refuses: true},
+		"GitHub refuses a change": {settings: on, refuses: true, want: byHand},
+	} {
+		dir := settingsGH.install(t)
+		writeFile(t, filepath.Join(dir, "settings"), tc.settings, 0o600)
+		if tc.refuses {
+			writeFile(t, filepath.Join(dir, "refuses"), "", 0o600)
+		}
+		gh := newGHClient()
+		gh.bin = filepath.Join(dir, ghFileName())
+		if got := disablePullRequests(gh, "owner/repo", 0); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 type sentRuleset struct {
 	Name, Target, Enforcement string
 	Conditions                struct {

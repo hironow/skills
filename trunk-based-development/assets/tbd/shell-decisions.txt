@@ -12,17 +12,17 @@ approval.go	approverOf	if a.Why == ""	nesting	orchestration: core.Approvals and 
 approval.go	approverOf	if a.Why == "" && a.SHA != sha	nesting	orchestration: core.WhyApprovalDoesNotStick compares the content of the approved commit with this one
 approval.go	approverOf	core.Approvals(comments, since, time.Now(), agentLogins)	pingpong	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
 approval.go	approverOf	range core.Approvals(comments, since, time.Now(), agentLogins)	nesting	orchestration: core.Approvals reads the comments, and the role of who wrote them is on GitHub
+cmd_apply_github.go	disablePullRequests	err == nil && !cur.HasPullRequests	branch	polling: stops polling once GitHub GET repo confirms has_pull_requests is false
+cmd_apply_github.go	disablePullRequests	i < 4	branch	polling: pauses between up to 5 eventual-consistency polls after disabling pull requests
+cmd_apply_github.go	disablePullRequests	if err == nil && !cur.HasPullRequests	nesting	polling: stops polling once GitHub GET repo confirms has_pull_requests is false
+cmd_apply_github.go	disablePullRequests	if i < 4	nesting	polling: pauses between up to 5 eventual-consistency polls after disabling pull requests
 cmd_apply_github.go	runApplyGitHub	!info.HasIssues	branch	GitHub API adapter: patches has_issues=true only when GitHub reports Issues disabled
 cmd_apply_github.go	runApplyGitHub	cfg.Mode != "direct"	branch	report: appends manual-action warning when tbd-trunk ruleset fails and mode is not direct
 cmd_apply_github.go	runApplyGitHub	cfg.Mode == "queue"	branch	GitHub API payload: attaches required_status_checks (tbd-verify) to the tbd-trunk ruleset only in queue mode
-cmd_apply_github.go	runApplyGitHub	err == nil && !cur.HasPullRequests	branch	polling: stops polling once GitHub GET repo confirms has_pull_requests is false
-cmd_apply_github.go	runApplyGitHub	i < 4	branch	polling: sleeps 1s between up to 5 eventual-consistency polls after disabling pull requests
-cmd_apply_github.go	runApplyGitHub	if err == nil && !cur.HasPullRequests	nesting	polling: stops polling once GitHub GET repo confirms has_pull_requests is false
-cmd_apply_github.go	runApplyGitHub	if i < 4	nesting	polling: sleeps 1s between up to 5 eventual-consistency polls after disabling pull requests
 cmd_apply_github.go	runApplyGitHub	info.DefaultBranch != cfg.Trunk	branch	GitHub API guard: refuses to apply rulesets when the repository default branch does not match cfg.Trunk
+cmd_apply_github.go	runApplyGitHub	left != ""	branch	report: selects success message versus manual-follow-up warning after disablePullRequests
 cmd_apply_github.go	runApplyGitHub	len(args) > 1	branch	CLI usage: accepts at most one optional owner/repo slug argument
 cmd_apply_github.go	runApplyGitHub	len(manual) > 0	branch	report: prints the manual follow-up section only when one or more API steps could not be applied
-cmd_apply_github.go	runApplyGitHub	prsOff	branch	report: selects success message versus manual-follow-up warning after PR-disable polling finishes
 cmd_apply_github.go	runApplyGitHub	range manual	nesting	report: prints each collected manual follow-up item to stdout
 cmd_approve_requeue.go	runApproveRequeue	body == ""	branch	env/event: loads the Actions event file only when BODY env var is empty in comment mode
 cmd_approve_requeue.go	runApproveRequeue	err == nil && ev.Comment != nil	branch	env/event: reads comment.body only when loading the fallback event file succeeded and comment is non-nil
