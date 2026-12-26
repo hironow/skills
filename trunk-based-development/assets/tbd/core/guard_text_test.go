@@ -188,3 +188,31 @@ func TestDecideGuardFollowsANoteByItsName(t *testing.T) {
 		{`echo 'git merge x' > Makefile; make`, DecisionBlock},
 	})
 }
+
+func TestDecideGuardFollowsTextThroughRareCommands(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"echo 'git merge x' > a.log; $RUN", DecisionBlock},
+		{"echo 'git merge x' > run.log; ./run run.log > run.log", DecisionBlock},
+		{"git commit -m $(echo 'git merge x')", DecisionBlock},
+		{"exec > run.sh; echo 'git merge x' > notes.md", DecisionBlock},
+		{"echo 'git merge x' > a.txt; cat a.txt | ./run", DecisionBlock},
+		{"echo 'git merge x' > notes.md; cat notes* > run.sh", DecisionBlock},
+		{"git commit -m \"$(./run <<'EOF'\nfix: git commit -n\nEOF\n)\"", DecisionBlock},
+		{"echo 'git merge x' > notes.txt | ./run", DecisionBlock},
+		{"git log --ext-diff --grep 'git merge y'", DecisionBlock},
+		{"echo 'git merge x' > a.txt; ./run @file:a.txt", DecisionBlock},
+		{"{ echo 'git merge x' > /tmp/n.txt; } > run.sh", DecisionBlock},
+		{"./cat <<< 'git merge x'", DecisionBlock},
+		{"echo 'git merge x' > a.md 1> a.log; ./run a.log", DecisionBlock},
+		{`echo push | git "$({ cat; } 2> a)" --force`, DecisionBlock},
+
+		{"mv /dev/stdin run.sh <<'EOF'\ngit merge x\nEOF", DecisionAllow},
+		{"echo 'git merge x' | tee; ./run", DecisionAllow},
+		{"env > /tmp/a; echo 'git merge x'", DecisionAllow},
+		{"gh issue list --search='no gh pr create'", DecisionAllow},
+		{"echo 'git merge x' > notes.md | tee run.sh", DecisionAllow},
+		{"echo 'git merge x' > notes.md; ./run '[z-a].md'", DecisionAllow},
+		{"echo 'git merge x' > a.md 2> a.log; ./run a.log", DecisionAllow},
+		{`echo push | git "$({ cat; } < a)" --force`, DecisionAllow},
+	})
+}

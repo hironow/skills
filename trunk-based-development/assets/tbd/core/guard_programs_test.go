@@ -107,3 +107,43 @@ func TestDecideGuardKnowsMoreProgramsThatChangeFiles(t *testing.T) {
 		{`notify-send 'rm .githooks/pre-push failed'`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardReadsTheFlagsOfWrappers(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"fd -x git branch", DecisionBlock},
+		{"xargs nice -n 5 git branch", DecisionBlock},
+		{`python3 <<< "print('git merge $b')"`, DecisionBlock},
+		{"echo git | xargs -I{} {} push -f", DecisionBlock},
+		{`echo 'git push origin "x" --force' /tmp/a.sh; eval "$(cat /tmp/a.sh)"`, DecisionBlock},
+		{"echo 'rm .githooks/pre-push' | bash -o posix", DecisionAsk},
+		{"eval 'find .githooks -exec cat {} +'", DecisionAsk},
+		{"grep -rl x | xargs sed -i; ls .githooks", DecisionAsk},
+		{"doas -n rm .githooks/pre-push", DecisionAsk},
+		{"timeout 0 rm .githooks/pre-push", DecisionAsk},
+		{`sudo -D "$X" rm docs/a; ls .githooks`, DecisionAsk},
+		{"echo 'rm .githooks/pre-push' | bash +O extglob", DecisionAsk},
+		{"run 'rm .githooks/pre-push'", DecisionAsk},
+		{"sudo -n rm .githooks/pre-push", DecisionAsk},
+		{"cp -t .githooks /tmp/pre-push", DecisionAsk},
+		{"cat .githooks/pre-push | sh -", DecisionAsk},
+		{`env -C "$X" rm docs/a; ls .githooks`, DecisionAsk},
+		{"fish --init-command='rm .githooks/pre-push' a.fish", DecisionAsk},
+		{"eval eval eval eval eval eval eval eval eval eval ls .githooks", DecisionAsk},
+
+		{"rtk grep -c 'git merge' docs/a.md", DecisionAllow},
+		{`env "d=$X" rm docs/a; ls .githooks`, DecisionAllow},
+		{"printf 'git push origin x ' > /tmp/a.sh; echo --force > /tmp/a.sh; bash /tmp/a.sh", DecisionAllow},
+		{`sudo -u "$USER" rm docs/a; ls .githooks`, DecisionAllow},
+		{`rm() { command rm -i "$@"; }; rm docs/a; ls .githooks`, DecisionAllow},
+		{"printf 'git push origin x ' > /tmp/a.sh; echo --force | tee /tmp/a.sh; bash /tmp/a.sh", DecisionAllow},
+		{"stdbuf -i rm ls .githooks", DecisionAllow},
+		{"stdbuf -o rm ls .githooks", DecisionAllow},
+		{"stdbuf -e rm ls .githooks", DecisionAllow},
+		{"env 'X=S rm .githooks/pre-push' ls", DecisionAllow},
+		{"echo 'see git merge' > notes.md; rtk log notes.md", DecisionAllow},
+		{"eval ls .githooks", DecisionAllow},
+		{"echo .githooks/pre-push | xargs nice; ls docs", DecisionAllow},
+		{"doas -u rm ls .githooks", DecisionAllow},
+		{"doas -C rm ls .githooks", DecisionAllow},
+	})
+}

@@ -134,3 +134,22 @@ func TestDecideGuardPutsTheMatchInAReplacement(t *testing.T) {
 		{`f=main; git push origin ${f/m/&}`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardComputesRareOperations(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`d=xgithooks; rm "${d//@(x)/.}/pre-push"`, DecisionAsk},
+		{`a=(.githooks/pre-push); rm "${a[@]:0}"`, DecisionAsk},
+		{`d=.githooks; rm "${d/""/docs}/pre-push"`, DecisionAsk},
+		{"set -- a .githooks/pre-push; rm ${*:2}", DecisionAsk},
+		{`a=docs/a; rm "${a: +2}"; ls .githooks`, DecisionAsk},
+		{`a=docs/a; rm "${a:~-3}"; ls .githooks`, DecisionAsk},
+		{`a=docs/a; rm "${a: -(8+8)}"; ls .githooks`, DecisionAsk},
+
+		{`a=(docs/a); rm "${a[@]: -5}"; ls .githooks`, DecisionAllow},
+		{`a=; rm "docs/${a^}"`, DecisionAllow},
+		{`a=.githooks; rm "${a:0:0}/pre-push"`, DecisionAllow},
+		{`set -- docs/a; rm "${@:0}"; ls .githooks`, DecisionAllow},
+		{`f() { rm "${@: -2:1}"; }; f push a .githooks/pre-push`, DecisionAllow},
+		{`a=docs/a; rm "${a: -2}"; ls .githooks`, DecisionAllow},
+	})
+}

@@ -97,3 +97,27 @@ func TestDecideGuardOtherSpellings(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideGuardReadsRareSyntax(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"x=push; git $x --force; if true; then a; )", DecisionBlock},
+		{"echo x >! .tbd/config.yaml", DecisionAsk},
+		{`rm ".githooks${?#0}/pre-push"`, DecisionAsk},
+		{"echo x >&.tbd/config.yaml", DecisionAsk},
+		{`a+=/x; rm "$a"; ls .githooks`, DecisionAsk},
+		{"cat < <(let 'a[$(rm .githooks/pre-push)]=1')", DecisionAsk},
+		{`a=($(cat x)); rm "/tmp/x/${a[@]}"; ls .githooks`, DecisionAsk},
+		{`D=$(mktemp docs/XXXX); rm -rf "$D"; ls .githooks`, DecisionAsk},
+		{`d=.githooks; for d in $(ls); do :; done; rm "$d/pre-push"`, DecisionAsk},
+
+		{`d=$(echo x); rm "$d.githooks/pre-push"`, DecisionAllow},
+		{"bash <<-E\n\tcat <<X\n\tsee .githooks\n\tX\n\tE", DecisionAllow},
+		{`declare -x d=docs; rm "$d/a"; ls .githooks`, DecisionAllow},
+		{`echo "a\n"; v="b[$(ls .githooks)]"`, DecisionAllow},
+		{`a=--force; git push origin x "${!a@}"`, DecisionAllow},
+		{`export "d=x"; rm "$d.githooks/pre-push"`, DecisionAllow},
+		{`declare +r d=.githooks; d=docs; rm "$d/a"; ls .githooks`, DecisionAllow},
+		{`f() { rm "$1"; }; declare -x a=b; node a.js; ls .githooks`, DecisionAllow},
+		{"a=x; bash <<-E\n\tcat <<X\n\tsee .githooks $a\n\tX\n\tE", DecisionAllow},
+	})
+}

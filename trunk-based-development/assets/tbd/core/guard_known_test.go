@@ -226,3 +226,37 @@ func TestDecideGuardKnowsTheVariablesOfAProcess(t *testing.T) {
 		{`D=a; bash -c 'f() { D=build; }; f; echo x > "$D/a"'; ls .githooks`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardFollowsRareWaysToSetAValue(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"eval 'f() { cat > run.sh; }'; echo 'git push --force origin x' | f", DecisionBlock},
+		{`a+=--force; git push origin x "$a"`, DecisionBlock},
+		{"eval 'a=x'; git push origin x $a--force", DecisionBlock},
+		{`a=main; x && a=--force; set -- "$a"; git push origin x "$1"`, DecisionBlock},
+		{`set -- a --force b; n=1; x && n=2; shift "$n"; git push origin x "$1"`, DecisionBlock},
+		{`d=.githooks; d=<(ls); rm "$d/pre-push"`, DecisionAsk},
+		{"f() { cd sub; f; }; f; rm x; ls .githooks", DecisionAsk},
+		{`ruby -e 'system("rm", "#{x}")'; ls .githooks`, DecisionAsk},
+		{`f() { eval "$1"; ls .githooks; }; "$X"`, DecisionAsk},
+		{`d=docs; printf -v d; rm "$d/a"; ls .githooks`, DecisionAsk},
+		{`read -d <<< 'docs/a'; rm "$REPLY"; ls .githooks`, DecisionAsk},
+		{`if x; then set docs/a; fi; rm "$1"; ls .githooks`, DecisionAsk},
+		{`f() { rm "$1"; }; export "$X"; node a.js; ls .githooks`, DecisionAsk},
+		{`f() { rm "$1"; }; trap 'export -f f; node a.js' EXIT; ls .githooks`, DecisionAsk},
+		{`D=${D:-tmp}; rm "$D"; ls .githooks`, DecisionAsk},
+
+		{`f() { ls .githooks; }; "$X"`, DecisionAllow},
+		{`f() { rm "${@:2:1}"; }; f push a .githooks/*`, DecisionAllow},
+		{`f() { rm "$1"; }; make -C docs; ls .githooks`, DecisionAllow},
+		{`f() { shift 2; rm "$@"; }; f a .githooks/pre-push`, DecisionAllow},
+		{"$(echo ls) .githooks", DecisionAllow},
+		{`set docs/a; rm "$1"; ls .githooks`, DecisionAllow},
+		{"alias ls; ls rm .githooks/pre-push", DecisionAllow},
+		{`f() { x=$(cat a); }; rm "$x"; ls .githooks`, DecisionAllow},
+		{`set -- a --force; shift 0; git push origin x "$1"`, DecisionAllow},
+		{`for d in a b; do cd "$d"; done; rm x; ls .githooks`, DecisionAllow},
+		{`f() { rm "$1"; }; trap 'node a.js' EXIT; ls .githooks`, DecisionAllow},
+		{`env d=$X ls; d=docs; rm "$d/x"; ls .githooks`, DecisionAllow},
+		{`eval 'set -- a'; $* echo 'git push origin "x" --force' > a.sh; ./a.sh`, DecisionAllow},
+	})
+}

@@ -87,3 +87,32 @@ func TestDecideGuardKnowsWhichFilesASearchNames(t *testing.T) {
 		{`ack -l foo src | xargs sed -i s/a/b/`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsWhatRareListsHold(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"fd -H -d x push -x rm", DecisionAsk},
+		{`git ls-files | grep "$X" | xargs rm`, DecisionAsk},
+		{"ls .githooks | grep '/x$' | xargs rm", DecisionAsk},
+		{"git ls-files | egrep '^(docs|.githooks)/' | xargs rm", DecisionAsk},
+		{"fd -H -d 2 push -x rm", DecisionAsk},
+		{`fd -H -E "$X" push -x rm`, DecisionAsk},
+		{"git diff -- . | xargs rm", DecisionAsk},
+		{`git ls-files | grep 'a\' | xargs rm`, DecisionAsk},
+		{"git ls-files | grep -e docs | xargs rm", DecisionAsk},
+		{"ls .claude/settings.json | grep 'json$' | xargs rm", DecisionAsk},
+		{"< a | xargs rm; ls .githooks", DecisionAsk},
+
+		{"fd -H -t f hooks -x rm", DecisionAllow},
+		{"git ls-files docs ':^.githooks' | xargs rm", DecisionAllow},
+		{"fd -H -g 'push' -x rm", DecisionAllow},
+		{"rg -u -l foo | xargs rm", DecisionAllow},
+		{"echo x | rg --hidden -l foo | xargs rm", DecisionAllow},
+		{"git ls-files | fgrep '.git.ooks' | xargs rm", DecisionAllow},
+		{"grep -rl -e foo src | xargs rm; ls .githooks", DecisionAllow},
+		{"ls docs | { exec > a; xargs rm; }; ls .githooks", DecisionAllow},
+		{"fd . .githooks/pre-push -x cat; ls docs | xargs rm", DecisionAllow},
+		{`echo '../.githooks/pre-push' | { rm "docs/$(> /tmp/a)"; }`, DecisionAllow},
+		{"ls .githook? | grep x | xargs rm", DecisionAllow},
+		{"git diff --name-only . -- docs | xargs rm", DecisionAllow},
+	})
+}

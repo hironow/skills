@@ -184,3 +184,21 @@ func TestDecideGuardKnowsThatADirectoryHoldsTheRails(t *testing.T) {
 		{`chmod 755 .`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsRareTestsOfFind(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"find . -mindepth 1 -name pre-push -delete", DecisionAsk},
+		{"find .githooks -nogroup -delete", DecisionAsk},
+		{"find .githooks -exec +", DecisionAsk},
+		{"find . -mindepth 2 -path ./.githooks/pre-push -delete", DecisionAsk},
+		{`find docs "$X" -exec rm {} +; ls .githooks`, DecisionAsk},
+		{"find . -maxdepth 3 -name pre-push -delete", DecisionAsk},
+		{"find . -mindepth 2 -name pre-push -delete", DecisionAsk},
+		{"find . -mindepth 3 -name pre-push -delete", DecisionAsk},
+
+		{"find . -mindepth 3 -path ./.githooks/pre-push -delete", DecisionAllow},
+		{"find . -path ./.git -prune -o -path ./.githooks -a -prune -o -name 'pre-*' -delete", DecisionAllow},
+		{"find . -path ./.githooks -a -prune -o -path ./.git -prune -o -name 'pre-*' -delete", DecisionAllow},
+		{"find . -maxdepth 1 -name pre-push -delete", DecisionAllow},
+	})
+}

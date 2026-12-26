@@ -143,3 +143,17 @@ func TestDecideGuardFollowsPushdAndPopd(t *testing.T) {
 		{`cd .githooks; pushd /tmp; popd; cd -; cd -; rm pre-push`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardKnowsRarePlaces(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`f() { cd "$1"; }; "$X" .githooks; rm pre-push`, DecisionAsk},
+		{`rm "~/$n"; ls .githooks`, DecisionAsk},
+		{"cd ../..; rm -rf repo", DecisionAsk},
+		{`rm "$X"; ls .tbd//bin`, DecisionAsk},
+		{"git -C '$X' rm a; ls .githooks", DecisionAsk},
+		{`cd /tmp && rm "$X"; ls .githooks`, DecisionAsk},
+		{"ls docs | { xargs rm; } < a; ls .githooks", DecisionAsk},
+
+		{"x=; { echo a; } > $x", DecisionAllow},
+	})
+}

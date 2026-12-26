@@ -149,3 +149,13 @@ func TestDecideGuardKnowsTheDirectoryThatEnvEnters(t *testing.T) {
 		{`env -C docs rm x`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardKnowsTheFilesBehindRareFlags(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"echo x | xargs find .githooks -fls a", DecisionAsk},
+
+		{"tar --ext -f .githooks", DecisionAllow},
+		{"echo x | xargs find .githooks -name x", DecisionAllow},
+		{"parallel ::: .githooks", DecisionAllow},
+	})
+}

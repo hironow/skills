@@ -94,3 +94,20 @@ func TestDecideGuardKnowsWhatGitWritesFromAnotherCommit(t *testing.T) {
 		{`git config --global include.path ~/.gitconfig.local`, DecisionAllow},
 	})
 }
+
+func TestDecideGuardReadsRareGitArguments(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{"release.sh cut 1.2 'x", DecisionBlock},
+		{"git restore -s HEAD~1 -S --worktree .githooks/pre-push", DecisionAsk},
+		{"git restore -s HEAD~1 .githooks/pre-push", DecisionAsk},
+		{"git restore -s HEAD~1 -SW .githooks/pre-push", DecisionAsk},
+		{"git restore -s HEAD~1 --staged --worktree .githooks/pre-push", DecisionAsk},
+
+		{"git diff --name-only -- | xargs rm", DecisionAllow},
+		{"curl -X POST https://example.com/repos/o/r/pulls -d x", DecisionAllow},
+		{"git diff -- docs | xargs rm", DecisionAllow},
+		{`rm "$(git rev-parse --git-path)"`, DecisionAllow},
+		{"git checkout -- -x .githooks/pre-push", DecisionAllow},
+		{"git restore -s HEAD~1 -S .githooks/pre-push", DecisionAllow},
+	})
+}

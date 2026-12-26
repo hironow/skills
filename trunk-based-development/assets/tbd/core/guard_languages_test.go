@@ -232,3 +232,17 @@ func TestDecideGuardLetsOtherCodeReadAGuardRailAndWriteElsewhere(t *testing.T) {
 		{`python3 -c 'f = open(".githooks/pre-push"); os.remove(f.name)'`, DecisionAsk},
 	})
 }
+
+func TestDecideGuardReadsRareCallsOfOtherCode(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'os.system("rm docs/a " + 5)'; ls .githooks`, DecisionAsk},
+		{`echo 'open(".githooks/x", "w")' | python3 -`, DecisionAsk},
+		{`./run python3 -c 'open(".githooks/pre-push", "w")'`, DecisionAsk},
+		{`node -e 'execFileSync("rm", ["docs/a", x])'; ls .githooks`, DecisionAsk},
+
+		{"node -e 'fs.writeFileSync(\"docs/a\", `rm .githooks/pre-push`)'", DecisionAllow},
+		{`python3 -c 'os.system("git push origin " + ref, "--force")'`, DecisionAllow},
+		{`perl -e 'system "mv a " . "docs/b"'; ls .githooks`, DecisionAllow},
+		{`python3 -c 'os.system("rm docs/" + a, x)'; ls .githooks`, DecisionAllow},
+	})
+}
