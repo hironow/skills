@@ -378,11 +378,11 @@ const (
 
 // WhyGone is the Ending of a submission that left the line. hadItsTurn means that everything below it landed: before that nobody
 // rejects it. GitHub keeps no logs of jobs that were cancelled before they began.
-func WhyGone(hadItsTurn bool, result Result, run FailedRun, conclusion string) Ending {
+func WhyGone(c LineChange, hadItsTurn bool, run FailedRun, conclusion string) Ending {
 	switch {
-	case !hadItsTurn:
+	case !hadItsTurn, c.Withdrawn:
 		return EndWithdrawn
-	case result == ResultFailed, run.Rejected():
+	case c.Result == ResultFailed, run.Rejected():
 		return EndRejected
 	case len(run.Unread) > 0 && conclusion != "cancelled":
 		return EndUnread

@@ -120,3 +120,15 @@ func TestLease(t *testing.T) {
 		t.Errorf("the lease stays after the submission: %+v", got.Lease)
 	}
 }
+
+func TestALineCannotControlTheTerminal(t *testing.T) {
+	bad := func(s string) string { return "\x1b[31m" + s + "\x07" }
+	line := Line{Next: 3, Changes: []LineChange{{Number: 1, SHA: bad("c1"), Reason: Reason(bad("why")), Detail: bad("more"), FailedChecks: []string{bad("build")}}, {Number: 2}}}
+	want := Line{Next: 3, Changes: []LineChange{{Number: 1, SHA: "c1", Reason: "why", Detail: "more", FailedChecks: []string{"build"}}, {Number: 2}}}
+	if got := line.Printable(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if line.Changes[0].Detail != bad("more") || line.Changes[0].FailedChecks[0] != bad("build") {
+		t.Errorf("Printable changed its input: %+v", line)
+	}
+}

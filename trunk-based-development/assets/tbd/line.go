@@ -26,6 +26,8 @@ var (
 type lineState struct {
 	core.LineRefs
 	line core.Line
+	// old is the line on core.OldLineRef.
+	old core.Line
 }
 
 func readLine(root, queuePrefix string) (lineState, error) {
@@ -42,16 +44,15 @@ func readLine(root, queuePrefix string) (lineState, error) {
 			return state, err
 		}
 	}
-	var old core.Line
 	if state.Old != "" {
-		if old, err = showLine(root, state.Old, core.OldLineRef); err != nil {
+		if state.old, err = showLine(root, state.Old, core.OldLineRef); err != nil {
 			return lineState{}, err
 		}
-		if state.line, err = state.line.Follow(old); err != nil {
+		if state.line, err = state.line.Follow(state.old); err != nil {
 			return state, err
 		}
 	}
-	return state, state.CheckLine(old, queuePrefix)
+	return state, state.CheckLine(state.old, queuePrefix)
 }
 
 func lineRef(queuePrefix string) string { return "refs/heads/" + core.LineBranch(queuePrefix) }
@@ -69,11 +70,20 @@ func showLine(root, commit, ref string) (core.Line, error) {
 	if err != nil {
 		return core.Line{}, gitFailure("show "+ref, res, err)
 	}
-	line := core.NewLine()
-	if err := json.Unmarshal([]byte(core.StateOf(string(res.stdout))), &line); err != nil {
+	line, err := parseLine(string(res.stdout))
+	if err != nil {
 		return core.Line{}, fmt.Errorf("%s: %w", ref, err)
 	}
 	return line, nil
+}
+
+// parseLine reads the line from the message of a commit.
+func parseLine(message string) (core.Line, error) {
+	line := core.NewLine()
+	if err := json.Unmarshal([]byte(core.StateOf(message)), &line); err != nil {
+		return core.Line{}, err
+	}
+	return line.Printable(), nil
 }
 
 // retireOldLine stops the tbd before this one from writing its line. It runs when the trunk has this tbd, because until then the

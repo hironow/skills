@@ -79,7 +79,7 @@ func (t terminal) follow(c change, sub core.LineChange) (code int, again bool) {
 		case core.FateDropped:
 			return core.ExitOK, true
 		case core.FateGone:
-			return t.explainGone(c, sub), false
+			return t.explainGone(c, t.lastKnown(state, sub)), false
 		case core.FateWithdrawn:
 			return t.explain(errWithdrawn), false
 		case core.FateNeedsPerson:
@@ -214,6 +214,18 @@ func (t terminal) finishedRun(sub core.LineChange) (ghWorkflowRun, error) {
 	}
 }
 
+// lastKnown returns sub as it was before it left the line. It can have got a new base since the terminal looked last.
+func (t terminal) lastKnown(state lineState, sub core.LineChange) core.LineChange {
+	past, err := pastLines(t.root, state.Commit)
+	if err != nil {
+		fmt.Fprintf(t.stderr, "! TBD: %v\n", err)
+	}
+	if last, found := core.LastKnown(past, sub.Number); found {
+		return last
+	}
+	return sub
+}
+
 // explainGone tells how a submission left the line: it landed, was rejected, or was withdrawn.
 func (t terminal) explainGone(c change, sub core.LineChange) int {
 	trunk := "origin/" + t.cfg.Trunk
@@ -236,7 +248,7 @@ func (t terminal) explainGone(c change, sub core.LineChange) int {
 		fmt.Fprintf(t.stderr, "✗ TBD: run を読めず、結果が分からない（確かめるまで出し直さない）: %v\n", err)
 		return core.ExitConfigError
 	}
-	ending := core.WhyGone(gitIsAncestor(t.root, sub.Base, trunk), sub.Result, failed, run.Conclusion)
+	ending := core.WhyGone(sub, gitIsAncestor(t.root, sub.Base, trunk), failed, run.Conclusion)
 	if ending == core.EndWithdrawn {
 		return t.explain(errWithdrawn)
 	}

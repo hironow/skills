@@ -517,6 +517,7 @@ git.go	gitContents	len(res.stdout) >= maxStdoutBytes	branch	process adapter: the
 git.go	lookupRemoteOnlyBranch	res.exitCode > 0	branch	process adapter: git ends with a code when it refuses a directory, and has none when it was stopped or did not start
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
+line.go	readLine	state.line.Follow(state.old)	pingpong	pingpong: ParseLineRefs finds the commit to fetch; Follow takes what the line that was read knows better
 settle.go	settler.isJob	s.job != 0	branch	env/event: tells whether this process runs in a job
 settle.go	settler.push	!s.isJob()	branch	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
 settle.go	settler.push	if !s.isJob()	nesting	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
@@ -539,7 +540,6 @@ line.go	pushLine	now.Commit != from.Commit	branch	I/O race check: tells a push t
 line.go	pushLine	readErr == nil && now.Commit != from.Commit	branch	I/O race check: tells a push that lost against another writer from a push that failed
 line.go	readLine	state.Commit != ""	branch	git adapter: ParseLineRefs says which ref has the line, and that one is fetched
 line.go	readLine	state.Old != ""	branch	git adapter: ParseLineRefs says which ref has the line, and that one is fetched
-line.go	readLine	state.line.Follow(old)	pingpong	pingpong: ParseLineRefs finds the commit to fetch; Follow takes what the line that was read knows better
 line.go	retireOldLine	commit == ""	branch	git adapter: the ref does not exist in a repository that never had tbd 0.1.0-rc.4
 line.go	retireOldLine	old.Retire()	pingpong	pingpong: ParseLineRefs finds the commit to fetch; Retire judges what was read from it
 line.go	pushMove	!reflect.DeepEqual(latest.LineRefs, state.LineRefs)	branch	I/O race check: tells a push that lost against another writer from a push that a rule refused

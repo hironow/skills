@@ -99,6 +99,20 @@ func (l Line) CheckVersion() error {
 	return nil
 }
 
+// Printable takes out what controls the terminal that shows the line: everybody who can push to the queue can write it.
+func (l Line) Printable() Line {
+	l.Changes = slices.Clone(l.Changes)
+	for i := range l.Changes {
+		c := &l.Changes[i]
+		c.SHA, c.Reason, c.Detail = StripTerminalControls(c.SHA), Reason(StripTerminalControls(string(c.Reason))), StripTerminalControls(c.Detail)
+		c.FailedChecks = slices.Clone(c.FailedChecks)
+		for j, name := range c.FailedChecks {
+			c.FailedChecks[j] = StripTerminalControls(name)
+		}
+	}
+	return l
+}
+
 // Follow adds what old, the line on OldLineRef, knows better: an older tbd goes on writing it until the trunk has this one. It leaves
 // the changes behind: the tbd that submitted them still lands them from the old line, and a change that both lines had would look
 // withdrawn to one when the other lands it.
