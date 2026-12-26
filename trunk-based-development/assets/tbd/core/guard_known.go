@@ -114,10 +114,10 @@ func (s *evalState) shownDirs(name string) [][]string {
 // changesByItself reports whether the shell gives a variable its value.
 func changesByItself(name string) bool {
 	switch name {
-	case "PWD", "OLDPWD", "RANDOM", "SRANDOM", "SECONDS", "LINENO", "REPLY", "OPTARG", "OPTIND", "MAPFILE", "PIPESTATUS", "FUNCNAME", "DIRSTACK", "_", "@", "*":
+	case "PWD", "OLDPWD", "RANDOM", "SRANDOM", "SECONDS", "LINENO", "REPLY", "OPTARG", "OPTIND", "MAPFILE", "PIPESTATUS", "FUNCNAME", "DIRSTACK", "EPOCHSECONDS", "EPOCHREALTIME", "_", "@", "*":
 		return true
 	default:
-		return strings.HasPrefix(name, "BASH") || strings.HasPrefix(name, "EPOCH") || strings.Trim(name, "0123456789") == ""
+		return strings.HasPrefix(name, "BASH") || strings.Trim(name, "0123456789") == ""
 	}
 }
 

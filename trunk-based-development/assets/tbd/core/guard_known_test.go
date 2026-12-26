@@ -15,6 +15,7 @@ func TestDecideGuardKnowsTheVariablesOfTheEnvironment(t *testing.T) {
 		{`bash -c 'echo x > "$HOME/a"'; ls .githooks`, DecisionAllow},
 		{`BUILD=build; rm -rf "${BUILD:?}"/*; ls .githooks`, DecisionAllow},
 		{`BUILD=build; rm -rf "${BUILD:?missing}/x"; ls .githooks`, DecisionAllow},
+		{`EPOCHX=docs; rm "$EPOCHX/a"; ls .githooks`, DecisionAllow},
 
 		{`cp x "$HOME/repo/.githooks/pre-push"`, DecisionAsk},
 		{`HOME=.githooks; rm "$HOME/pre-push"`, DecisionAsk},
@@ -28,6 +29,8 @@ func TestDecideGuardKnowsTheVariablesOfTheEnvironment(t *testing.T) {
 		{`PWD=$x; rm "$PWD/a"; ls .githooks`, DecisionAsk},
 		{`rm -rf "${BUILD:?}"/*; ls .githooks`, DecisionAsk},
 		{`BUILD=.githooks; rm -rf "${BUILD:?}"/*`, DecisionAsk},
+		{`EPOCHSECONDS=docs; rm "$EPOCHSECONDS/a"; ls .githooks`, DecisionAsk},
+		{`EPOCHREALTIME=docs; rm "$EPOCHREALTIME/a"; ls .githooks`, DecisionAsk},
 	})
 }
 
