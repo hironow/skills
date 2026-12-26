@@ -159,6 +159,9 @@ func TestAWithdrawnChangeDoesNotComeAgain(t *testing.T) {
 	if code := tt.land(); code != core.ExitViolation || submitted != 1 || !strings.Contains(tt.errOut.String(), "取り下げられた") {
 		t.Errorf("exit %d after %d submissions, want that the change stays withdrawn\n%s%s", code, submitted, out, tt.errOut)
 	}
+	if says := out.String(); !strings.Contains(says, "tbd withdraw 1") {
+		t.Errorf("does not say how to withdraw the change:\n%s", says)
+	}
 }
 
 func TestLandEndsWithoutASubmission(t *testing.T) {

@@ -19,8 +19,9 @@ func (t terminal) land() int {
 		}
 		c.number = sub.Number
 		branch := t.branchOf(sub)
+		fmt.Fprintf(t.stdout, "変更 %d として queue に出した。取り下げる時は bash .tbd/bin/tbd withdraw %d\n", sub.Number, sub.Number)
 		if t.noWait {
-			fmt.Fprintf(t.stdout, "queue に出した: %s（結果: gh run list --workflow tbd-queue.yaml --commit %s）\n", branch, sub.SHA)
+			fmt.Fprintf(t.stdout, "queue の枝: %s（結果: gh run list --workflow tbd-queue.yaml --commit %s）\n", branch, sub.SHA)
 			return core.ExitOK
 		}
 		fmt.Fprintf(t.stdout, "▶ CI の判定を待つ: %s\n", branch)

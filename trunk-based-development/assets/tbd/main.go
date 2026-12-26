@@ -40,6 +40,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runBuild(rest, stdout, stderr)
 	case "land":
 		return runLand(rest, stdout, stderr)
+	case "withdraw":
+		return runWithdraw(rest, stdout, stderr)
 	case "release":
 		return runRelease(rest, stdout, stderr)
 	case "detect":
@@ -108,7 +110,7 @@ func runCICommand(cmd string, args []string, stdout, stderr io.Writer) (int, boo
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage: tbd <command> [args...]")
 	fmt.Fprintln(w, "local / hook commands:")
-	fmt.Fprintln(w, "  version, guard-tool, commit-msg, pre-push, check-commits, red-gate, build, land, release")
+	fmt.Fprintln(w, "  version, guard-tool, commit-msg, pre-push, check-commits, red-gate, build, land, withdraw, release")
 	fmt.Fprintln(w, "CI commands:")
 	fmt.Fprintln(w, "  build-needed, called-checks, external-check, queue-verify, queue-land, queue-reject,")
 	fmt.Fprintln(w, "  ask-approval, approve-requeue, trunk-policy, on-red, on-green, report-flaky, guard, audit, ensure-gh")

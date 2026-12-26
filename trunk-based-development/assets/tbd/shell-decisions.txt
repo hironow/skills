@@ -469,6 +469,8 @@ cmd_upgrade.go	upgrader.plan	core.LockInUse(ours)	pingpong	I/O order: git, the o
 cmd_upgrade.go	upgrader.plan	err != nil || !slices.Equal(now, target.tree)	branch	I/O guard: stops before it writes when the repository changed while the release was downloaded
 cmd_upgrade.go	upgrader.plan	next != current	branch	I/O guard: the release in use is downloaded only when it is another one than this tbd
 cmd_upgrade.go	upgrader.plan	core.PlanUpgrade(base, ours, theirs, lockText, lock.External)	pingpong	I/O order: git, the old release and the new parts are read step by step, and the core decides once all are there
+cmd_withdraw.go	runWithdraw	!found	branch	the core tells whether the line has the change
+cmd_withdraw.go	runWithdraw	len(args) != 1	branch	CLI usage: withdraw requires exactly one number
 config.go	loadConfigAtRev	!exists	branch	git adapter: returns (nil, false) when .tbd/config.yaml did not exist at the requested revision
 exec.go	limitedBuffer.Write	if len(p) > rem	nesting	I/O guard: truncates the slice written into the buffer to the remaining capacity
 exec.go	limitedBuffer.Write	len(p) > rem	branch	I/O guard: truncates the slice written into the buffer to the remaining capacity
