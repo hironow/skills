@@ -249,8 +249,9 @@ model-checks:
         violated/invariant)
           # The simulator looks for a counterexample without a script. It is fast but shallow, so
           # when it finds none, TLC searches every reachable state before the claim is rejected.
+          # It gets few samples: 20000 of them take longer than TLC takes for a small model.
           out="$({{quint}} run --main="$main" "$flag" --seed={{seed}} \
-            --max-samples=20000 --max-steps=20 "$file" 2>&1)" && rc=0 || rc=$?
+            --max-samples=2000 --max-steps=20 "$file" 2>&1)" && rc=0 || rc=$?
           if [[ "$rc" -ne 0 ]] && echo "$out" | rg -q '\[violation\]'; then
             echo "ok  violated  $main.$property"
           else
