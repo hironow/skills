@@ -21,7 +21,7 @@ func newLineRepo(t *testing.T) (repo, bare string) {
 	t.Helper()
 	repo = initTestRepo(t)
 	runGitOut(t, repo, "commit", "--allow-empty", "-m", "chore: init #1")
-	runGitOut(t, repo, "push", "--quiet", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/queue/3-0123456789ab", "HEAD:refs/heads/queue/revert-0123456789ab")
+	runGitOut(t, repo, "push", "--quiet", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/queue/0123456789ab", "HEAD:refs/heads/queue/revert-0123456789ab")
 	path := filepath.Join(repo, ".git/config")
 	config, err := os.ReadFile(path)
 	if err != nil {
@@ -53,7 +53,7 @@ func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
 	if err != nil || got.Commit != "" || got.line.Next != 1 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if want := []string{"3-0123456789ab", "revert-0123456789ab"}; !slices.Equal(got.Queued, want) {
+	if want := []string{"0123456789ab", "revert-0123456789ab"}; !slices.Equal(got.Queued, want) {
 		t.Errorf("queued: got %q, want %q", got.Queued, want)
 	}
 }

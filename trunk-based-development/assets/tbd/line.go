@@ -43,15 +43,16 @@ func readLine(root, queuePrefix string) (lineState, error) {
 			return state, err
 		}
 	}
+	var old core.Line
 	if state.Old != "" {
-		old, err := showLine(root, state.Old, core.OldLineRef)
-		if err != nil {
+		if old, err = showLine(root, state.Old, core.OldLineRef); err != nil {
 			return lineState{}, err
 		}
-		state.line, err = state.line.Follow(old)
-		return state, err
+		if state.line, err = state.line.Follow(old); err != nil {
+			return state, err
+		}
 	}
-	return state, nil
+	return state, state.CheckLine(old, queuePrefix)
 }
 
 func lineRef(queuePrefix string) string { return "refs/heads/" + core.LineBranch(queuePrefix) }

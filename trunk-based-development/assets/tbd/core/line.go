@@ -140,6 +140,17 @@ func ParseLineRefs(lsRemote, queuePrefix string) LineRefs {
 	return refs
 }
 
+// CheckLine returns an error when a change with a number is in the queue and no line gave it that number. old is the line on
+// OldLineRef, or the zero Line.
+func (r LineRefs) CheckLine(old Line, queuePrefix string) error {
+	i := slices.IndexFunc(r.Queued, func(name string) bool { return ChangeNumber(name) >= max(1, old.Next) })
+	if r.Commit != "" || i < 0 {
+		return nil
+	}
+	line := LineBranch(queuePrefix)
+	return fmt.Errorf("%s が無いのに、番号の付いた %s が queue にある。queue には触らない。%s を消したなら、GitHub の画面から戻す。戻せなければ、番号の付いた branch を全部消して、もう一度 tbd land を実行する", line, queuePrefix+r.Queued[i], line)
+}
+
 // CheckTrunk returns an error when the trunk is not on the remote. Every submission would look as if its trunk had moved then.
 func (r LineRefs) CheckTrunk(trunk string) error {
 	if r.Heads[trunk] == "" {

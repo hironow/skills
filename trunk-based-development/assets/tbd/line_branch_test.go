@@ -103,6 +103,41 @@ func TestAFreezeThatAnOlderVersionWritesLater(t *testing.T) {
 	}
 }
 
+func TestNobodyGoesOnWithoutTheLineOfTheChangesInTheQueue(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		branch  string
+		retired bool
+		old     bool
+		stops   bool
+	}{
+		"the line is gone":                             {branch: "queue/1-0123456789ab", stops: true},
+		"the old line does not know the change":        {branch: "queue/2-0123456789ab", old: true, stops: true},
+		"the retired line does not know the change":    {branch: "queue/2-0123456789ab", old: true, retired: true, stops: true},
+		"the change is on the old line":                {branch: "queue/1-0123456789ab", old: true},
+		"the change was left on the line that retired": {branch: "queue/1-0123456789ab", old: true, retired: true},
+		"a change without a number":                    {branch: "queue/fedcba987654"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo, _ := newLineRepo(t)
+			runGitOut(t, repo, "push", "--quiet", "origin", "HEAD:refs/heads/"+tc.branch)
+			if tc.old {
+				writeOldLine(t, repo)
+			}
+			if tc.retired {
+				if err := retireOldLine(repo); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := readLine(repo, "queue/")
+			if stops := err != nil && strings.Contains(err.Error(), "queue/line が無い"); stops != tc.stops || !tc.stops && err != nil {
+				t.Errorf("got %v, want that it stops: %v", err, tc.stops)
+			}
+		})
+	}
+}
+
 func TestOnGreenRetiresTheOldLine(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
@@ -121,6 +156,7 @@ func TestOnGreenRetiresTheOldLine(t *testing.T) {
 		r := newTrainRepo(t, gh, "")
 		old := writeOldLine(t, r.dir)
 		runGitOut(t, r.bare, "update-ref", "-d", testLineRef)
+		runGitOut(t, r.bare, "branch", "--delete", "--force", r.queueBranch(1))
 		green(t, r)
 		retired := r.remoteRef(t, core.OldLineRef)
 		if parent := runGitOut(t, r.bare, "rev-parse", retired+"^"); parent != old {
