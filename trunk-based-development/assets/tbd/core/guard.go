@@ -88,7 +88,6 @@ type ScriptEvent struct {
 
 type ScriptFacts struct {
 	Lines         []string
-	CodeLines     []string
 	Substitutions []string
 	Events        []ScriptEvent
 	HasUnseenCode bool
@@ -249,9 +248,6 @@ func decideBash(in GuardInput) GuardDecision {
 		codeLines = append(codeLines, strings.Split(stripLineContinuations(l), "\n")...)
 	}
 	lines := slices.Concat(in.Script.Lines, in.Script.Substitutions, codeLines, s.editedTexts)
-	if s.onlyDataCommands(in.Script) {
-		lines = in.Script.CodeLines
-	}
 	slices.Sort(lines)
 	lines = slices.Compact(lines)
 	searched := lines
@@ -325,7 +321,6 @@ type evalState struct {
 	visitsGuardrail  bool
 	writesGuardrail  bool
 	writesNonData    bool
-	commands         []string
 	commandLines     []string
 	readsCode        bool
 	readsTool        bool
@@ -418,18 +413,6 @@ func (p compiledPatterns) compiled(pattern string) *regexp.Regexp {
 	return re
 }
 
-func (s *evalState) onlyDataCommands(sc ScriptFacts) bool {
-	if len(s.commands) == 0 || s.runsUnseenCode || sc.TooLarge || s.cwdUnresolved || s.targetUnresolved || s.writesNonData {
-		return false
-	}
-	for _, name := range s.commands {
-		if !isDataCommand(name) {
-			return false
-		}
-	}
-	return true
-}
-
 // judgeOnce judges a command whose values are filled in, and keeps what it
 // prints into a file.
 func (s *evalState) judgeOnce(ev ScriptEvent) {
@@ -472,7 +455,6 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		s.enterDirectory(dir)
 	}
 	for _, w := range wrappers {
-		s.commands = append(s.commands, w.Value)
 		if w.HasCmdSubst {
 			s.runsUnseenCode = true
 		}
@@ -485,7 +467,6 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 		return
 	}
 	cmd := ev.Words[idx]
-	s.commands = append(s.commands, cmd.Value)
 	if cmd.HasCmdSubst {
 		s.runsUnseenCode = true
 	}

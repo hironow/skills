@@ -6,7 +6,6 @@ import (
 	"errors"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -50,7 +49,6 @@ func parseBash(src string, isInner bool) ScriptFacts {
 	}
 	starts, code := commandStarts(file), blankComments(src)
 	facts.Lines = strings.Split(stripLineContinuations(breakLines(code, starts)), "\n")
-	facts.CodeLines = buildCodeLines(code, file, starts)
 	if !isInner {
 		facts.source = code
 		facts.parts = sourceParts(src, file)
@@ -226,61 +224,6 @@ func breakLines(src string, starts []uint) string {
 	}
 	out.WriteString(src[pos:])
 	return out.String()
-}
-
-func buildCodeLines(src string, file *syntax.File, starts []uint) []string {
-	var ranges []byteRange
-	for _, start := range starts {
-		ranges = append(ranges, byteRange{start, start})
-	}
-	syntax.Walk(file, func(node syntax.Node) bool {
-		switch n := node.(type) {
-		case *syntax.SglQuoted:
-			if n.Left.IsValid() && n.Right.IsValid() && n.Right.Offset() > n.Left.Offset()+1 {
-				ranges = append(ranges, byteRange{n.Left.Offset() + 1, n.Right.Offset()})
-			}
-			return false
-		case *syntax.DblQuoted:
-			if n.Left.IsValid() && n.Right.IsValid() && n.Right.Offset() > n.Left.Offset()+1 {
-				ranges = append(ranges, byteRange{n.Left.Offset() + 1, n.Right.Offset()})
-			}
-			return false
-		case *syntax.Redirect:
-			if n.Hdoc != nil && n.Hdoc.Pos().IsValid() && n.Hdoc.End().IsValid() {
-				ranges = append(ranges, byteRange{n.Hdoc.Pos().Offset(), n.Hdoc.End().Offset()})
-			}
-		}
-		return true
-	})
-	sort.Slice(ranges, func(i, j int) bool { return ranges[i].start < ranges[j].start })
-	n := uint(len(src))
-	var out strings.Builder
-	out.Grow(len(src))
-	var pos uint
-	for _, r := range ranges {
-		if r.start > n {
-			break
-		}
-		if r.start > pos {
-			out.WriteString(src[pos:r.start])
-		}
-		if r.start == r.end {
-			out.WriteByte('\n')
-		}
-		end := min(r.end, n)
-		if end > pos {
-			for i := max(pos, r.start); i < end; i++ {
-				if src[i] == '\n' {
-					out.WriteByte('\n')
-				}
-			}
-			pos = end
-		}
-	}
-	if pos < n {
-		out.WriteString(src[pos:])
-	}
-	return strings.Split(out.String(), "\n")
 }
 
 type astBuilder struct {

@@ -50,9 +50,6 @@ func TestParseBashScript(t *testing.T) {
 		if len(facts.Substitutions) != 1 || facts.Substitutions[0] != "date" {
 			t.Fatalf("substitutions = %v", facts.Substitutions)
 		}
-		if len(facts.CodeLines) != 1 || strings.Contains(facts.CodeLines[0], "secret") {
-			t.Fatalf("code lines = %v", facts.CodeLines)
-		}
 	})
 
 	t.Run("each command starts a line", func(t *testing.T) {

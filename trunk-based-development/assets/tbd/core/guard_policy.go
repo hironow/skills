@@ -138,10 +138,10 @@ func checkLinePolicies(lines, searched []string, git gitFacts) (GuardDecision, b
 	if git.releases || matches(patReleaseSh) || matches(patFishRelease) {
 		return humanBlock("guard-release", "リリース操作と管理者による反映は人が行う"), true
 	}
-	if anyLineMatches(lines, patHumanComment) && anyLineMatches(lines, patHTTPCLI) {
+	if anyLineMatches(lines, patHumanComment) && matches(patHTTPCLI) {
 		return humanBlock("guard-approve", "/tbd approve・freeze・designate・unfreeze は人が GitHub に書く。エージェントは書かない（tbd land の案内を人に伝える）"), true
 	}
-	if (git.writesCommitText || anyLineMatches(lines, patTrailerCmd)) && anyLineMatches(lines, patHumanTrailer) {
+	if (git.writesCommitText || matches(patTrailerCmd)) && anyLineMatches(lines, patHumanTrailer) {
 		return humanBlock("guard-trailer", "Reviewed-by: / TBD-Large-Change: は人が付ける。エージェントは付けない"), true
 	}
 	return GuardDecision{}, false
