@@ -14,15 +14,23 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
+// rulesetsGH gives only the first page of its rulesets to a caller that does not ask for all of them, as GitHub does.
 var rulesetsGH = newFakeGH("rulesets", func(c ghCall) {
 	body, _ := io.ReadAll(os.Stdin)
-	switch endpoint := c.endpoint(); {
-	case endpoint == "repos/owner/repo":
+	path, _, _ := strings.Cut(c.endpoint(), "?")
+	switch {
+	case path == "repos/owner/repo":
 		fmt.Print(`{"default_branch":"main","has_issues":true,"has_pull_requests":false}`)
-	case strings.HasSuffix(endpoint, "/rulesets") && len(body) == 0:
-		fmt.Print("[]")
-	case strings.HasSuffix(endpoint, "/rulesets"):
+	case strings.HasSuffix(path, "/rulesets") && len(body) == 0:
+		fmt.Print(c.read("page 1"))
+		if slices.Contains(c.args, "--paginate") {
+			fmt.Print(c.read("page 2"))
+		}
+	case strings.HasSuffix(path, "/rulesets"):
 		c.add("sent", string(body))
+		fmt.Print("{}")
+	case slices.Contains(c.args, "PUT"):
+		c.add("updated", path+"\n")
 		fmt.Print("{}")
 	default:
 		fmt.Print("{}")
@@ -46,12 +54,15 @@ type sentRuleset struct {
 	Bypass []any `json:"bypass_actors"`
 }
 
-// sentRulesets returns the rulesets that tbd apply-github sends to GitHub.
-func sentRulesets(t *testing.T) []sentRuleset {
+// sentRulesets returns the new rulesets that tbd apply-github sends to a GitHub that has those on the two pages, and the
+// ones there that it changes.
+func sentRulesets(t *testing.T, page1, page2 string) (created []sentRuleset, updated string) {
 	t.Helper()
 	repo := initTestRepo(t)
 	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	ghDir := rulesetsGH.install(t)
+	writeFile(t, filepath.Join(ghDir, "page 1"), page1, 0o600)
+	writeFile(t, filepath.Join(ghDir, "page 2"), page2, 0o600)
 	t.Setenv("PATH", pathWith(ghDir))
 	withCWD(t, repo)
 
@@ -63,15 +74,23 @@ func sentRulesets(t *testing.T) []sentRuleset {
 	if err != nil {
 		t.Fatalf("no ruleset was sent: %v\n%s", err, errOut.String())
 	}
-	rulesets, err := decodePaginatedObjects[sentRuleset](raw)
+	created, err = decodePaginatedObjects[sentRuleset](raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return rulesets
+	return created, ghCall{dir: ghDir}.read("updated")
+}
+
+func TestApplyGitHubChangesItsRulesetOnALaterPage(t *testing.T) {
+	const ofOrg = `[{"id":1,"name":"one of the organisation","source_type":"Organization"}]`
+	created, updated := sentRulesets(t, ofOrg, `[{"id":7,"name":"tbd-trunk","source_type":"Repository"}]`)
+	if slices.ContainsFunc(created, func(rs sentRuleset) bool { return rs.Name == "tbd-trunk" }) || updated != "repos/owner/repo/rulesets/7\n" {
+		t.Errorf("created %+v, updated %q", created, updated)
+	}
 }
 
 func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
-	rulesets := sentRulesets(t)
+	rulesets, _ := sentRulesets(t, "[]", "")
 	for _, rs := range rulesets {
 		for _, rule := range rs.Rules {
 			if rs.Name != "tbd-trunk" || rule.Type != "required_status_checks" {
@@ -89,7 +108,8 @@ func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
 
 func TestApplyGitHubLetsNobodyDeleteOrRewindTheLine(t *testing.T) {
 	refused := map[string]bool{}
-	for _, rs := range sentRulesets(t) {
+	rulesets, _ := sentRulesets(t, "[]", "")
+	for _, rs := range rulesets {
 		if rs.Target != "branch" || rs.Enforcement != "active" || len(rs.Bypass) != 0 || !slices.Contains(rs.Conditions.RefName.Include, testLineRef) {
 			continue
 		}

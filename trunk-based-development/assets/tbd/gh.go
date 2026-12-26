@@ -354,12 +354,12 @@ func (c *ghClient) listRulesets(slug string) ([]ghRuleset, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/rulesets", nil, false)
+	raw, err := c.api("GET", "repos/"+owner+"/"+repo+"/rulesets?per_page=100", nil, true)
 	if err != nil {
 		return nil, err
 	}
-	var out []ghRuleset
-	if err := json.Unmarshal(raw, &out); err != nil {
+	out, err := decodePaginatedArrays[ghRuleset](raw)
+	if err != nil {
 		return nil, fmt.Errorf("decode rulesets: %w", err)
 	}
 	return out, nil
