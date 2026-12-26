@@ -131,7 +131,7 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 	if err := gitFetchCommit(t.root, place.Onto); err != nil {
 		return entry, "", err
 	}
-	sha, err := gitStack(t.root, c.base, c.head, place.Onto)
+	sha, err := committer{}.gitStack(t.root, c.base, c.head, place.Onto)
 	switch {
 	case err == nil:
 		return t.push(state, line, entry.Number, core.Submission{SHA: sha, Base: place.Onto, Wording: c.wording, Alone: place.Alone, Unwatched: t.noWait})

@@ -17,8 +17,11 @@ var (
 	errNotStackable = errors.New("先に待っている変更と衝突する")
 )
 
+// committer makes the commits. Its zero value is who owns the repository.
+type committer struct{ name, email string }
+
 // gitStack puts the commits after base on top of onto without touching the working tree, and returns the new head.
-func gitStack(root, base, head, onto string) (string, error) {
+func (by committer) gitStack(root, base, head, onto string) (string, error) {
 	if onto == base {
 		return head, nil
 	}
@@ -27,7 +30,7 @@ func gitStack(root, base, head, onto string) (string, error) {
 		return "", err
 	}
 	for _, sha := range shas {
-		if onto, err = gitCopyCommit(root, sha, onto); err != nil {
+		if onto, err = by.gitCopyCommit(root, sha, onto); err != nil {
 			return "", err
 		}
 	}
@@ -35,7 +38,7 @@ func gitStack(root, base, head, onto string) (string, error) {
 }
 
 // gitCopyCommit makes a commit on top of onto with the change, the author and the message of sha.
-func gitCopyCommit(root, sha, onto string) (string, error) {
+func (by committer) gitCopyCommit(root, sha, onto string) (string, error) {
 	merged, err := gitRun(defaultCmdTimeout, root, "merge-tree", "--write-tree", "--no-messages", "--merge-base="+sha+"^", onto, sha)
 	tree := strings.TrimSpace(string(merged.stdout))
 	// git 2.43 also exits with 1 when a commit is missing, but only a conflict prints the merged tree.
@@ -62,7 +65,9 @@ func gitCopyCommit(root, sha, onto string) (string, error) {
 	}
 	env := append(withoutGitEnv(os.Environ()), "GIT_AUTHOR_NAME="+parts[0], "GIT_AUTHOR_EMAIL="+parts[1], "GIT_AUTHOR_DATE=@"+parts[2])
 	args := []string{"-C", root, "commit-tree", tree, "-p", onto}
-	if signs, _ := gitRun(defaultCmdTimeout, root, "config", "--type=bool", "commit.gpgSign"); strings.TrimSpace(string(signs.stdout)) == "true" {
+	if by != (committer{}) {
+		env = append(env, "GIT_COMMITTER_NAME="+by.name, "GIT_COMMITTER_EMAIL="+by.email)
+	} else if signs, _ := gitRun(defaultCmdTimeout, root, "config", "--type=bool", "commit.gpgSign"); strings.TrimSpace(string(signs.stdout)) == "true" {
 		args = append(args, "-S")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), defaultCmdTimeout)

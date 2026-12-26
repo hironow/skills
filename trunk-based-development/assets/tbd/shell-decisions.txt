@@ -517,6 +517,14 @@ git.go	gitContents	len(res.stdout) >= maxStdoutBytes	branch	process adapter: the
 git.go	lookupRemoteOnlyBranch	res.exitCode > 0	branch	process adapter: git ends with a code when it refuses a directory, and has none when it was stopped or did not start
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
+stack.go	committer.gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
+stack.go	committer.gitCopyCommit	by != (committer{})	branch	adapter: a job has no identity of its own in git, and no key to sign with
+stack.go	committer.gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
+stack.go	committer.gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error
+stack.go	committer.gitCopyCommit	merged.exitCode == 1 && tree != ""	branch	adapter: only both together mean a conflict
+stack.go	committer.gitCopyCommit	strings.TrimSpace(string(signs.stdout)) == "true"	branch	adapter: git commit-tree does not read commit.gpgSign, so the shell passes -S as git rebase would sign
+stack.go	committer.gitCopyCommit	tree != ""	branch	adapter: git 2.43 also exits with 1 when a commit is missing, but prints the merged tree only for a conflict
+stack.go	committer.gitStack	onto == base	branch	adapter: the commits already are where they should be
 stack.go	gitRebaseOn	!errors.Is(err, context.DeadlineExceeded) && gitIsRebasing(root)	branch	git adapter: a rebase that git began and did not finish waits for its owner; one that ran out of time was cut off by tbd and has no conflict
 stack.go	gitRebaseOn	len(shas) == 0	branch	git adapter: exits cleanly when HEAD has no commits ahead of origin/<trunk>
 line.go	commitLine	parent != ""	branch	git adapter: the first commit of the line has no parent
@@ -577,13 +585,6 @@ settle_job.go	settler.pushUnnumbered	err != nil || onTrunk	branch	git tells whet
 settle_job.go	settler.finish	state.Heads[branch] != sha || core.RunIsComplete(known.Result, jobs)	branch	a branch that is gone was handled by somebody else, and core tells whether the run did all
 settle_job.go	settler.startMissedPostLand	!started	branch	GitHub tells whether the workflow was started for the commit
 settle_job.go	settler.startMissedPostLand	if !started	nesting	GitHub tells whether the workflow was started for the commit
-stack.go	gitCopyCommit	before == tree	branch	orchestration: a commit that would become empty waits until the change below is settled
-stack.go	gitCopyCommit	len(parts) != 4	branch	adapter: fail closed on output of git show that has another shape
-stack.go	gitCopyCommit	merged.exitCode == 1	branch	adapter: exit 1 is how git merge-tree reports a conflict; every other failure is an error
-stack.go	gitCopyCommit	merged.exitCode == 1 && tree != ""	branch	adapter: only both together mean a conflict
-stack.go	gitCopyCommit	tree != ""	branch	adapter: git 2.43 also exits with 1 when a commit is missing, but prints the merged tree only for a conflict
-stack.go	gitCopyCommit	strings.TrimSpace(string(signs.stdout)) == "true"	branch	adapter: git commit-tree does not read commit.gpgSign, so the shell passes -S as git rebase would sign
-stack.go	gitStack	onto == base	branch	adapter: the commits already are where they should be
 terminal.go	terminal.build	code == core.ExitOK	branch	orchestration: a change gets its place in the line back only when its run started
 terminal.go	terminal.check	c.built	branch	orchestration: the working tree did not change since the local build passed
 terminal.go	terminal.check	c.needsPerson	branch	presentation: core.CheckCommits decided

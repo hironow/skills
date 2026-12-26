@@ -11,6 +11,7 @@ import (
 func TestStack(t *testing.T) {
 	t.Parallel()
 	r := revertRepo{process: process{dir: initTestRepo(t)}}
+	var owner committer
 	trunk := r.commit(t, "app.go", "a\nb\nc\nd\ne\n", "chore: init #1")
 	below := r.commit(t, "app.go", "A\nb\nc\nd\ne\n", "feat: below #2")
 
@@ -25,7 +26,7 @@ func TestStack(t *testing.T) {
 	again := r.commit(t, "app.go", "A\nb\nc\nd\ne\n", "feat: the same content #5")
 
 	r.put(t, mine)
-	got, err := gitStack(r.dir, trunk, mine, below)
+	got, err := owner.gitStack(r.dir, trunk, mine, below)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,21 +38,30 @@ func TestStack(t *testing.T) {
 	if head, status := headOf(t, r.dir), runGitOut(t, r.dir, "status", "--porcelain"); head != mine || status != "" {
 		t.Errorf("the working tree changed: HEAD %s, want %s; %s", head, mine, status)
 	}
-	if same, err := gitStack(r.dir, trunk, mine, trunk); same != mine || err != nil {
+	if same, err := owner.gitStack(r.dir, trunk, mine, trunk); same != mine || err != nil {
 		t.Errorf("on its own base: %s %v, want the same commit %s", same, err, mine)
 	}
 	for name, head := range map[string]string{"a conflict": conflict, "nothing left to add": again} {
-		if sha, err := gitStack(r.dir, trunk, head, below); !errors.Is(err, errNotStackable) {
+		if sha, err := owner.gitStack(r.dir, trunk, head, below); !errors.Is(err, errNotStackable) {
 			t.Errorf("%s: %q %v, want errNotStackable", name, sha, err)
 		}
 	}
-	if sha, err := gitStack(r.dir, trunk, mine, strings.Repeat("1", 40)); err == nil || errors.Is(err, errNotStackable) {
+	if sha, err := owner.gitStack(r.dir, trunk, mine, strings.Repeat("1", 40)); err == nil || errors.Is(err, errNotStackable) {
 		t.Errorf("on a commit that is missing: %q %v, want another error", sha, err)
 	}
 	runGitOut(t, r.dir, "config", "commit.gpgSign", "true")
 	runGitOut(t, r.dir, "config", "gpg.program", "no-such-program")
-	if sha, err := gitStack(r.dir, trunk, mine, below); err == nil || errors.Is(err, errNotStackable) {
+	if sha, err := owner.gitStack(r.dir, trunk, mine, below); err == nil || errors.Is(err, errNotStackable) {
 		t.Errorf("the person signs commits: %q %v, want the error of the signing program", sha, err)
+	}
+	runGitOut(t, r.dir, "config", "user.useConfigOnly", "true")
+	runGitOut(t, r.dir, "config", "--unset", "user.email")
+	bot, err := committer{"bot", "bot@example.com"}.gitStack(r.dir, trunk, mine, below)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runGitOut(t, r.dir, "log", "-2", "--format=%an, %cn <%ce>", bot); got != "Test User, bot <bot@example.com>\nÄ B, bot <bot@example.com>" {
+		t.Errorf("the bot made commits of %q", got)
 	}
 }
 
