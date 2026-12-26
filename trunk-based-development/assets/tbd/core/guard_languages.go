@@ -33,6 +33,9 @@ const (
 	patOtherNames   = `\b(\w+) +as +([A-Za-z_]\w*)|\b([A-Za-z_]\w*) *(?:=|\bfrom\b) *(?:await +)?(?:(?:require|import) *\( *)?["'](?:node:)?(child_process)["']|\b([A-Za-z_]\w*) *= *((?:subprocess|os)\.\w+) *(?:[;\n]|$)`
 	patProgramNames = `^(subprocess|os|shutil|child_process|run|call|check_call|check_output|system|popen|Popen|exec\w*|spawn\w*|(subprocess|os)\.\w+)$`
 	patCalledName   = `[A-Za-z_]\w*[.(]`
+	patLetterNumber = `\\(?:[xu]\{?0*[0-9a-fA-F]{2}\}?|[01][0-7]{2})`
+	patTextJoint    = "^[\"'`]+\\s*(?:\\+|\\.\\.?|&)?\\s*[rbfuRBFU]{0,2}[\"'`]+$"
+	patRawText      = `\b[bfBF]?[rR][bfBF]?["']+$`
 	patQuoted       = `(?:\{((?:[^{}]|\{[^{}]*\})*)\}|\(((?:[^()]|\([^()]*\))*)\)|\[((?:[^\[\]]|\[[^\[\]]*\])*)\]|<([^<>]*)>|/([^/\n]*)/|\|([^|\n]*)\||!([^!\n]*)!)`
 	patPerlQuotes   = `\b(q[qxw]?) ?` + patQuoted
 	patRubyQuotes   = `(%[qQwWiIx]?)` + patQuoted
@@ -119,14 +122,15 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 		s.editedTexts = append(s.editedTexts, strings.Split(withLineBreaks(code), "\n")...)
 		code, runsPrograms = s.judgePrograms(name, code)
 	}
-	if !namesGuardDir(code) {
+	if !namesGuardDir(code) && !slices.ContainsFunc(s.plainTexts(code), namesGuardDir) {
 		return
 	}
 	code = s.compiled(patPrints).ReplaceAllString(code, "")
 	if !s.compiled(patReadHandle).MatchString(code) {
 		code = s.compiled(patOnlyReads).ReplaceAllString(code, "")
 	}
-	if !runsPrograms && !s.compiled(patChangesFiles).MatchString(code) {
+	plain, reChanges := s.plainTexts(code), s.compiled(patChangesFiles)
+	if !runsPrograms && !reChanges.MatchString(code) && !slices.ContainsFunc(plain, reChanges.MatchString) {
 		return
 	}
 	program, isWindows := strings.CutSuffix(name, ".exe")
@@ -136,12 +140,44 @@ func (s *evalState) judgeForeignCode(name string, args []Word) {
 		isWindows = true
 		names = strings.FieldsFunc(slashPath("windows", code), func(r rune) bool { return strings.ContainsRune("\"'`<>;,() \n", r) })
 	}
+	names = append(names, plain...)
 	for i, name := range names {
 		if isWindows {
 			names[i] = resolvePath("windows", "", slashPath("windows", name))
 		}
 	}
 	s.writeNamedRails(names)
+}
+
+// plainTexts returns the texts of a code as the code uses them: with each letter in
+// the place of its number, as in "\x67it", and with the parts of a text together.
+func (s *evalState) plainTexts(code string) []string {
+	reJoint, reRaw, reNumber := s.compiled(patTextJoint), s.compiled(patRawText), s.compiled(patLetterNumber)
+	var texts []string
+	last := 0
+	for _, span := range textSpans(code) {
+		between, text := code[last:span.start], code[span.start:span.end]
+		if !reRaw.MatchString(between) {
+			text = reNumber.ReplaceAllStringFunc(text, letterOfNumber)
+		}
+		if len(texts) > 0 && reJoint.MatchString(between) {
+			texts[len(texts)-1] += text
+		} else {
+			texts = append(texts, text)
+		}
+		last = span.end
+	}
+	return texts
+}
+
+// letterOfNumber returns the letter that an escape stands for, or the escape when it
+// stands for something else, such as a quote.
+func letterOfNumber(number string) string {
+	letter := unescape(strings.NewReplacer("{", "", "}", "").Replace(number))
+	if !strings.Contains(plainWordBytes, letter) {
+		return number
+	}
+	return letter
 }
 
 // judgePrograms judges the commands that a code in another language can run. It

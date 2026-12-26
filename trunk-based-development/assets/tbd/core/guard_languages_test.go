@@ -235,6 +235,30 @@ func TestDecideGuardLetsOtherCodeReadAGuardRailAndWriteElsewhere(t *testing.T) {
 	})
 }
 
+func TestDecideGuardKnowsAGuardRailThatOtherCodeSpellsInParts(t *testing.T) {
+	checkGuardCases(t, []guardCase{
+		{`python3 -c 'open("\x2egithooks/pre-push", "w")'`, DecisionAsk},
+		{`python3 -c 'os.remove(".\147ithooks/pre-push")'`, DecisionAsk},
+		{`node -e 'fs.unlinkSync("\u002egithooks/pre-push")'`, DecisionAsk},
+		{`node -e 'fs.unlinkSync("\u{2e}githooks/pre-push")'`, DecisionAsk},
+		{`perl -e 'unlink "\x{2e}githooks/pre-push"'`, DecisionAsk},
+		{`python3 -c 'open(".git" + "hooks/pre-push", "w")'`, DecisionAsk},
+		{`python3 -c 'open(".git"+r"hooks/pre-push", "w")'`, DecisionAsk},
+		{`echo '"""a note"""; open(".git" + "hooks/pre-push", "w")' | python3`, DecisionAsk},
+		{`php -r 'unlink(".git" . "hooks/pre-push");'`, DecisionAsk},
+		{`python3 -c 'os.remove(".git" "hooks/pre-push")'`, DecisionAsk},
+		{`lua -e 'os.remove(".git" .. "hooks/pre-push")'`, DecisionAsk},
+		{"node -e 'fs.unlinkSync(\".git\" + `hooks/pre-push`)'", DecisionAsk},
+		{`powershell -c 'Remove-Item (".git" + "hooks\pre-push")'`, DecisionAsk},
+		{`python3 -c 'eval("os.rem" + "ove")(".githooks/pre-push")'`, DecisionAsk},
+
+		{`python3 -c 'print(open(".git" + "hooks/pre-push").read())'`, DecisionAllow},
+		{`python3 -c 'print(open("\x2egithooks/pre-push").read())'`, DecisionAllow},
+		{`python3 -c 'open("a.md", "w").write("a" + "b")'; ls .githooks`, DecisionAllow},
+		{`python3 -c 'open(r"\x2egithooks/pre-push", "w")'`, DecisionAllow},
+	})
+}
+
 func TestDecideGuardReadsRareCallsOfOtherCode(t *testing.T) {
 	checkGuardCases(t, []guardCase{
 		{`python3 -c 'os.system("rm docs/a " + 5)'; ls .githooks`, DecisionAsk},
