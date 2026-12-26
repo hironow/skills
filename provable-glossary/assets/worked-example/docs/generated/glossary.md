@@ -147,7 +147,7 @@
 | 追い越し | `stale` | queue | 検査の後に trunk が進み、その結果では反映できなくなること。 | 検査の結果, trunk | 積み直し |
 | 承認できる人 | `approver` | queue | GitHub の役割 (role_name) が admin か maintain の人。承認のほか、凍結と指定もできる。GitHub App を通したコメントは、本人のアカウントでも、その人が書いたと数えない。 |  |  |
 | 承認 | `approval` | queue | 承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。 | 変更, 承認できる人 |  |
-| 署名済みコミット必須 | `signedCommits` | queue | 人が作ったコミットは、署名が無ければ trunk に入れない設定。見るのは署名の有無だけで、誰の署名かは見ない。言葉は GitHub の規則に合わせた。 | trunk |  |
+| 署名済みコミット必須 | `signedCommits` | queue | 人が作ったコミットは、署名が無ければ trunk に入れない設定。job は人の署名を付けられないので、変更を積み直さずに差し戻す。見るのは署名の有無だけで、誰の署名かは見ない。言葉は GitHub の規則に合わせた。 | trunk | 積み直し, 差し戻し |
 | 待つ理由 | `waitReason` | queue | tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。 | 検査の結果, 承認 |  |
 | 反映 | `landing` | queue | 検査の結果と承認がそろった SHA へ、trunk を fast-forward すること。 | 検査の結果, 承認, trunk |  |
 | 取り下げ | `withdrawal` | queue | 反映の前に変更をやめること。tbd withdraw で列に印を付けるか、queue の枝を消す。印を付けた端末か、次に動く job が、列から外す。 | 変更, 反映, 列 |  |
@@ -184,7 +184,7 @@
 | 反例あり | 凍結中に、反映を待つ変更の上に積まれた特急をそのままにしても、特急が取り残されることはない | merge train, 凍結, 特急 | Quint 反例: `Spec/tbd_merge_train.qnt` `urgent_stays.nobodyIsLeft` |
 | 証明済み | 検査の終わり、凍結の解除、指定、取り下げで動く job が、列の先頭から順に 1 つずつ、できるだけ反映し、落ちた変更は先頭に来てから不合格にし、取り下げた変更は外し、下が変わった変更は積み直し、凍結中の特急と、一度でも指定された変更は trunk の真上に移し、検査の無い変更の検査はどの job も起動するなら、反映されるのは検査に合格して取り下げていない変更だけで、取り残される変更は無い | merge train, 反映, 取り下げ, 凍結, 積み直し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `merge_train.mergeTrainHolds` |
 | 証明済み | runner が落ちても、落ちた run の終わりに動く job が、結果なしと書いて残りを片付け、人の操作で動いた job が落ちた時は人がやり直すなら、同じことが成り立つ | merge train, 反映 | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `runner_dies.mergeTrainHolds` |
-| 証明済み | 同じ規則なら、凍結が無い時、trunk が赤い時と、GitHub が job の push を断った時を除けば、差し戻すのは衝突した変更だけで、1 つの変更を積み直す回数は、不合格、取り下げ、差し戻しで列から外れたか、結果なしで人を待ったほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである。自分が結果なしで人を待った変更は、もう 1 回増える | merge train, 積み直し, 差し戻し, 追い越し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `conflicts.mergeTrainHolds` |
+| 証明済み | 同じ規則なら、凍結が無い時、trunk が赤い時、GitHub が job の push を断った時、署名済みコミット必須の時を除けば、差し戻すのは衝突した変更だけで、1 つの変更を積み直す回数は、不合格、取り下げ、差し戻しで列から外れたか、結果なしで人を待ったほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである。自分が結果なしで人を待った変更は、もう 1 回増える | merge train, 積み直し, 差し戻し, 追い越し | Quint + TLC 全状態: `Spec/tbd_merge_train.qnt` `conflicts.mergeTrainHolds` |
 | 反例あり | コミットの題名だけを見て承認を引き継いでも、反映されるのは、承認した人が見た中身だけである | sticky approval | Quint 反例: `Spec/tbd_sticky_approval.qnt` `title_only.onlyApprovedContentLands` |
 | 反例あり | 承認されたコミットの親から後に同じ中身が入ったかを見なくても、1 つの承認で反映されるのは 1 回だけである | sticky approval, 反映 | Quint 反例: `Spec/tbd_sticky_approval.qnt` `used_again.oneLandingPerApproval` |
 | 反例あり | 承認されたコミットの下にあったコミットを確かめなくても、それが抜けたまま反映されることはない | sticky approval, merge train | Quint 反例: `Spec/tbd_sticky_approval.qnt` `without_below.approvedAsSeen` |

@@ -65,6 +65,46 @@ func TestStack(t *testing.T) {
 	}
 }
 
+func TestTheOwnerSignsWhatTheRepositoryWantsSigned(t *testing.T) {
+	t.Parallel()
+	owner := committer{signs: true}
+	for name, move := range map[string]func(r revertRepo, base, mine string) (string, error){
+		"on top of a change that waits": func(r revertRepo, base, mine string) (string, error) {
+			return owner.gitStack(r.dir, base, mine, "origin/main")
+		},
+		"on a newer trunk": func(r revertRepo, _, _ string) (string, error) { return owner.gitRebaseOn(r.dir, "origin/main") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := revertRepo{process: process{dir: initTestRepo(t)}}
+			base := r.commit(t, "app.go", "a\n", "chore: init #1")
+			r.commit(t, "theirs.go", "theirs\n", "feat: theirs #2")
+			runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+			r.put(t, base)
+			r.commit(t, "mine.go", "1\n", "feat: first #3")
+			mine := r.commit(t, "mine.go", "2\n", "feat: second #3")
+
+			signsWith(t, r.dir, "echo 'no secret key' >&2; exit 1")
+			if head, err := move(r, base, mine); err == nil || !strings.Contains(err.Error(), "no secret key") {
+				t.Errorf("without a key: %q, %v, want what the program says", head, err)
+			}
+			if gitIsRebasing(r.dir) {
+				runGitOut(t, r.dir, "rebase", "--abort")
+			}
+			signsWith(t, r.dir, signing)
+			head, err := move(r, base, mine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sha := range []string{head, head + "^"} {
+				if signed, err := gitIsSigned(r.dir, sha); !signed || err != nil {
+					t.Errorf("%s is signed: %v, %v", runGitOut(t, r.dir, "log", "-1", "--format=%s", sha), signed, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRebaseOnTellsAStoppedRebaseFromAFailure(t *testing.T) {
 	t.Parallel()
 	const solution = "both\n"

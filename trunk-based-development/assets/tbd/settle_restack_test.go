@@ -103,6 +103,15 @@ func TestWhyAChangeIsRestackedOrReturned(t *testing.T) {
 		{name: "GitHub does not let a job push it", results: []core.Result{failed, ""}, arrange: func(t *testing.T, r *trainRepo) {
 			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\ncase $1 in refs/heads/queue/2-*) [ \"$3\" = 0000000000000000000000000000000000000000 ] || exit 1 ;; esac\n", 0o755)
 		}, number: 2, want: core.ReasonPushRefused, detail: "hook declined", comment: "GitHub が、CI からの push を拒否した"},
+		{name: "a job cannot sign it", results: []core.Result{failed, ""}, arrange: func(t *testing.T, r *trainRepo) { r.requireSignatures(t) }, number: 2, want: core.ReasonNeedsSignature, comment: "署名済みコミットが必須"},
+		{name: "it makes signatures required", results: []core.Result{failed, ""}, arrange: put(configRelPath, signedCommits), number: 2, want: core.ReasonNeedsSignature},
+		{name: "the one below takes that away", results: []core.Result{"", "", ""}, arrange: func(t *testing.T, r *trainRepo) {
+			r.requireSignatures(t)
+			r.updateLine(t, func(l core.Line) core.Line {
+				l.Changes[0].Base, l.Changes[1].Withdrawn = r.remoteRef(t, "refs/heads/main"), true
+				return l
+			})
+		}, number: 3, want: core.ReasonNeedsSignature},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

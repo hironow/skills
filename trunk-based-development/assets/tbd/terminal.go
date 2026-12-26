@@ -52,7 +52,7 @@ func (t terminal) readChange() (change, error) {
 	if err != nil {
 		return change{}, err
 	}
-	head, err := t.committer().gitRebaseOn(t.root, base)
+	head, err := t.committerOf("HEAD", base).gitRebaseOn(t.root, base)
 	if err != nil {
 		return change{}, err
 	}
@@ -131,7 +131,7 @@ func (t terminal) enter(state lineState, c *change) (sub core.LineChange, wait s
 	if err := gitFetchCommit(t.root, place.Onto); err != nil {
 		return entry, "", err
 	}
-	sha, err := t.committer().gitStack(t.root, c.base, c.head, place.Onto)
+	sha, err := t.committerOf(c.head, place.Onto).gitStack(t.root, c.base, c.head, place.Onto)
 	switch {
 	case err == nil:
 		return t.push(state, line, entry.Number, core.Submission{SHA: sha, Base: place.Onto, Wording: c.wording, Alone: place.Alone, Unwatched: t.noWait, Urgent: t.urgent})
@@ -235,8 +235,12 @@ func (t terminal) settler() settler {
 	return settler{root: t.root, slug: t.slug, cfg: t.cfg, gh: t.gh, stdout: t.stdout, stderr: t.stderr}
 }
 
-// committer is the owner of the working tree.
-func (t terminal) committer() committer { return committer{} }
+// committerOf is the owner of the working tree, who puts the commits up to head on top of base.
+func (t terminal) committerOf(head, base string) committer {
+	own, _ := loadConfigAtRev(t.root, head)
+	below, _ := loadConfigAtRev(t.root, base)
+	return committer{signs: core.RequiresSignature(own, below)}
+}
 
 func (t terminal) branchOf(c core.LineChange) string {
 	return t.cfg.QueuePrefix + core.SubmissionName(c.Number, c.SHA)

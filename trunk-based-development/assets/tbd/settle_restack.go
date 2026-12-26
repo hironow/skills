@@ -27,6 +27,12 @@ func (s settler) restack(state lineState, line core.Line, move core.Move, now in
 	if err != nil {
 		return core.Move{}, err
 	}
+	// The run of the new commits checks them with the same two settings. Only their author can sign them.
+	own, _ := loadConfigAtRev(s.root, sha)
+	base, _ := loadConfigAtRev(s.root, trunk)
+	if core.RequiresSignature(own, base) {
+		return s.pushRefs(state, line.Return(c, core.ReasonNeedsSignature, "", state.Queued, now))
+	}
 	branch := s.cfg.QueuePrefix + core.SubmissionName(c.Number, sha)
 	restacked, err := s.pushRefs(state, line.Restack(move, sha, move.WhyRestacked(trunk, knownBase), s.isJob(), state.Queued), sha+":refs/heads/"+branch)
 	refused, _ := errors.AsType[refusedPush](err)

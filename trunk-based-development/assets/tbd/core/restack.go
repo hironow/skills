@@ -16,12 +16,13 @@ const (
 	// ReasonBehindTrain means that it passed on the trunk while others were on their way there.
 	ReasonBehindTrain Reason = "behind-train"
 
-	// ReasonConflictTrunk, ReasonConflictBelow, ReasonTrunkRed and ReasonPushRefused return it.
+	// ReasonConflictTrunk, ReasonConflictBelow, ReasonTrunkRed, ReasonPushRefused and ReasonNeedsSignature return it.
 	ReasonConflictTrunk Reason = "conflict-trunk"
 	ReasonConflictBelow Reason = "conflict-below"
 	ReasonTrunkRed      Reason = "trunk-red"
 	// ReasonPushRefused means that GitHub does not let a job push the commits, because they change a workflow for example.
-	ReasonPushRefused Reason = "push-refused"
+	ReasonPushRefused    Reason = "push-refused"
+	ReasonNeedsSignature Reason = "needs-signature"
 )
 
 func (r Reason) Words() string {
@@ -40,6 +41,8 @@ func (r Reason) Words() string {
 		return "trunk が赤い"
 	case ReasonPushRefused:
 		return "GitHub が、CI からの push を拒否した"
+	case ReasonNeedsSignature:
+		return "署名済みコミットが必須なので、出した人しか積み直せない"
 	default:
 		return string(r)
 	}

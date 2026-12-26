@@ -32,6 +32,12 @@ func (tt trainTerminal) lands(t *testing.T, sub core.LineChange) {
 func (tt trainTerminal) landsBelowAnother(t *testing.T, sub core.LineChange) {
 	t.Helper()
 	tt.lands(t, sub)
+	tt.goOn(t)
+}
+
+// goOn gives main an empty commit.
+func (tt trainTerminal) goOn(t *testing.T) {
+	t.Helper()
 	next := runGitOut(t, tt.bare, "-c", "user.name=x", "-c", "user.email=x@example.com", "commit-tree", "-p", "main", "-m", "feat: next #2", "main^{tree}")
 	runGitOut(t, tt.bare, "update-ref", "refs/heads/main", next)
 }

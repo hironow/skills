@@ -246,6 +246,17 @@ func freezeLine(l core.Line) core.Line {
 	return l.Obey([]core.FreezeCommand{{ID: 1, Issue: 9, Verb: core.VerbFreeze}})
 }
 
+// requireSignatures gives main a commit after which signed commits are required.
+func (r submittedRepo) requireSignatures(t *testing.T) {
+	t.Helper()
+	before := headOf(t, r.dir)
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
+	writeFile(t, filepath.Join(r.dir, configRelPath), signedCommits, 0o644)
+	runGitOut(t, r.dir, "commit", "--quiet", "--all", "-m", "chore: sign commits #2")
+	runGitOut(t, r.bare, "fetch", "--quiet", r.dir, "HEAD:refs/heads/main")
+	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", before)
+}
+
 func (r submittedRepo) moveMain(t *testing.T) {
 	t.Helper()
 	runGitOut(t, r.bare, "update-ref", "refs/heads/main", r.other)

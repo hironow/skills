@@ -49,8 +49,8 @@ def terms : List (Entry Term Ctx) := [
     gloss := "承認できる人が、trunk に入れてよい SHA を 40 桁で issue に書くこと。書いた時から 24 時間使える。先頭だけの SHA と、書き直したコメントは使えない。",
     defDeps := [change, approver], anchors := [tbd "core/approval.go" "func Approvals("] },
   { id := signedCommits, label := "署名済みコミット必須", context := .queue,
-    gloss := "人が作ったコミットは、署名が無ければ trunk に入れない設定。見るのは署名の有無だけで、誰の署名かは見ない。言葉は GitHub の規則に合わせた。",
-    defDeps := [trunk], anchors := [tbd "core/config.go" "RequireSignedCommits bool"] },
+    gloss := "人が作ったコミットは、署名が無ければ trunk に入れない設定。job は人の署名を付けられないので、変更を積み直さずに差し戻す。見るのは署名の有無だけで、誰の署名かは見ない。言葉は GitHub の規則に合わせた。",
+    defDeps := [trunk], assoc := [restack, returnToAuthor], anchors := [tbd "core/config.go" "RequireSignedCommits bool"] },
   { id := waitReason, label := "待つ理由", context := .queue,
     gloss := "tbd-verify が合格でも不合格でもなく終わる時に記録する、足りないもの。検査の結果か、承認。",
     defDeps := [checkResult, approval], anchors := [tbd "core/queue.go" "func ReasonToWait("] },
@@ -221,7 +221,7 @@ def claims : List (Claim Term) := [
     verdict := .proved, evidence := .holds (mergeTrainSpec "runner_dies" "mergeTrainHolds") },
 
   { about := [mergeTrain, restack, returnToAuthor, stale],
-    statement := "同じ規則なら、凍結が無い時、trunk が赤い時と、GitHub が job の push を断った時を除けば、差し戻すのは衝突した変更だけで、1 つの変更を積み直す回数は、不合格、取り下げ、差し戻しで列から外れたか、結果なしで人を待ったほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである。自分が結果なしで人を待った変更は、もう 1 回増える",
+    statement := "同じ規則なら、凍結が無い時、trunk が赤い時、GitHub が job の push を断った時、署名済みコミット必須の時を除けば、差し戻すのは衝突した変更だけで、1 つの変更を積み直す回数は、不合格、取り下げ、差し戻しで列から外れたか、結果なしで人を待ったほかの変更の数と、列を通らずに trunk が進んだ回数を足した数までである。自分が結果なしで人を待った変更は、もう 1 回増える",
     verdict := .proved, evidence := .holds (mergeTrainSpec "conflicts" "mergeTrainHolds") },
 
   -- sticky approval

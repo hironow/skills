@@ -37,7 +37,7 @@ func TestWhyConflicting(t *testing.T) {
 
 func TestEveryReasonHasWords(t *testing.T) {
 	t.Parallel()
-	for _, r := range []Reason{ReasonTrunkMoved, ReasonBelowChanged, ReasonBehindTrain, ReasonConflictTrunk, ReasonConflictBelow, ReasonTrunkRed, ReasonPushRefused} {
+	for _, r := range []Reason{ReasonTrunkMoved, ReasonBelowChanged, ReasonBehindTrain, ReasonConflictTrunk, ReasonConflictBelow, ReasonTrunkRed, ReasonPushRefused, ReasonNeedsSignature} {
 		if r.Words() == string(r) {
 			t.Errorf("%s has no words", r)
 		}

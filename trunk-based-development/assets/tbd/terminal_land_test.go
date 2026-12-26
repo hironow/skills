@@ -191,6 +191,67 @@ func TestAnApprovedChangeJoinsTheOthersWhenItComesAgain(t *testing.T) {
 	}
 }
 
+func TestTheCommitsAndTheirBaseTellWhetherToSign(t *testing.T) {
+	t.Parallel()
+	r := revertRepo{process: process{dir: initTestRepo(t)}}
+	silent := r.commit(t, "app.go", "a\n", "chore: init #1")
+	required := r.commit(t, configRelPath, signedCommits, "chore: sign commits #1")
+	for _, tc := range []struct {
+		head, base string
+		want       bool
+	}{{silent, silent, false}, {required, silent, true}, {silent, required, true}} {
+		for _, checkedOut := range []string{silent, required} {
+			r.put(t, checkedOut)
+			if got := (terminal{root: r.dir}).committerOf(tc.head, tc.base).signs; got != tc.want {
+				t.Errorf("%s on %s, with %s checked out: signs is %v", tc.head, tc.base, checkedOut, got)
+			}
+		}
+	}
+}
+
+func TestASignedChangeStaysSigned(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	tt.requireSignatures(t)
+	signsWith(t, tt.dir, signing)
+	isSigned := func(what, sha string) {
+		if signed, err := gitIsSigned(tt.dir, sha); !signed || err != nil {
+			t.Errorf("%s is signed: %v, %v", what, signed, err)
+		}
+	}
+	var numbers []int
+	tt.stdout = writerFunc(func(text string) {
+		if !strings.Contains(text, "CI の判定を待つ") {
+			return
+		}
+		sub := tt.state(t).line.Changes[0]
+		numbers = append(numbers, sub.Number)
+		isSigned(fmt.Sprintf("submission %d", len(numbers)), sub.SHA)
+		if len(numbers) == 1 {
+			tt.goOn(t)
+			if err := tt.settle(); err != nil {
+				t.Error(err)
+			}
+			if made := tt.state(t).line.Changes[0]; made.SHA != "" {
+				t.Errorf("a job made a commit of the change: %+v", made)
+				tt.lands(t, made)
+			}
+			return
+		}
+		writeFile(t, filepath.Join(tt.dir, "later.txt"), "later\n", 0o644)
+		runGitOut(t, tt.dir, "add", ".")
+		runGitOut(t, tt.dir, "commit", "--quiet", "--gpg-sign", "-m", "feat: later #2")
+		tt.landsBelowAnother(t, sub)
+	})
+	if code := tt.land(); code != core.ExitOK || !slices.Equal(numbers, []int{1, 1}) {
+		t.Fatalf("exit %d, submitted as %v, want twice as change 1\n%s", code, numbers, tt.errOut)
+	}
+	if on := runGitOut(t, tt.dir, "log", "--format=%s", "-3"); !strings.HasPrefix(on, "feat: later #2\nfeat: next #2\nfeat: mine #2") {
+		t.Errorf("the working tree has %q, want its later commit on the new trunk", on)
+	}
+	isSigned("the later commit of the working tree", "HEAD")
+}
+
 func TestAWithdrawnChangeDoesNotComeAgain(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
@@ -270,6 +331,12 @@ func TestLandEndsWithoutASubmission(t *testing.T) {
 			runGitOut(t, tt.bare, "update-ref", "refs/heads/main", tt.conflictOnQueue(t))
 		}, core.ExitViolation, "git rebase --continue"},
 		{"the local build fails", func(_ *testing.T, tt *trainTerminal) { *tt.localBuild = "false" }, core.ExitViolation, "手元のビルドが失敗"},
+		{"git cannot sign it", func(t *testing.T, tt *trainTerminal) {
+			tt.noWait = true
+			tt.commit(t, configRelPath, signedCommits, "feat: sign commits #2")
+			tt.moveMain(t)
+			signsWith(t, tt.dir, "echo 'no secret key' >&2; exit 1")
+		}, core.ExitViolation, "no secret key"},
 		{"the remote is gone", func(_ *testing.T, tt *trainTerminal) { tt.cfg.Trunk = "missing" }, core.ExitConfigError, "queue に出せない"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

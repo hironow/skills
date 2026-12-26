@@ -253,8 +253,8 @@ func (t terminal) explainGone(c change, sub core.LineChange) int {
 	}
 	if gitIsAncestor(t.root, sub.SHA, trunk) {
 		if gitIsAncestor(t.root, c.head, "HEAD") {
-			if _, err := t.committer().gitRebase(t.root, "--onto", trunk, c.head); err != nil {
-				fmt.Fprintln(t.stderr, "! TBD: 手元のコミットを trunk に合わせられなかった。未コミットの変更か衝突を片付けて、git pull --rebase で合わせる")
+			if res, err := t.committerOf("HEAD", trunk).gitRebase(t.root, "--onto", trunk, c.head); err != nil {
+				fmt.Fprintf(t.stderr, "! TBD: 手元のコミットを trunk に合わせられなかった。原因を片付けて、git pull --rebase で合わせる: %v\n", gitFailure("rebase", res, err))
 			}
 		}
 		res, _ := gitRun(defaultCmdTimeout, t.root, "log", "-1", "--format=%h %s", sub.SHA)
