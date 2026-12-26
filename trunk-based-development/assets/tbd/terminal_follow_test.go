@@ -190,13 +190,13 @@ func TestNobodyWatchesAfterTheTerminalGaveUp(t *testing.T) {
 func TestTheTerminalGoesOnWhenItsChangeIsDroppedMeanwhile(t *testing.T) {
 	t.Parallel()
 	tt, c, sub := passedBehindADeadJob(t)
-	before := tt.remoteRef(t, core.LineRef)
+	before := tt.remoteRef(t, testLineRef)
 	tt.updateLine(t, func(l core.Line) core.Line {
 		return l.Drop(sub, []string{core.SubmissionName(sub.Number, sub.SHA)}, 0).Line
 	})
-	after := tt.remoteRef(t, core.LineRef)
-	runGitOut(t, tt.bare, "update-ref", core.LineRef, before)
-	tt.duringThePush(t, "[ -e won ] || { git update-ref "+core.LineRef+" "+after+" && git update-ref -d refs/heads/"+tt.branchOf(sub)+"; }\n: > won")
+	after := tt.remoteRef(t, testLineRef)
+	runGitOut(t, tt.bare, "update-ref", testLineRef, before)
+	tt.duringThePush(t, "[ -e won ] || { git update-ref "+testLineRef+" "+after+" && git update-ref -d refs/heads/"+tt.branchOf(sub)+"; }\n: > won")
 	if code, again := tt.follow(c, sub); code != core.ExitOK || !again {
 		t.Errorf("exit %d, again %v, want that the change is submitted again\n%s", code, again, tt.errOut)
 	}

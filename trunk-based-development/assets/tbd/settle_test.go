@@ -61,7 +61,7 @@ func (m *madeTrain) queue(t *testing.T, from queueLandRepo, results []core.Resul
 	}
 	r := from.copyTo(t, filepath.Join(dir, "work"), filepath.Join(dir, "remote.git"))
 	runGitOut(t, r.bare, "branch", "--delete", "--force", "queue/x", "queue/other")
-	runGitOut(t, r.bare, "update-ref", "-d", core.LineRef)
+	runGitOut(t, r.bare, "update-ref", "-d", testLineRef)
 	runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.base)
 	line, refs := core.NewLine(), []string(nil)
 	for i, result := range results {

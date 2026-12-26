@@ -38,20 +38,30 @@ func readLine(root, queuePrefix string) (lineState, error) {
 	if state.Commit == "" {
 		return state, nil
 	}
-	show := []string{"show", "-s", "--format=%B", state.Commit}
-	if res, err = gitRun(defaultCmdTimeout, root, show...); err != nil { // somebody else wrote it
-		if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", core.LineRef); err != nil {
-			return lineState{}, gitFailure("fetch "+core.LineRef, res, err)
+	if state.line, err = showLine(root, state.Commit, core.LineRef); err != nil {
+		return lineState{}, err
+	}
+	return state, state.line.CheckVersion()
+}
+
+// showLine reads the line of a commit that ref had on the remote.
+func showLine(root, commit, ref string) (core.Line, error) {
+	show := []string{"show", "-s", "--format=%B", commit}
+	res, err := gitRun(defaultCmdTimeout, root, show...)
+	if err != nil { // somebody else wrote it
+		if res, err := gitRun(gitFetchTimeout, root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref); err != nil {
+			return core.Line{}, gitFailure("fetch "+ref, res, err)
 		}
 		res, err = gitRun(defaultCmdTimeout, root, show...)
 	}
 	if err != nil {
-		return lineState{}, gitFailure("show "+core.LineRef, res, err)
+		return core.Line{}, gitFailure("show "+ref, res, err)
 	}
-	if err := json.Unmarshal(res.stdout, &state.line); err != nil {
-		return lineState{}, fmt.Errorf("%s: %w", core.LineRef, err)
+	line := core.NewLine()
+	if err := json.Unmarshal(res.stdout, &line); err != nil {
+		return core.Line{}, fmt.Errorf("%s: %w", ref, err)
 	}
-	return state, state.line.CheckVersion()
+	return line, nil
 }
 
 // updateLine writes what change makes of the line, and computes it again when somebody else wrote meanwhile.

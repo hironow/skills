@@ -87,11 +87,11 @@ func (tt trainTerminal) enterOnce(t *testing.T) (core.LineChange, error) {
 func TestTheTerminalThatLosesPushesNoBranch(t *testing.T) {
 	t.Parallel()
 	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt", "")
-	before := tt.remoteRef(t, core.LineRef)
+	before := tt.remoteRef(t, testLineRef)
 	tt.updateLine(t, func(l core.Line) core.Line { return l.Report(1, tt.shas[0], core.ResultPassed) })
-	after := tt.remoteRef(t, core.LineRef)
-	runGitOut(t, tt.bare, "update-ref", core.LineRef, before)
-	tt.duringThePush(t, "cat >> pushed\n[ -e won ] || git update-ref "+core.LineRef+" "+after+"\n: > won")
+	after := tt.remoteRef(t, testLineRef)
+	runGitOut(t, tt.bare, "update-ref", testLineRef, before)
+	tt.duringThePush(t, "cat >> pushed\n[ -e won ] || git update-ref "+testLineRef+" "+after+"\n: > won")
 	if _, err := tt.enterOnce(t); err != nil {
 		t.Fatalf("%v\n%s", err, tt.errOut)
 	}

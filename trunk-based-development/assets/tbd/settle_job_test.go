@@ -87,7 +87,7 @@ func TestLandNumbered(t *testing.T) {
 			r.refuseMain(t, `Required status check "tbd-verify" is failing.`)
 		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "tbd-verify が、別の実行で失敗のまま"},
 		{name: "nobody can write the line", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
-			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
+			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+testLineRef+" ]\n", 0o755)
 		}, left: []int{1}, wantErr: "列に書けない"},
 		{name: "the workflows after it do not start", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-dispatch"), "", 0o600)
@@ -284,7 +284,7 @@ func TestTheCommandsOfTheJobsWriteTheLine(t *testing.T) {
 	gh := newSubmissionGH(t)
 	const asked, none = core.ResultAsked, core.ResultNone
 	noLine := func(t *testing.T, r submittedRepo) {
-		writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+core.LineRef+" ]\n", 0o755)
+		writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+testLineRef+" ]\n", 0o755)
 	}
 	requeue := []string{"approve-requeue", "completed", "7", "1"}
 	for _, tc := range []struct {

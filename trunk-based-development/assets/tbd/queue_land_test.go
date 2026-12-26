@@ -70,7 +70,7 @@ func (r queueLandRepo) remoteRef(t *testing.T, ref string) string {
 func (r queueLandRepo) readLine(t *testing.T) (commit string, line core.Line) {
 	t.Helper()
 	line = core.NewLine()
-	commit, message, found := strings.Cut(runGitOut(t, r.bare, "for-each-ref", "--format=%(objectname) %(contents)", core.LineRef), " ")
+	commit, message, found := strings.Cut(runGitOut(t, r.bare, "for-each-ref", "--format=%(objectname) %(contents)", testLineRef), " ")
 	if found {
 		if err := json.Unmarshal([]byte(message), &line); err != nil {
 			t.Fatal(err)
@@ -95,7 +95,7 @@ func (r queueLandRepo) updateLine(t *testing.T, change func(core.Line) core.Line
 			t.Fatal(err)
 		}
 		writeFile(t, filepath.Join(r.dir, ".git", object), string(data), 0o600)
-		if _, err := gitRun(defaultCmdTimeout, r.bare, "update-ref", core.LineRef, after, before); err == nil {
+		if _, err := gitRun(defaultCmdTimeout, r.bare, "update-ref", testLineRef, after, before); err == nil {
 			return
 		}
 	}

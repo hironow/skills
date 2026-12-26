@@ -147,10 +147,10 @@ func TestARunStartsAgainWhenTheExternalCheckEnded(t *testing.T) {
 				writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-rerun"), r.bare, 0o600)
 			}
 			if tc.meanwhile != "" {
-				before := r.remoteRef(t, core.LineRef)
+				before := r.remoteRef(t, testLineRef)
 				r.updateLine(t, func(l core.Line) core.Line { return l.Report(1, r.verified, tc.meanwhile) })
-				runGitOut(t, r.bare, "update-ref", "refs/tbd/meanwhile", core.LineRef)
-				runGitOut(t, r.bare, "update-ref", core.LineRef, before)
+				runGitOut(t, r.bare, "update-ref", "refs/tbd/meanwhile", testLineRef)
+				runGitOut(t, r.bare, "update-ref", testLineRef, before)
 			}
 			if tc.checkRuns != "" {
 				writeFile(t, r.checkRuns, tc.checkRuns, 0o600)

@@ -225,11 +225,11 @@ func (r submittedRepo) called(t *testing.T, endpoint string) bool {
 // writeLineDuringThePush lets another writer win: the change lands on the remote while queue-land pushes.
 func (r submittedRepo) writeLineDuringThePush(t *testing.T, change func(core.Line) core.Line) {
 	t.Helper()
-	before := r.remoteRef(t, core.LineRef)
+	before := r.remoteRef(t, testLineRef)
 	r.updateLine(t, change)
-	after := r.remoteRef(t, core.LineRef)
-	runGitOut(t, r.bare, "update-ref", core.LineRef, before)
-	r.duringThePush(t, "[ -e won ] || git update-ref "+core.LineRef+" "+after+"\n: > won")
+	after := r.remoteRef(t, testLineRef)
+	runGitOut(t, r.bare, "update-ref", testLineRef, before)
+	r.duringThePush(t, "[ -e won ] || git update-ref "+testLineRef+" "+after+"\n: > won")
 }
 
 func TestAnApprovalOfTheCommitBeforeTheRebaseStartsTheRunAgain(t *testing.T) {

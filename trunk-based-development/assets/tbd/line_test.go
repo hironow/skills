@@ -11,6 +11,9 @@ import (
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
 
+// testLineRef is where the line is with the queue prefix of the tests.
+const testLineRef = core.LineRef
+
 const lineTestSHA = "0123456789abcdef0123456789abcdef01234567"
 
 // newLineRepo has no git identity, like a runner.
@@ -85,7 +88,7 @@ func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 	if want = append(want, "second"); !slices.Equal(patchesOf(got.line), want) {
 		t.Errorf("got %q, want %q", patchesOf(got.line), want)
 	}
-	if n := runGitOut(t, bare, "rev-list", "--count", core.LineRef); n != strconv.Itoa(others+2) {
+	if n := runGitOut(t, bare, "rev-list", "--count", testLineRef); n != strconv.Itoa(others+2) {
 		t.Errorf("want one commit for each write, got %s", n)
 	}
 }
@@ -119,11 +122,11 @@ func TestReadLineRefusesAStateItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct{ message, want string }{
 		"newer": {`{"version":3,"next":1,"changes":[]}`, "tbd を更新"},
-		"other": {"not json", core.LineRef},
+		"other": {"not json", testLineRef},
 	} {
 		repo, _ := newLineRepo(t)
 		commit := runGitOut(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", "HEAD^{tree}", "-m", tt.message)
-		runGitOut(t, repo, "push", "--quiet", "origin", commit+":"+core.LineRef)
+		runGitOut(t, repo, "push", "--quiet", "origin", commit+":"+testLineRef)
 		if _, err := readLine(repo, "queue/"); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got %v, want an error with %q", name, err, tt.want)
 		}
