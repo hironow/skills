@@ -85,6 +85,12 @@ func HooksThatRun(goos string, entries []HookFile) []string {
 	return hooks
 }
 
+const hintOwnHooks = "自分だけの hook は、git の設定 hook.<名前>.event と hook.<名前>.command に書けば動く（Git 2.54 から）"
+
+func isHooksFolderOfTBD(root, dir string) bool {
+	return path.Clean(strings.TrimPrefix(dir, root+"/")) == ".githooks"
+}
+
 // IgnoredHooksWarning names what git ignores when the clone at root looks for hooks only in .githooks: the other folders that its
 // settings name, and the hooks in the clone's own folder. hooksPaths has one line for each setting: its scope, a tab, and the folder.
 // The setting of a worktree stays in force.
@@ -92,7 +98,7 @@ func IgnoredHooksWarning(root, hooksPaths string, ofClone []string) string {
 	var ignored []string
 	for line := range strings.SplitSeq(hooksPaths, "\n") {
 		scope, dir, set := strings.Cut(strings.TrimSpace(line), "\t")
-		if set && scope != "worktree" && path.Clean(strings.TrimPrefix(dir, root+"/")) != ".githooks" {
+		if set && scope != "worktree" && !isHooksFolderOfTBD(root, dir) {
 			ignored = append(ignored, "core.hooksPath="+dir)
 		}
 	}
@@ -100,7 +106,7 @@ func IgnoredHooksWarning(root, hooksPaths string, ofClone []string) string {
 		return ""
 	}
 	return "! 次の hook は、この clone では動かない（git は .githooks だけを見る）。皆に要る検査は .tbd/config.yaml の build.local_cmd に移す。" +
-		"自分だけの hook は、git の設定 hook.<名前>.event と hook.<名前>.command に書けば動く（Git 2.54 から）:\n" + strings.Join(ignored, "\n") + "\n"
+		hintOwnHooks + ":\n" + strings.Join(ignored, "\n") + "\n"
 }
 
 type WorkflowFile struct {
