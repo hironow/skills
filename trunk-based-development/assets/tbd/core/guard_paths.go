@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	patWorktree = `(^|/)\.claude/worktrees/[^/]+$`
-	patFallback = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
+	patWorktree  = `(^|/)\.claude/worktrees/[^/]+$`
+	driveLetters = "abcdefghijklmnopqrstuvwxyz"
+	patFallback  = `\$\{\w+(\[[^]]*\])?:?[-+=?]`
 )
 
 // guardPaths tells which paths belong to the guard rails.
@@ -50,19 +51,21 @@ func ignoresCase(goos string) bool {
 func onWSLDrive(goos, p string) bool {
 	inner, isMount := strings.CutPrefix(p, "/mnt/")
 	drive, _, _ := strings.Cut(inner, "/")
-	return goos == "linux" && isMount && (len(drive) == 1 && isASCIILetter(drive[0]) || strings.ContainsAny(drive, "$`") || hasPattern(drive))
+	return goos == "linux" && isMount && (isDriveLetter(drive) || strings.ContainsAny(drive, "$`") || hasPattern(drive))
 }
 
-func isASCIILetter(b byte) bool {
-	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+func isDriveLetter(name string) bool {
+	return len(name) == 1 && strings.Contains(driveLetters, strings.ToLower(name))
 }
 
 func isDriveRoot(p string) bool {
-	return len(p) == 2 && isASCIILetter(p[0]) && p[1] == ':'
+	letter, isDrive := strings.CutSuffix(p, ":")
+	return isDrive && isDriveLetter(letter)
 }
 
 func isDriveAbs(goos, p string) bool {
-	return goos == "windows" && len(p) >= 3 && isDriveRoot(p[:2]) && p[2] == '/'
+	drive, _, isAbs := strings.Cut(p, "/")
+	return goos == "windows" && isAbs && isDriveRoot(drive)
 }
 
 func isAbsPath(goos, p string) bool {
@@ -70,17 +73,14 @@ func isAbsPath(goos, p string) bool {
 }
 
 func parentDir(p string) string {
-	idx := strings.LastIndexByte(p, '/')
-	if idx <= 0 {
+	switch dir := p[:max(0, strings.LastIndexByte(p, '/'))]; {
+	case !isDriveRoot(dir):
+		return dir
+	case p == dir+"/":
 		return ""
+	default:
+		return dir + "/"
 	}
-	if isDriveRoot(p[:idx]) {
-		if idx == len(p)-1 {
-			return ""
-		}
-		return p[:idx+1]
-	}
-	return p[:idx]
 }
 
 // slashPath reads a path from a Bash command the way Git Bash passes it on:
@@ -107,7 +107,7 @@ func DiskPath(goos, dir, home, temp string) string {
 		return dir
 	case first == "tmp":
 		return strings.TrimSuffix(temp+"/"+rest, "/")
-	case len(first) == 1 && isASCIILetter(first[0]):
+	case isDriveLetter(first):
 		return first + ":/" + rest
 	default:
 		return dir

@@ -32,7 +32,7 @@ func (s *evalState) changeValues(e Expansion, values [][]string) [][]string {
 		operands := make([]string, len(e.operator.operands))
 		for i, w := range e.operator.operands {
 			filled := forms.fill([]Word{w}, round)
-			if len(filled) > 0 && filled[0].HasExpansion {
+			if slices.ContainsFunc(filled, func(f Word) bool { return f.HasExpansion }) {
 				return values
 			}
 			operands[i] = joinWords(filled, wordValue)
@@ -77,7 +77,7 @@ func (s *evalState) changeValue(e Expansion, value, operands []string) [][]strin
 	if e.operator.name == ":" && (e.EachField || e.Name == "*") {
 		return s.sliceLists(value, operands, e.Name == argumentList || e.Name == "*")
 	}
-	countsBytes := strings.Trim(e.operator.name, "#%/:") == "" && slices.ContainsFunc(value, func(text string) bool { return len(text) != utf8.RuneCountInString(text) })
+	countsBytes := slices.ContainsFunc(value, func(text string) bool { return len(text) != utf8.RuneCountInString(text) })
 	putsMatch := strings.HasPrefix(e.operator.name, "/") && strings.Contains(operands[1], "&")
 	changed := [][]string{s.changeTexts(e.operator.name, value, operands, false)}
 	if putsMatch {
@@ -265,7 +265,7 @@ func (s *evalState) sliceLists(list, operands []string, areArguments bool) [][]s
 	}
 	lists := [][]string{list[start:end]}
 	isFromEnd := strings.HasPrefix(strings.TrimSpace(operands[0]), "-")
-	if at := s.indexOfPattern(list); at < len(list) && (at < end || at < start || isFromEnd) {
+	if at := s.indexOfPattern(list); at < len(list) && (at < end || isFromEnd) {
 		lists = append(lists, list[min(at, start):])
 	}
 	return lists

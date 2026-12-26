@@ -28,7 +28,7 @@ func (s *evalState) startBody(name string) *unknownParts {
 	before := &unknownParts{s.targetUnresolved, s.runsUnseenCode, s.readsCode, s.cwdUnresolved, nil, s.hasUnseenCalls, s.knowsArguments, s.loopDepth > 0 || isCalledByShell(name)}
 	s.knowsArguments = false
 	s.openBodies++
-	if before.hasUnseenCaller || !s.spend(len(s.unknownNames)) {
+	if !s.spend(len(s.unknownNames)) {
 		before.hasUnseenCaller = true
 		return before
 	}
@@ -54,7 +54,7 @@ func (s *evalState) endBody(before *unknownParts, since int) {
 	s.cwdUnresolved, s.unknownNames, s.hasUnseenCalls = before.cwdUnresolved, before.unknownNames, before.hasUnseenCalls
 	for _, c := range s.journal[since:] {
 		s.current[c.name] = slices.DeleteFunc(slices.Clone(s.current[c.name]), func(value []string) bool {
-			return strings.Contains(strings.Join(value, " "), "$") && indexOfValue(c.before, value) < 0
+			return strings.Contains(strings.Join(value, " "), "$") && !hasValue(c.before, value)
 		})
 	}
 }
@@ -81,8 +81,8 @@ func (s *evalState) areArgumentsKnown(args []Word) bool {
 // isKnownArgument reports whether an expansion stands for arguments of a call
 // that the guard knows.
 func (s *evalState) isKnownArgument(e Expansion) bool {
-	position, err := strconv.Atoi(e.Name)
-	isArgument := e.Name == argumentList || e.Name == "*" || err == nil && position > 0
+	_, err := strconv.Atoi(e.Name)
+	isArgument := e.Name == argumentList || e.Name == "*" || err == nil
 	if e.isIndirect {
 		isArgument = e.Name == "#"
 	}

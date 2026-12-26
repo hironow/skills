@@ -13,18 +13,17 @@ func (s *evalState) walkLoop(body []ScriptEvent) {
 	s.loopDepth++
 	defer func() { s.loopDepth-- }()
 	copies := copyingAssignments(body)
-	for pass := 1; pass <= maxUnknownPasses; pass++ {
+	for pass := range maxUnknownPasses {
 		changes, before, unknown := len(s.journal), s.workDirs, len(s.unknownNames)
 		s.walkEvents(body)
 		s.workDirs = s.or(before)
 		s.passValuesOn(copies)
-		switch {
-		case len(s.unknownNames) > unknown:
-			s.targetUnresolved = s.targetUnresolved || pass == maxUnknownPasses
-		case pass >= maxLoopPasses || !s.hasNewValues(changes) && before.or(s.workDirs).size() == before.size():
+		isSettled := !s.hasNewValues(changes) && before.or(s.workDirs).size() == before.size()
+		if len(s.unknownNames) == unknown && (isSettled || pass+1 >= maxLoopPasses) {
 			return
 		}
 	}
+	s.targetUnresolved = true
 }
 
 // passValuesOn hands each value from variable to variable, as many times as a

@@ -143,12 +143,8 @@ func (s *evalState) listSearched(name string, args []Word) {
 		}
 		return
 	}
-	ownStart, named := "", len(found.starts)
-	if found.starts = s.orCurrentDirectory(found.starts); len(found.starts) > named {
-		ownStart = "./"
-	}
 	filter := found.filter()
-	for _, start := range found.starts {
+	for _, start := range s.orCurrentDirectory(found.starts) {
 		s.listPlainFile(start.Value)
 		above := strings.TrimSuffix(slashPath(s.goos, start.Value), "/") + "/"
 		for _, file := range s.railsBelow(start) {
@@ -156,7 +152,7 @@ func (s *evalState) listSearched(name string, args []Word) {
 				return
 			}
 			if !file.isDir && filter.letsThrough(strings.TrimPrefix(file.path, above), file.isAny) {
-				s.list(strings.TrimPrefix(file.path, ownStart))
+				s.list(strings.TrimPrefix(file.path, "./"))
 			}
 		}
 	}

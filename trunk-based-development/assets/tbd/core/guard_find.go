@@ -142,7 +142,7 @@ func (s *evalState) judgeFind(args []Word) {
 			command, _ := foundCommand(tests[i+1:])
 			changes = changes || !s.onlyReads(command)
 			runsCode = runsCode || !s.runsNoCode(command)
-			s.judgeRunCommand(s.onPlainFile(command, starts))
+			s.judgeRunCommand(fillFound(command, starts[0].Value+"/x"))
 		case a.Value == "-fprint" || a.Value == "-fprint0" || a.Value == "-fprintf" || a.Value == "-fls":
 			s.writeTarget(next)
 		case a.Value == "-name" && (path.Ext(next.Value) == ".yaml" || path.Ext(next.Value) == ".yml"):
@@ -206,19 +206,11 @@ func (s *evalState) judgeCommandOn(command []Word, file string) {
 	s.judgeRunCommand(fillFound(command, file))
 }
 
-// onPlainFile returns a command of find or fd for a file that is no guard rail.
-// It keeps the {} when only the run knows where the search starts.
-func (s *evalState) onPlainFile(command, starts []Word) []Word {
-	if slices.ContainsFunc(starts, func(w Word) bool { return w.HasExpansion || s.cwdUnresolved && !isAbsOrTilde(s.goos, w.Value) }) {
-		return command
-	}
-	return fillFound(command, starts[0].Value+"/x")
-}
-
+// fillFound returns the command that find or fd runs for a file.
 func fillFound(command []Word, file string) []Word {
 	filled := slices.Clone(command)
 	for i := range filled {
-		if len(filled[i].Expansions) == 0 && !filled[i].HasCmdSubst {
+		if len(filled[i].Expansions) == 0 {
 			filled[i].HasExpansion = false
 		}
 		filled[i].Value = regexp.MustCompile(`\{[/.]*\}`).ReplaceAllLiteralString(filled[i].Value, file)

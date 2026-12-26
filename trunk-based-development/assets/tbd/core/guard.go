@@ -170,12 +170,7 @@ func isSearchCommand(name string) bool {
 }
 
 func hasNUL(values ...string) bool {
-	for _, v := range values {
-		if strings.IndexByte(v, 0) >= 0 {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(values, func(v string) bool { return strings.Contains(v, "\x00") })
 }
 
 func ResolveGuardLookups(in GuardInput) GuardLookups {
@@ -440,7 +435,7 @@ func (s *evalState) judgeFilled(ev ScriptEvent) {
 			r.Target.wasSplit = false
 			s.writeTarget(r.Target)
 		}
-		if r.Text != "" && s.codeDepth < maxCodeDepth {
+		if r.Text != "" {
 			s.print(r.Text)
 		}
 	}
@@ -564,7 +559,6 @@ func (s *evalState) judgeCodeCommand(name string, args []Word, isCertain bool) b
 	case "eval":
 		before := s.otherCommands
 		s.noteUnread(args)
-		s.unknownNames[anyName] = s.unknownNames[anyName] || slices.ContainsFunc(args, func(w Word) bool { return w.HasExpansion })
 		s.judgeCode(joinWords(args, wordValue))
 		s.runsUnseenCode = s.runsUnseenCode || s.otherCommands > before
 	case "echo":
@@ -783,7 +777,7 @@ func (s *evalState) writeDestination(args []Word) {
 		switch {
 		case strings.HasPrefix(v, "-t") && len(v) > 2:
 			target = Word{Value: strings.TrimPrefix(v, "-t"), HasExpansion: a.HasExpansion}
-		case (v == "-t" || v == "--target-directory" || strings.HasPrefix(v, "-") && !strings.HasPrefix(v, "--") && strings.HasSuffix(v, "t")) && i+1 < len(args):
+		case (v == "--target-directory" || strings.HasPrefix(v, "-") && !strings.HasPrefix(v, "--") && strings.HasSuffix(v, "t")) && i+1 < len(args):
 			target = args[i+1]
 		case strings.HasPrefix(v, "--target-directory="):
 			target = Word{Value: strings.TrimPrefix(v, "--target-directory="), HasExpansion: a.HasExpansion}
@@ -803,8 +797,9 @@ func scriptOption(option, letters string) (letter byte, script string, isNext bo
 	if !strings.HasPrefix(option, "-") || strings.HasPrefix(option, "--") {
 		return 0, "", false
 	}
-	at := strings.IndexAny(option, letters)
-	if i := strings.IndexByte(option, 'i'); at < 0 || i >= 0 && i < at {
+	flags, _, _ := strings.Cut(option, "i")
+	at := strings.IndexAny(flags, letters)
+	if at == -1 {
 		return 0, "", false
 	}
 	return option[at], option[at+1:], at == len(option)-1
@@ -969,7 +964,7 @@ func (s *evalState) judgeGitSubcommand(sub string, args []Word, xargsAppends boo
 
 // showsHelp reports whether a subcommand of git only explains itself.
 func showsHelp(sub string, args []Word) bool {
-	if sub == "worktree" && len(args) > 1 {
+	if sub == "worktree" && len(args) == 2 {
 		args = args[1:]
 	}
 	return len(args) == 1 && (args[0].Value == "-h" || args[0].Value == "--help")
@@ -997,7 +992,7 @@ func (s *evalState) judgeGitConfig(args []Word, xargsAppends bool) {
 	if !slices.ContainsFunc(operands, func(w Word) bool { return reHooksPathKey.MatchString(w.Value) }) {
 		return
 	}
-	reads := len(operands) == 1 && !xargsAppends && readsConfig(flags, operands)
+	reads := !xargsAppends && readsConfig(flags, operands)
 	s.changesHooksPath = s.changesHooksPath || !reads
 	if reads {
 		s.print(".githooks\n")

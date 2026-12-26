@@ -86,13 +86,17 @@ func (s *evalState) textsIn(file Word) []string {
 	var texts []string
 	for _, name := range s.filePaths(file) {
 		parts := s.written.texts[name]
-		if len(parts) > 1 {
-			parts = append(slices.Clip(parts), strings.Join(parts, ""))
+		if whole := strings.Join(parts, ""); !slices.Contains(parts, whole) {
+			parts = append(slices.Clip(parts), whole)
 		}
 		for _, text := range parts {
-			if text != "" && s.spend(len(text)) {
-				texts = append(texts, text)
+			if text == "" {
+				continue
 			}
+			if !s.spend(len(text)) {
+				return texts
+			}
+			texts = append(texts, text)
 		}
 	}
 	return texts

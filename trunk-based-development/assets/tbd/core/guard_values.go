@@ -130,7 +130,7 @@ func (s *evalState) judgeForms(ev ScriptEvent, forms valueForms) {
 // does not run. The guard then knows the words of the output, but not their order.
 func (s *evalState) holdsGuess(w Word) bool {
 	return slices.ContainsFunc(w.Expansions, func(e Expansion) bool {
-		return e.isOutput && !s.knownOutputs[e.Name] || s.unknownNames[e.Name] && len(s.valuesOf(e)) > 0 && !s.isLoopWord[e.Name]
+		return e.isOutput && !s.knownOutputs[e.Name] || s.unknownNames[e.Name] && !s.isLoopWord[e.Name]
 	})
 }
 
@@ -286,7 +286,7 @@ func (s *evalState) valuesOf(e Expansion) [][]string {
 func (s *evalState) assignWords(words []Word) {
 	for _, w := range words {
 		s.noteHooksSwitch(w.Value)
-		if name, value, ok := strings.Cut(w.Value, "="); ok && !w.HasExpansion && regexp.MustCompile(patAssignment).MatchString(w.Value) {
+		if name, value, _ := strings.Cut(w.Value, "="); !w.HasExpansion && regexp.MustCompile(patAssignment).MatchString(w.Value) {
 			name = strings.TrimSuffix(name, "+")
 			s.addValue(name, []string{value})
 			s.unknownNames[name] = true
@@ -341,11 +341,11 @@ func (s *evalState) noteRead(command string, args []Word, redirects []Redirect) 
 // -d gives one.
 func readDelimiter(args []Word) string {
 	for i, a := range args {
-		at := strings.IndexByte(a.Value, 'd')
+		flags, delimiter, hasFlag := strings.Cut(a.Value, "d")
 		switch {
-		case at < 0 || !strings.HasPrefix(a.Value, "-"):
-		case at+1 < len(a.Value):
-			return a.Value[at+1 : at+2]
+		case !hasFlag || !strings.HasPrefix(flags, "-"):
+		case delimiter != "":
+			return delimiter[:1]
 		case i+1 < len(args) && args[i+1].Value != "":
 			return args[i+1].Value[:1]
 		}
@@ -364,12 +364,12 @@ func (s *evalState) readLine(names []string, line string) {
 	separators := s.fieldSeparators()
 	for i, name := range names {
 		line = strings.TrimLeft(line, separators)
-		end := strings.IndexAny(line, separators)
-		if i == len(names)-1 || end < 0 {
-			end = len(line)
+		field := line
+		if end := strings.IndexAny(line, separators); end != -1 && i != len(names)-1 {
+			field = line[:end]
 		}
-		s.addValue(name, []string{line[:end]})
-		line = line[end:]
+		s.addValue(name, []string{field})
+		line = line[len(field):]
 	}
 }
 
@@ -446,9 +446,6 @@ func newValueForms(words []Word, valuesOf func(Expansion) [][]string) valueForms
 func expansionKey(e Expansion) string {
 	if e.key != "" {
 		return e.key
-	}
-	if len(e.Fallbacks) == 0 {
-		return e.Name
 	}
 	parts := []string{e.Name}
 	for _, fallback := range e.Fallbacks {

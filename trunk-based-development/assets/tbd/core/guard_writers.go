@@ -193,7 +193,7 @@ func flagValues(args []Word, short string, long ...string) []Word {
 			}
 		} else {
 			at := strings.IndexAny(a.Value, short)
-			if !strings.HasPrefix(a.Value, "-") || at < 0 {
+			if !strings.HasPrefix(a.Value, "-") || at == -1 {
 				continue
 			}
 			value = a.Value[at+1:]
@@ -246,7 +246,7 @@ func (s *evalState) extract(dirs, members []Word) {
 	}
 	s.writeTarget(dir)
 	for _, m := range members {
-		s.writeTarget(Word{Value: dir.Value + "/" + m.Value, HasExpansion: dir.HasExpansion || m.HasExpansion})
+		s.writeTarget(Word{Value: dir.Value + "/" + m.Value, HasExpansion: m.HasExpansion})
 	}
 }
 
@@ -305,11 +305,12 @@ func sedEdits(script string) (texts []string, flags, rest string) {
 			texts, script = append(texts, strings.TrimLeft(text, "\\ \t\n")), after
 			continue
 		}
-		if len(script) < 2 || script[0] != 's' {
+		edit, isEdit := strings.CutPrefix(script, "s")
+		if !isEdit || edit == "" {
 			return texts, flags, script
 		}
-		separator := script[1:2]
-		_, after, _ := cutUnescaped(script[2:], separator)
+		separator := edit[:1]
+		_, after, _ := cutUnescaped(edit[1:], separator)
 		text, after, ok := cutUnescaped(after, separator)
 		if !ok {
 			return texts, flags, script

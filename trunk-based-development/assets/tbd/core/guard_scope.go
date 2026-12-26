@@ -43,24 +43,18 @@ func (s *evalState) keepValue(name string, value []string) {
 
 // withValue returns values with value as the last one.
 func (s *evalState) withValue(name string, values [][]string, value []string) [][]string {
-	at := indexOfValue(values, value)
-	if at >= 0 && at == len(values)-1 {
-		return values
-	}
-	if at < 0 && len(values) == maxVariableValues {
+	values = slices.DeleteFunc(slices.Clone(values), func(v []string) bool { return slices.Equal(v, value) })
+	if len(values) == maxVariableValues {
 		s.exceedsLimit = true
 		s.runsUnseenCode = true
 		s.unknownNames[name] = true
-		at = 0
+		values = values[1:]
 	}
-	if at < 0 {
-		return append(slices.Clip(values), value)
-	}
-	return slices.Concat(values[:at], values[at+1:], [][]string{value})
+	return append(values, value)
 }
 
-func indexOfValue(values [][]string, value []string) int {
-	return slices.IndexFunc(values, func(v []string) bool { return slices.Equal(v, value) })
+func hasValue(values [][]string, value []string) bool {
+	return slices.ContainsFunc(values, func(v []string) bool { return slices.Equal(v, value) })
 }
 
 // joinChanges ends code that may not have run, or that gives some variables
@@ -87,7 +81,7 @@ func joinValues(c variableChange, now [][]string) [][]string {
 	}
 	var missing [][]string
 	for _, v := range before {
-		if indexOfValue(now, v) < 0 {
+		if !hasValue(now, v) {
 			missing = append(missing, v)
 		}
 	}
@@ -111,7 +105,7 @@ func (s *evalState) hasNewValues(since int) bool {
 			continue
 		}
 		seen[c.name] = true
-		if slices.ContainsFunc(s.current[c.name], func(v []string) bool { return indexOfValue(c.before, v) < 0 }) {
+		if slices.ContainsFunc(s.current[c.name], func(v []string) bool { return !hasValue(c.before, v) }) {
 			return true
 		}
 	}

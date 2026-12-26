@@ -200,7 +200,7 @@ func readsInput(name string, args []Word) bool {
 		return false
 	}
 	flags, files := splitFlags(args, takesValue)
-	if most == 1 && anyLineMatches(flags, `^-[a-zA-Z]*[ef]|^--(regexp|expression|file)`) {
+	if anyLineMatches(flags, `^-[a-zA-Z]*[ef]|^--(regexp|expression|file)`) {
 		most = 0
 	}
 	files = slices.DeleteFunc(files, func(w Word) bool { return w.Value == "-" })

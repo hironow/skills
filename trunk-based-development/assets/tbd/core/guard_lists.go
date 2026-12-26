@@ -36,7 +36,7 @@ func (s *evalState) judgeFd(args []Word) {
 	flags, operands := splitFlags(args, patFdValue)
 	starts := s.orCurrentDirectory(operands[min(1, len(operands)):])
 	if command != nil {
-		s.judgeRunCommand(s.onPlainFile(command, starts))
+		s.judgeRunCommand(fillFound(command, starts[0].Value+"/x"))
 	}
 	seesHidden := anyLineMatches(flags, `^-[a-zA-Z]*[Hu]|^--(hidden|unrestricted)$`)
 	for _, start := range starts {

@@ -323,7 +323,7 @@ func wholeInput(redirects []Redirect) (text string, isWhole bool) {
 			input = r
 		}
 	}
-	if input.Text == "" || input.Target.HasExpansion && input.IsHereString || len(input.heredoc.Expansions) > 0 || input.heredoc.HasExpansion {
+	if input.Text == "" || input.Target.HasExpansion && input.IsHereString || input.heredoc.HasExpansion {
 		return "", false
 	}
 	return input.Text, true
@@ -405,9 +405,7 @@ func prefixCode(goos string, words []Word, idx int) []Word {
 		if code == "" && len(rest) > 0 {
 			split, rest = rest[0], rest[1:]
 		}
-		if len(rest) > 0 {
-			split.Value += " " + joinWords(rest, wordSource)
-		}
+		split.Value += " " + joinWords(rest, wordSource)
 		return []Word{split}
 	}
 	return nil

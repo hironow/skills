@@ -59,7 +59,7 @@ func (s *evalState) unsetFunctions(args []Word) {
 // the shell may know no such function and stay where it is.
 func (s *evalState) callFunctions(name string, args []Word, redirects []Redirect) {
 	start, bodies := s.workDirs, s.functions[name]
-	if len(bodies) > 0 && !slices.ContainsFunc(bodies, func(fn shellFunction) bool { return fn.isCertain }) {
+	if !slices.ContainsFunc(bodies, func(fn shellFunction) bool { return fn.isCertain }) {
 		defer func() { s.workDirs = s.or(start) }()
 	}
 	for i, fn := range bodies {
@@ -165,8 +165,8 @@ func (s *evalState) orCurrentDirectory(starts []Word) []Word {
 
 func rotations(args []string) [][]string {
 	lists := [][]string{args}
-	for i := 1; i < min(len(args), maxRotations); i++ {
-		lists = append(lists, slices.Concat(args[i:], args[:i]))
+	for i := range args[min(1, len(args)):min(len(args), maxRotations)] {
+		lists = append(lists, slices.Concat(args[i+1:], args[:i+1]))
 	}
 	return lists
 }
@@ -257,8 +257,12 @@ func (s *evalState) shiftArguments(args []Word, isCertain bool) {
 		default:
 			lists = append(lists, list)
 		}
-		for i := s.indexOfPattern(list); isCertain && i < min(count, len(list)); i++ {
-			lists = append(lists, list[i:])
+		if isCertain {
+			dropped := list[:min(count, len(list))]
+			at := min(s.indexOfPattern(list), len(dropped))
+			for i := range dropped[at:] {
+				lists = append(lists, list[at+i:])
+			}
 		}
 	}
 	s.replaceArguments(lists, isCertain)

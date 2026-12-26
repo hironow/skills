@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -163,7 +164,7 @@ func (s *evalState) judgeHeldCommands(code string) {
 		texts = append(texts, Word{Value: text})
 	}
 	s.judgeTexts("", texts)
-	for _, m := range outsideTexts(s.compiled(patCommandList).FindAllStringSubmatchIndex(code, -1), textSpans(code)) {
+	for _, m := range outsideTexts(s.compiled(patCommandList).FindAllStringSubmatchIndex(code, -1), code, textSpans(code)) {
 		command, _ := commandOfCall(s.compiled(patCallItem).FindAllString(code[m[2]:m[3]], -1))
 		s.judgeShellCode([]Word{{Value: command}})
 	}
@@ -199,10 +200,10 @@ func (s *evalState) withPlainQuotes(name, code string) string {
 	inQuotes := func(text string) string { return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"` }
 	var plain strings.Builder
 	last := 0
-	for _, m := range outsideTexts(s.compiled(pattern).FindAllStringSubmatchIndex(code, -1), textSpans(code)) {
+	for _, m := range outsideTexts(s.compiled(pattern).FindAllStringSubmatchIndex(code, -1), code, textSpans(code)) {
 		text := ""
 		for i := 4; i < len(m); i += 2 {
-			if m[i] >= 0 {
+			if m[i] != -1 {
 				text = code[m[i]:m[i+1]]
 			}
 		}
@@ -264,7 +265,7 @@ func (s *evalState) judgeProgramCalls(name, code string) (rest string, hasUnread
 	}
 	var kept strings.Builder
 	last, changesDir := 0, ""
-	for _, m := range outsideTexts(s.compiled(patProgramCall).FindAllStringSubmatchIndex(code, -1), spans) {
+	for _, m := range outsideTexts(s.compiled(patProgramCall).FindAllStringSubmatchIndex(code, -1), code, spans) {
 		opening, call, after := code[m[0]:m[2]], code[m[2]:m[3]], code[m[3]:]
 		items := s.compiled(patCallItem).FindAllString(call, -1)
 		if strings.Contains(opening, "chdir") {
@@ -313,7 +314,7 @@ func restOfCall(after string, isInList bool) string {
 	texts := textSpans(after)
 read:
 	for i := 0; i < len(after); i++ {
-		if len(texts) > 0 && i+1 >= texts[0].start {
+		if len(texts) > 0 && i+1 == texts[0].start {
 			if isUnknown {
 				write("$argument")
 			}
@@ -325,17 +326,17 @@ read:
 			i, texts, isUnknown = texts[0].end, texts[1:], false
 			continue
 		}
-		switch c := after[i]; {
-		case strings.IndexByte(")]}", c) >= 0:
+		switch c := rune(after[i]); {
+		case strings.ContainsRune(")]}", c):
 			if depth--; depth < 0 {
 				break read
 			}
-		case depth == 0 && (strings.IndexByte("{=;", c) >= 0 || c == ',' && !hasMore || c == ',' && isInList):
+		case depth == 0 && (strings.ContainsRune("{=;", c) || c == ',' && (isInList || !hasMore)):
 			break read
-		case strings.IndexByte("([{", c) >= 0:
+		case strings.ContainsRune("([{", c):
 			depth++
-		case c == '_' || c|0x20 >= 'a' && c|0x20 <= 'z':
-			isUnknown = isUnknown || i+1 == len(after) || strings.IndexByte(quotes, after[i+1]) < 0
+		case c == '_' || unicode.IsLetter(c):
+			isUnknown = isUnknown || i+1 == len(after) || !strings.ContainsRune(quotes, rune(after[i+1]))
 		}
 	}
 	if isUnknown || rest.Len() == 0 {
@@ -375,18 +376,14 @@ func wordOfItem(item string) (word string, isKnown bool) {
 // textSpan is where a text stands in a code, without its quotes.
 type textSpan struct{ start, end int }
 
-// outsideTexts returns the matches whose first group stands outside the texts.
-func outsideTexts(matches [][]int, texts []textSpan) [][]int {
-	var outside [][]int
-	for _, m := range matches {
-		for len(texts) > 0 && texts[0].end <= m[2] {
-			texts = texts[1:]
-		}
-		if len(texts) == 0 || texts[0].start > m[2] {
-			outside = append(outside, m)
-		}
+// outsideTexts returns the matches whose first group stands outside the texts
+// of a code.
+func outsideTexts(matches [][]int, code string, texts []textSpan) [][]int {
+	isInText := make([]bool, len(code))
+	for _, t := range texts {
+		copy(isInText[t.start:t.end], slices.Repeat([]bool{true}, t.end-t.start))
 	}
-	return outside
+	return slices.DeleteFunc(matches, func(m []int) bool { return isInText[m[2]] })
 }
 
 // withoutLongTexts returns a code without its texts of several words and those
