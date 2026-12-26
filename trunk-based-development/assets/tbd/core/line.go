@@ -114,7 +114,7 @@ func (l Line) Retire() (Line, bool) {
 
 // LineRefs is what git ls-remote says about OldLineRef and the branches.
 type LineRefs struct {
-	// Commit is on LineBranch, Old is on OldLineRef, and Heads has the commit of every branch.
+	// Commit is on LineBranch, Old is on OldLineRef, and Heads has the commit of every other branch.
 	Commit, Old string
 	Heads       map[string]string
 	// Queued has the names of the queue branches without the prefix.
@@ -129,14 +129,15 @@ func ParseLineRefs(lsRemote, queuePrefix string) LineRefs {
 		switch {
 		case ref == OldLineRef:
 			refs.Old = sha
+		case isBranch && branch == LineBranch(queuePrefix):
+			refs.Commit = sha
 		case isBranch:
 			refs.Heads[branch] = sha
-			if name, ok := strings.CutPrefix(branch, queuePrefix); ok && name != lineName {
+			if name, ok := strings.CutPrefix(branch, queuePrefix); ok {
 				refs.Queued = append(refs.Queued, name)
 			}
 		}
 	}
-	refs.Commit = refs.Heads[LineBranch(queuePrefix)]
 	return refs
 }
 

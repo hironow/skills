@@ -212,6 +212,18 @@ func TestSubmit(t *testing.T) {
 	}
 }
 
+func TestTheRemoteRefusesOnlyTheBranchOfTheChange(t *testing.T) {
+	t.Parallel()
+	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
+	writeFile(t, filepath.Join(tt.bare, "hooks/update"), "#!/bin/sh\ncase \"$1\" in refs/heads/queue/1-*) echo x >> tried; echo 'no right to write' >&2; exit 1 ;; esac\n", 0o755)
+	if _, err := tt.enterOnce(t); !errors.Is(err, errExit(core.ExitViolation)) || !strings.Contains(tt.errOut.String(), "no right to write") {
+		t.Errorf("err = %v, want the refusal of the remote in\n%s", err, tt.errOut)
+	}
+	if tried, err := os.ReadFile(filepath.Join(tt.bare, "tried")); err != nil || string(tried) != "x\n" {
+		t.Errorf("tried to push the branch %d times, want once (%v)", len(tried)/2, err)
+	}
+}
+
 func TestSubmittingTheSameChangeAgain(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)

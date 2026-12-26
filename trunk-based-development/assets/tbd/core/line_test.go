@@ -44,7 +44,7 @@ func TestReadableLine(t *testing.T) {
 func TestParseLineRefs(t *testing.T) {
 	const queued = "1-0123456789ab"
 	got := ParseLineRefs("aaa\trefs/heads/main\neee\t"+OldLineRef+"\nbbb\trefs/heads/queue/line\nccc\trefs/heads/queue/"+queued+"\nddd\trefs/tags/v1\n", "queue/")
-	want := LineRefs{Commit: "bbb", Old: "eee", Heads: map[string]string{"main": "aaa", "queue/line": "bbb", "queue/" + queued: "ccc"}, Queued: []string{queued}}
+	want := LineRefs{Commit: "bbb", Old: "eee", Heads: map[string]string{"main": "aaa", "queue/" + queued: "ccc"}, Queued: []string{queued}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
