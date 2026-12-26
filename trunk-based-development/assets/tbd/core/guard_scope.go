@@ -1,6 +1,9 @@
 package core
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // argumentList is the variable that holds the arguments $1, $2 and so on.
 const argumentList = "@"
@@ -99,13 +102,31 @@ func (s *evalState) undoChanges(since int) {
 // hasNewValues reports whether a variable can have a value that it could not
 // have then.
 func (s *evalState) hasNewValues(since int) bool {
+	return s.hasValueThat(since, func(before [][]string, v []string) bool { return !hasValue(before, v) })
+}
+
+// hasForeignValues reports whether a variable can have a new value that did not
+// grow out of an older one.
+func (s *evalState) hasForeignValues(since int) bool {
+	return s.hasValueThat(since, func(before [][]string, v []string) bool {
+		text := strings.Join(v, " ")
+		return !hasValue(before, v) && !slices.ContainsFunc(before, func(old []string) bool {
+			part := strings.Join(old, " ")
+			return part != "" && strings.Contains(text, part)
+		})
+	})
+}
+
+// hasValueThat asks about each value of the variables that changed since then,
+// next to the values that the variable had before.
+func (s *evalState) hasValueThat(since int, isWanted func(before [][]string, v []string) bool) bool {
 	seen := map[string]bool{}
 	for _, c := range s.journal[since:] {
 		if seen[c.name] {
 			continue
 		}
 		seen[c.name] = true
-		if slices.ContainsFunc(s.current[c.name], func(v []string) bool { return !hasValue(c.before, v) }) {
+		if slices.ContainsFunc(s.current[c.name], func(v []string) bool { return isWanted(c.before, v) }) {
 			return true
 		}
 	}

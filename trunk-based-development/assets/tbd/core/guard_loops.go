@@ -8,7 +8,8 @@ const (
 )
 
 // walkLoop judges the body of a loop again as long as a pass changes what the
-// next one sees: a variable or the directory.
+// next one sees: a variable or the directory. A value that only grows does not
+// keep it going, but one that comes from another variable does.
 func (s *evalState) walkLoop(body []ScriptEvent) {
 	s.loopDepth++
 	defer func() { s.loopDepth-- }()
@@ -19,7 +20,7 @@ func (s *evalState) walkLoop(body []ScriptEvent) {
 		s.workDirs = s.or(before)
 		s.passValuesOn(copies)
 		isSettled := !s.hasNewValues(changes) && before.or(s.workDirs).size() == before.size()
-		if len(s.unknownNames) == unknown && (isSettled || pass+1 >= maxLoopPasses) {
+		if len(s.unknownNames) == unknown && (isSettled || pass+1 >= maxLoopPasses && !s.hasForeignValues(changes)) {
 			return
 		}
 	}
