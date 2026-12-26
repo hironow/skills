@@ -223,7 +223,8 @@ cmd_external_check.go	runExternalCheck	v != ""	branch	env/event: parses optional
 cmd_freeze.go	settler.obeyFreezeCommand	c.ID == commentID	branch	report: the comment that started this job was not taken as a command
 cmd_freeze.go	settler.obeyFreezeCommand	s.cfg.Mode != "queue"	branch	config: a freeze needs the queue, so the other mode is told that it cannot freeze
 cmd_freeze.go	settler.landUnnumberedAfterFreeze	line.FreesUnnumbered(s.changeOf(branch, sha))	pingpong	the core decides which commits may pass now; the shell goes through the queue
-cmd_freeze.go	settler.landUnnumberedAfterFreeze	core.EvalExternalCheck(core.GitHubActionsAppID, core.VerifyCheckContext, runs)	pingpong	reads the check of the commit, and core judges it
+cmd_freeze.go	settler.landUnnumberedAfterFreeze	if verified	nesting	I/O result: settler.isVerified reads the check of the commit, and core.EvalExternalCheck judges it
+cmd_freeze.go	settler.landUnnumberedAfterFreeze	verified	branch	I/O result: settler.isVerified reads the check of the commit, and core.EvalExternalCheck judges it
 cmd_freeze.go	settler.obeyFreezeCommand	i < 0	branch	report: the comment that started this job is not a taken command
 cmd_guard.go	findTagBranch	gitIsAncestor(root, sha, b)	branch	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit
 cmd_guard.go	findTagBranch	if gitIsAncestor(root, sha, b)	nesting	git adapter: returns the first candidate branch (trunk or origin/<release>*) containing the tag commit

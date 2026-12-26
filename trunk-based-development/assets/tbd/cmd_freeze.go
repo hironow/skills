@@ -62,8 +62,8 @@ func (s settler) landUnnumberedAfterFreeze(line core.Line) error {
 		if !line.FreesUnnumbered(s.changeOf(branch, sha)) {
 			continue
 		}
-		runs, landErr := s.gh.listCheckRuns(s.slug, sha, core.VerifyCheckContext, core.GitHubActionsAppID)
-		if verified := core.EvalExternalCheck(core.GitHubActionsAppID, core.VerifyCheckContext, runs); verified.Done && verified.ExitCode == core.ExitOK {
+		verified, landErr := s.isVerified(sha)
+		if verified {
 			landErr = s.landUnnumbered(branch, sha)
 		}
 		err = errors.Join(err, landErr)

@@ -146,6 +146,13 @@ func (s settler) isOnTrunk(sha string) (bool, error) {
 	return gitCheckAncestor(s.root, sha, trunk)
 }
 
+// isVerified reports whether the newest tbd-verify of a commit passed.
+func (s settler) isVerified(sha string) (bool, error) {
+	runs, err := s.gh.listCheckRuns(s.slug, sha, core.VerifyCheckContext, core.GitHubActionsAppID)
+	verified := core.EvalExternalCheck(core.GitHubActionsAppID, core.VerifyCheckContext, runs)
+	return verified.Done && verified.ExitCode == core.ExitOK, err
+}
+
 // landNumbered reports that c passed, and tells what becomes of it: it can also land later, in the job of another change.
 func (s settler) landNumbered(c core.LineChange) error {
 	if err := s.record(c, func(l core.Line) core.Line { return l.Pass(c, s.job) }); err != nil {
