@@ -19,7 +19,7 @@ func (s settler) restack(state lineState, line core.Line, move core.Move, now in
 	if err != nil {
 		return core.Move{}, err
 	}
-	sha, err := committer{core.BotUserName, core.BotUserEmail}.gitStack(s.root, c.Base, c.SHA, move.Onto)
+	sha, err := committer{name: core.BotUserName, email: core.BotUserEmail}.gitStack(s.root, c.Base, c.SHA, move.Onto)
 	if errors.Is(err, errNotStackable) {
 		why, detail := move.WhyConflicting(trunk)
 		return s.pushRefs(state, line.Return(c, why, detail, state.Queued, now))

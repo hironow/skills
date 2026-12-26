@@ -235,7 +235,7 @@ func TestASolvedConflictLeavesNoOldNumber(t *testing.T) {
 		t.Fatalf("the job did not return the change:\n%s", says)
 	}
 
-	if _, err := tt.enterOnce(t); !errors.Is(err, errRebaseConflict) {
+	if _, err := tt.enterOnce(t); !errors.Is(err, errRebaseStopped) {
 		t.Fatalf("err = %v, want the conflict", err)
 	}
 	writeFile(t, filepath.Join(tt.dir, "mine.txt"), "both\n", 0o644)

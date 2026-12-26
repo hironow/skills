@@ -56,7 +56,7 @@ func TestStack(t *testing.T) {
 	}
 	runGitOut(t, r.dir, "config", "user.useConfigOnly", "true")
 	runGitOut(t, r.dir, "config", "--unset", "user.email")
-	bot, err := committer{"bot", "bot@example.com"}.gitStack(r.dir, trunk, mine, below)
+	bot, err := committer{name: "bot", email: "bot@example.com"}.gitStack(r.dir, trunk, mine, below)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestStack(t *testing.T) {
 func TestRebaseOnTellsAStoppedRebaseFromAFailure(t *testing.T) {
 	t.Parallel()
 	const solution = "both\n"
-	try := func(r revertRepo) { _, _ = gitRebaseOn(r.dir, "origin/main") }
+	try := func(r revertRepo) { _, _ = committer{}.gitRebaseOn(r.dir, "origin/main") }
 	stage := func(t *testing.T, r revertRepo) {
 		writeFile(t, filepath.Join(r.dir, "app.go"), solution, 0o644)
 		runGitOut(t, r.dir, "add", ".")
@@ -114,8 +114,8 @@ func TestRebaseOnTellsAStoppedRebaseFromAFailure(t *testing.T) {
 			r.put(t, base)
 			r.commit(t, "app.go", "mine\n", "feat: mine #3")
 			tc.arrange(t, r)
-			head, err := gitRebaseOn(r.dir, "origin/main")
-			if err == nil || errors.Is(err, errRebaseConflict) != tc.stopped {
+			head, err := committer{}.gitRebaseOn(r.dir, "origin/main")
+			if err == nil || errors.Is(err, errRebaseStopped) != tc.stopped {
 				t.Errorf("%q, %v; stopped: %v", head, err, tc.stopped)
 			}
 		})

@@ -11,13 +11,13 @@ import (
 )
 
 var (
-	errNothingToLand  = errors.New("trunk に入れるコミットはない")
-	errRebaseConflict = errors.New("rebase が途中で止まっている。衝突を解いて git rebase --continue するか、git rebase --abort で戻してから再実行する")
+	errNothingToLand = errors.New("trunk に入れるコミットはない")
+	errRebaseStopped = errors.New("rebase が途中で止まっている。衝突を解いて git rebase --continue するか、git rebase --abort で戻してから再実行する")
 	// errNotStackable means that the commits conflict with what they go on top of, or that nothing of one of them is left.
 	errNotStackable = errors.New("先に待っている変更と衝突する")
 )
 
-// committer makes the commits. Its zero value is who owns the repository.
+// committer makes the commits. Without a name it is who owns the repository.
 type committer struct{ name, email string }
 
 // gitStack puts the commits after base on top of onto without touching the working tree, and returns the new head.
@@ -65,7 +65,7 @@ func (by committer) gitCopyCommit(root, sha, onto string) (string, error) {
 	}
 	env := append(withoutGitEnv(os.Environ()), "GIT_AUTHOR_NAME="+parts[0], "GIT_AUTHOR_EMAIL="+parts[1], "GIT_AUTHOR_DATE=@"+parts[2])
 	args := []string{"-C", root, "commit-tree", tree, "-p", onto}
-	if by != (committer{}) {
+	if by.name != "" {
 		env = append(env, "GIT_COMMITTER_NAME="+by.name, "GIT_COMMITTER_EMAIL="+by.email)
 	} else if signs, _ := gitRun(defaultCmdTimeout, root, "config", "--type=bool", "commit.gpgSign"); strings.TrimSpace(string(signs.stdout)) == "true" {
 		args = append(args, "-S")
@@ -79,11 +79,15 @@ func (by committer) gitCopyCommit(root, sha, onto string) (string, error) {
 	return strings.TrimSpace(string(made.stdout)), nil
 }
 
+func (by committer) gitRebase(root string, args ...string) (cmdResult, error) {
+	return gitRun(defaultCmdTimeout, root, append([]string{"rebase", "--quiet"}, args...)...)
+}
+
 // gitRebaseOn puts the commits of the working tree on base and returns their head.
-func gitRebaseOn(root, base string) (string, error) {
-	if res, err := gitRun(defaultCmdTimeout, root, "rebase", "--quiet", base); err != nil {
+func (by committer) gitRebaseOn(root, base string) (string, error) {
+	if res, err := by.gitRebase(root, base); err != nil {
 		if !errors.Is(err, context.DeadlineExceeded) && gitIsRebasing(root) {
-			return "", errRebaseConflict
+			return "", errRebaseStopped
 		}
 		return "", gitFailure("rebase", res, err)
 	}

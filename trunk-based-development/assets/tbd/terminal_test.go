@@ -199,12 +199,12 @@ func TestSubmit(t *testing.T) {
 		{name: "a conflict with a change that is being checked", arrange: func(t *testing.T, tt *trainTerminal) { tt.conflictOnQueue(t) }, builds: 1, wantErr: errExit(core.ExitViolation), says: "衝突する"},
 		{name: "a conflict with main", arrange: func(t *testing.T, tt *trainTerminal) {
 			runGitOut(t, tt.bare, "update-ref", "refs/heads/main", tt.conflictOnQueue(t))
-		}, wantErr: errRebaseConflict},
+		}, wantErr: errRebaseStopped},
 		{name: "a conflict with main that comes during the build", arrange: func(t *testing.T, tt *trainTerminal) {
 			theirs := tt.conflictOnQueue(t)
 			tt.updateLine(t, func(core.Line) core.Line { return core.NewLine() })
 			*tt.localBuild += "; git --git-dir='" + filepath.ToSlash(tt.bare) + "' update-ref refs/heads/main " + theirs
-		}, builds: 1, wantErr: errRebaseConflict},
+		}, builds: 1, wantErr: errRebaseStopped},
 		{name: "main has the change", arrange: func(t *testing.T, tt *trainTerminal) {
 			runGitOut(t, tt.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
 		}, wantErr: errNothingToLand},

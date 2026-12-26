@@ -48,7 +48,7 @@ func (tt trainTerminal) restacks(t *testing.T, sub core.LineChange, onto int) co
 	state := tt.state(t)
 	sub, _ = state.line.Fate(sub)
 	base := append([]string{tt.base}, tt.shas...)[onto]
-	sha, err := committer{core.BotUserName, core.BotUserEmail}.gitStack(tt.dir, sub.Base, sub.SHA, base)
+	sha, err := committer{name: core.BotUserName, email: core.BotUserEmail}.gitStack(tt.dir, sub.Base, sub.SHA, base)
 	if err != nil {
 		t.Fatal(err)
 	}

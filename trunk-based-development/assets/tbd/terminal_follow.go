@@ -43,7 +43,7 @@ func (t terminal) explain(err error) int {
 	case errors.Is(err, errNothingToLand):
 		fmt.Fprintln(t.stdout, "✓ "+err.Error())
 		return core.ExitOK
-	case errors.Is(err, errRebaseConflict), errors.Is(err, errOtherWording), errors.Is(err, errWithdrawn):
+	case errors.Is(err, errRebaseStopped), errors.Is(err, errOtherWording), errors.Is(err, errWithdrawn):
 		fmt.Fprintln(t.stderr, "✗ TBD: "+err.Error())
 		return core.ExitViolation
 	default:
@@ -253,7 +253,7 @@ func (t terminal) explainGone(c change, sub core.LineChange) int {
 	}
 	if gitIsAncestor(t.root, sub.SHA, trunk) {
 		if gitIsAncestor(t.root, c.head, "HEAD") {
-			if _, err := gitRun(defaultCmdTimeout, t.root, "rebase", "--quiet", "--onto", trunk, c.head); err != nil {
+			if _, err := t.committer().gitRebase(t.root, "--onto", trunk, c.head); err != nil {
 				fmt.Fprintln(t.stderr, "! TBD: 手元のコミットを trunk に合わせられなかった。未コミットの変更か衝突を片付けて、git pull --rebase で合わせる")
 			}
 		}
