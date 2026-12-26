@@ -86,7 +86,7 @@ func runSetupWithConfig(root string, cfg *core.Config, stdout, stderr io.Writer)
 	if res, err := gitRun(defaultCmdTimeout, root, "for-each-ref", "--format=%(refname:short)", "refs/heads"); err == nil {
 		others := core.FilterAuditBranchNames(string(res.stdout), cfg.Trunk)
 		if len(others) > 0 {
-			fmt.Fprintf(stderr, "! ローカルに trunk 以外のブランチがある（trunk に載せて削除する）:\n%s\n", strings.Join(others, "\n"))
+			fmt.Fprintf(stderr, "! ローカルに trunk 以外のブランチがある（trunk に載せて削除する。クラウドのセッションが初めから持つ物は、push せずに残す）:\n%s\n", strings.Join(others, "\n"))
 		}
 	}
 	fmt.Fprintf(stdout, "✓ TBD local setup done (mode=%s, hooksPath=.githooks)\n", cfg.Mode)

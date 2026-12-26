@@ -67,6 +67,7 @@ func TestStatusOfAChangeInTheLine(t *testing.T) {
 
 func TestStatusOfAChangeThatLeftTheLine(t *testing.T) {
 	t.Parallel()
+	undone := ReadReverts("5e5e5e5e5e\nrevert: it\n\nThis reverts commit c1c1c1c.\n")
 	for name, tc := range map[string]struct {
 		last             LineChange
 		onTrunk, shallow bool
@@ -75,15 +76,77 @@ func TestStatusOfAChangeThatLeftTheLine(t *testing.T) {
 	}{
 		"it landed":                               {LineChange{SHA: "c1", Result: ResultPassed}, true, true, StateLanded, "trunk に入った"},
 		"it failed":                               {LineChange{SHA: "c1", Result: ResultFailed}, false, true, StateRejected, "trunk には入っていない"},
+		"it failed, and its author has to act":    {LineChange{SHA: "c1", Result: ResultFailed}, false, true, StateRejected, "直して、もう一度 tbd land を実行する"},
+		"a later commit undid it":                 {LineChange{SHA: "c1c1c1c1", Result: ResultPassed}, true, true, StateLanded, "（revert: 5e5e5e5）"},
 		"somebody withdrew it after it failed":    {LineChange{SHA: "c1", Result: ResultFailed, Withdrawn: true}, false, true, StateWithdrawn, "取り下げた"},
 		"somebody deleted its branch":             {LineChange{SHA: "c1", Result: ResultPassed}, false, false, StateWithdrawn, "取り下げられた"},
 		"its commit may be older than the clone":  {LineChange{SHA: "c1", Result: ResultPassed}, false, true, StateUnknown, "git fetch --unshallow"},
 		"its author did not submit it again":      {LineChange{Reason: ReasonConflictTrunk}, false, true, StateReturned, "出し直されないまま"},
 		"its author gave up before it was queued": {LineChange{}, false, true, StateWithdrawn, "取り下げられた"},
 	} {
-		if got := tc.last.Ended(tc.onTrunk, tc.shallow); got.State != tc.want || !strings.Contains(got.Says, tc.says) {
+		if got := tc.last.Ended(tc.onTrunk, tc.shallow, undone); got.State != tc.want || !strings.Contains(got.Says, tc.says) {
 			t.Errorf("%s: %+v, want %s that says %q", name, got, tc.want, tc.says)
 		}
+	}
+}
+
+func TestOnlyAReturnedChangeLeavesTheLineWithAReason(t *testing.T) {
+	t.Parallel()
+	for _, onTrunk := range []bool{true, false} {
+		for _, result := range []Result{"", ResultPassed, ResultFailed} {
+			if got := (LineChange{SHA: "c1", Result: result, Reason: ReasonBelowChanged}).Ended(onTrunk, false, nil); got.Reason != "" {
+				t.Errorf("a job restacked it, and then it left with %q on the trunk %v: %+v", result, onTrunk, got)
+			}
+		}
+	}
+	if got := (LineChange{Reason: ReasonConflictTrunk}).Ended(false, false, nil); got.Reason != ReasonConflictTrunk {
+		t.Errorf("returned: %+v", got)
+	}
+}
+
+func TestStatusNamesTheRevertOfAChange(t *testing.T) {
+	t.Parallel()
+	undone := ReadReverts("5e5e5e5e5e\nrevert: it\n\nThis reverts commit c1c1c1c.\n")
+	for sha, want := range map[string]string{"c1c1c1c1": "5e5e5e5e5e", "c2c2c2c2": ""} {
+		if got := (LineChange{SHA: sha, Result: ResultPassed}).Ended(true, false, undone); got.RevertedBy != want || got.State != StateLanded {
+			t.Errorf("%s: %+v, want it reverted by %q", sha, got, want)
+		}
+	}
+	if got := (LineChange{SHA: "c1c1c1c1", Result: ResultFailed}).Ended(false, false, undone); got.RevertedBy != "" {
+		t.Errorf("it never landed: %+v", got)
+	}
+}
+
+func TestReverts(t *testing.T) {
+	t.Parallel()
+	const a, b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	undoing := func(shas ...string) string {
+		return "This reverts commit " + strings.Join(shas, ".\nThis reverts commit ") + "."
+	}
+	for name, tc := range map[string]struct {
+		log  []string // the newest first
+		a, b string
+	}{
+		"nothing":                       {nil, "", ""},
+		"git revert":                    {[]string{"r1\nRevert \"x\"\n\n" + undoing(a)}, "r1", ""},
+		"of two commits":                {[]string{"r1\nRevert aaaaaaa: x\n\n- aaaaaaa x\n\n" + undoing(a, b)}, "r1", "r1"},
+		"with a subject of the project": {[]string{"r1\nrevert: x\n\n" + undoing(a)}, "r1", ""},
+		"by a short SHA":                {[]string{"r1\nRevert \"x\"\n\n" + undoing(a[:7])}, "r1", ""},
+		"undone itself":                 {[]string{"d2d2d2d2\nReapply \"x\"\n\n" + undoing("d1d1d1d1"), "d1d1d1d1\nRevert \"x\"\n\n" + undoing(a, b)}, "", ""},
+		"undone itself, and done again": {[]string{
+			"d3d3d3d3\nRevert \"x\"\n\n" + undoing("d2d2d2d2"), "d2d2d2d2\nReapply \"x\"\n\n" + undoing("d1d1d1d1"),
+			"d1d1d1d1\nRevert \"x\"\n\n" + undoing(a),
+		}, "d1d1d1d1", ""},
+		"quoted by a later commit":   {[]string{"f1\nfix: x\n\n" + undoing(a), "r1\nRevert \"x\"\n\n" + undoing(a)}, "r1", ""},
+		"a message that talks of it": {[]string{"r1\nfix: x\n\nIt does more than \"" + undoing(a) + "\""}, "", ""},
+	} {
+		reverts := ReadReverts(strings.Join(tc.log, "\x00"))
+		if gotA, gotB := reverts.By(a), reverts.By(b); gotA != tc.a || gotB != tc.b {
+			t.Errorf("%s: %q and %q, want %q and %q", name, gotA, gotB, tc.a, tc.b)
+		}
+	}
+	if got := ReadReverts("r1\n" + undoing(a)).By(""); got != "" {
+		t.Errorf("a change without a commit: %q", got)
 	}
 }
 
@@ -126,4 +189,15 @@ func placesOfNumbers(changes []LineChange) string {
 		numbers.WriteString(strconv.Itoa(c.Number) + " ")
 	}
 	return numbers.String()
+}
+
+func TestTheSHAOfAChangeStandsBeforeTheText(t *testing.T) {
+	for want, status := range map[string]ChangeStatus{
+		"変更 3（abc）: 検査中": {Number: 3, SHA: "abc", Says: "検査中"},
+		"変更 3: 順番を待つ":    {Number: 3, Says: "順番を待つ"},
+	} {
+		if got := status.String(); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
 }

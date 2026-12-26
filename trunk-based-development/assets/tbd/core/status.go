@@ -1,6 +1,7 @@
 package core
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,18 @@ type ChangeStatus struct {
 	SHA          string   `json:"sha,omitempty"`
 	Reason       Reason   `json:"reason,omitempty"`
 	FailedChecks []string `json:"failedChecks,omitempty"`
-	Says         string   `json:"says"`
+	// RevertedBy is the commit that undid the last commit of a change that landed.
+	RevertedBy string `json:"revertedBy,omitempty"`
+	Says       string `json:"says"`
+}
+
+// String has the SHA before the text, which ends with what to run: the SHA is no argument of that.
+func (s ChangeStatus) String() string {
+	name := "変更 " + strconv.Itoa(s.Number)
+	if s.SHA != "" {
+		name += "（" + s.SHA + "）"
+	}
+	return name + ": " + s.Says
 }
 
 func (c LineChange) status(state State, says string) ChangeStatus {
@@ -90,14 +102,23 @@ func (l Line) hasOldBase(c LineChange, trunk string) bool {
 
 // Ended tells how a change left the line. c is the change as the line had it last. shallow means that the clone lacks a part of
 // the history of the trunk.
-func (c LineChange) Ended(onTrunk, shallow bool) ChangeStatus {
+func (c LineChange) Ended(onTrunk, shallow bool, reverts Reverts) ChangeStatus {
+	if c.SHA != "" {
+		c.Reason = "" // it says why a job restacked the change, and that is over
+	}
+	by := reverts.By(c.SHA)
 	switch {
+	case onTrunk && by != "":
+		// The commits stay in the history of the trunk, so a rebase drops them: only a revert of the revert brings them back.
+		s := c.status(StateLanded, "trunk に入った後、最後のコミットが取り消された（revert: "+shortSHA(by)+"）。まだ入れ直していなければ、取り消された分を git revert で戻し、直してから tbd land を実行する")
+		s.RevertedBy = by
+		return s
 	case onTrunk:
 		return c.status(StateLanded, "trunk に入った")
 	case c.Withdrawn:
 		return c.status(StateWithdrawn, "取り下げた")
 	case c.Result == ResultFailed:
-		return c.status(StateRejected, c.whyFailed()+"。trunk には入っていない")
+		return c.status(StateRejected, c.whyFailed()+"。trunk には入っていない。run は、コミットへのコメントか、Actions の tbd-queue で見る。直して、もう一度 tbd land を実行する")
 	case c.SHA == "" && c.Reason != "":
 		return c.status(StateReturned, "出した人に差し戻した（"+c.WhyReturned()+"）後、出し直されないまま列から外れた")
 	case c.SHA != "" && shallow:
@@ -105,6 +126,38 @@ func (c LineChange) Ended(onTrunk, shallow bool) ChangeStatus {
 	default:
 		return c.status(StateWithdrawn, "取り下げられた")
 	}
+}
+
+// Reverts are the commits of the trunk that are undone now.
+type Reverts []struct{ commit, by string }
+
+// git revert and the automatic revert write it. RevertTargets also asks for their subject, which a person may have changed.
+const patUndoes = `(?m)^This reverts commit ([0-9a-f]{7,40})`
+
+// ReadReverts reads what git log -z --format=%H%n%B prints, with the newest commit first. A revert that is undone itself undoes nothing.
+func ReadReverts(log string) Reverts {
+	var reverts Reverts
+	undoes := regexp.MustCompile(patUndoes)
+	for entry := range strings.SplitSeq(log, "\x00") {
+		by, message, _ := strings.Cut(entry, "\n")
+		if reverts.By(by) != "" {
+			continue
+		}
+		for _, match := range undoes.FindAllStringSubmatch(message, -1) {
+			reverts = append(reverts, struct{ commit, by string }{match[1], by})
+		}
+	}
+	return reverts
+}
+
+// By returns the commit that undid sha, or nothing. It is the oldest one that says so: a later commit can only quote it.
+func (r Reverts) By(sha string) string {
+	for _, revert := range slices.Backward(r) {
+		if strings.HasPrefix(sha, revert.commit) {
+			return revert.by
+		}
+	}
+	return ""
 }
 
 func (c LineChange) whyFailed() string {

@@ -458,7 +458,7 @@ cmd_setup.go	runSetupWithConfig	len(others) > 0	branch	report: prints the extra-
 cmd_setup.go	runSetupWithConfig	range entries	nesting	filesystem adapter: iterates directory entries of .githooks and .tbd/bin to mark them executable
 cmd_setup.go	runSetupWithConfig	res.exitCode != gitConfigNothingToUnset	branch	git adapter: git config --unset-all exits 5 when no such fetch line is left, which is the normal case
 cmd_setup.go	runSetupWithConfig	s != ""	branch	git adapter: keeps "(detached)" sentinel when git symbolic-ref returns empty output
-cmd_status.go	readStatus	c.Ended(gitIsAncestor(root, c.SHA, trunk), strings.TrimSpace(string(shallow.stdout)) == "true")	pingpong	core tells which changes left the line, git whether they are on the trunk, and core what that means
+cmd_status.go	readStatus	c.Ended(gitIsAncestor(root, c.SHA, trunk), strings.TrimSpace(string(shallow.stdout)) == "true", reverts)	pingpong	core tells which changes left the line, git whether they are on the trunk, and core what that means
 cmd_status.go	readStatus	err != nil || state.Commit == ""	branch	I/O result: nobody has used the queue yet
 cmd_status.go	readStatus	name == ""	branch	option: all changes are read for a week only, a named one from the whole history
 cmd_status.go	readStatus	state.Commit == ""	branch	I/O result: nobody has used the queue yet

@@ -28,7 +28,7 @@ func TestStatus(t *testing.T) {
 		// want is what the command prints, without the SHAs.
 		want string
 	}{
-		{name: "all", want: "3: 検査中（積み直した: 下に積んだ変更が変わった）|2: 検査に落ちた。trunk には入っていない|1: trunk に入った|"},
+		{name: "all", want: "3: 検査中（積み直した: 下に積んだ変更が変わった）|2: 検査に落ちた。trunk には入っていない。run は、コミットへのコメントか、Actions の tbd-queue で見る。直して、もう一度 tbd land を実行する|1: trunk に入った|"},
 		{name: "a number", args: []string{"1"}, want: "1: trunk に入った|"},
 		{name: "the commit before it got a new base", args: []string{r.shas[2]}, want: "3: 検査中（積み直した: 下に積んだ変更が変わった）|"},
 		{name: "a short SHA", args: []string{restacked[:7]}, want: "3: 検査中（積み直した: 下に積んだ変更が変わった）|"},
@@ -47,10 +47,45 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-var printedSHA = regexp.MustCompile(`(?m) [0-9a-f]{40}$`)
+func TestStatusOfAChangeThatWasUndone(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), core.ResultPassed)
+	if err := r.settle(); err != nil {
+		t.Fatal(err)
+	}
+	trunk := r.shas[0]
+	// The clone stays behind the trunk.
+	reverted := func() string {
+		runGitOut(t, r.dir, "checkout", "--quiet", "--detach", trunk)
+		runGitOut(t, r.dir, "revert", "--no-edit", "HEAD")
+		trunk = headOf(t, r.dir)
+		runGitOut(t, r.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+		runGitOut(t, r.dir, "checkout", "--quiet", "--detach", r.shas[0])
+		return trunk
+	}
+	says := func() (text string, status core.ChangeStatus) {
+		_, text, _ = r.tbd(t, "status", "1")
+		_, raw, errOut := r.tbd(t, "status", "--json", "1")
+		var all []core.ChangeStatus
+		if err := json.Unmarshal([]byte(raw), &all); err != nil || len(all) != 1 {
+			t.Fatalf("%v: %s%s", err, raw, errOut)
+		}
+		return text, all[0]
+	}
+	revert := reverted()
+	if text, status := says(); status.State != core.StateLanded || status.RevertedBy != revert || !strings.Contains(text, "（revert: "+revert[:7]+"）") {
+		t.Errorf("undone by %s: %+v\n%s", revert, status, text)
+	}
+	reverted()
+	if text, status := says(); status.State != core.StateLanded || status.RevertedBy != "" || strings.Contains(text, "revert") {
+		t.Errorf("on the trunk again: %+v\n%s", status, text)
+	}
+}
+
+var printedSHA = regexp.MustCompile(`(?m)^(変更 \d+)（[0-9a-f]{40}）: `)
 
 func withoutSHAs(out string) string {
-	return strings.NewReplacer("変更 ", "", "\n", "|").Replace(printedSHA.ReplaceAllString(out, ""))
+	return strings.NewReplacer("変更 ", "", "\n", "|").Replace(printedSHA.ReplaceAllString(out, "$1: "))
 }
 
 func TestStatusOfAFailedChangeAfterTheTrunkMoved(t *testing.T) {

@@ -46,7 +46,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, string(raw))
 	} else {
 		for _, c := range changes {
-			fmt.Fprintln(stdout, strings.TrimSpace(fmt.Sprintf("変更 %d: %s %s", c.Number, c.Says, c.SHA)))
+			fmt.Fprintln(stdout, c)
 		}
 	}
 	if len(changes) == 0 && fs.NArg() > 0 {
@@ -78,13 +78,18 @@ func readStatus(root string, cfg *core.Config, name string) ([]core.ChangeStatus
 	if err != nil {
 		return nil, gitFailure("rev-parse --is-shallow-repository", shallow, err)
 	}
+	undoing, err := gitRun(gitFetchTimeout, root, "log", "--no-show-signature", "-z", "--format=%H%n%B", "--grep=^This reverts commit ", trunk)
+	if err != nil {
+		return nil, gitFailure("log "+trunk, undoing, err)
+	}
+	reverts := core.ReadReverts(string(undoing.stdout))
 	here, gone := state.line.Named(name, past)
 	changes := make([]core.ChangeStatus, 0, len(here)+len(gone))
 	for _, c := range here {
 		changes = append(changes, state.line.Status(c, state.Heads[cfg.Trunk]))
 	}
 	for _, c := range gone {
-		changes = append(changes, c.Ended(gitIsAncestor(root, c.SHA, trunk), strings.TrimSpace(string(shallow.stdout)) == "true"))
+		changes = append(changes, c.Ended(gitIsAncestor(root, c.SHA, trunk), strings.TrimSpace(string(shallow.stdout)) == "true", reverts))
 	}
 	return changes, nil
 }
