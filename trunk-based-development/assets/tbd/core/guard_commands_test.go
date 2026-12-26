@@ -415,6 +415,9 @@ func TestDecideGuardKnowsTheValueAtEachPoint(t *testing.T) {
 		{`p() { git push origin "$1"; }; q() { echo "$1"; }; q --force; p main`, DecisionAllow},
 		{`set -- --force; set -- main; git push origin "$@"`, DecisionAllow},
 		{`D=.githooks; D=@(a|b); rm "$D/pre-push"`, DecisionAllow},
+
+		{`true | D=${D:-/tmp}; rm "$D/pre-push"; ls .githooks`, DecisionAllow},
+		{`a=(git merge x); a[2]=y; "${a[@]}"`, DecisionBlock},
 	})
 }
 
@@ -526,6 +529,8 @@ func TestDecideGuardKnowsEachDirectoryThatACommandMayRunIn(t *testing.T) {
 		{`cd sub && make; cd - && rm x; ls .githooks`, DecisionAllow},
 		{`if [ -d a ]; then cd a; else cd b; fi; rm x; ls .githooks`, DecisionAllow},
 		{`for d in a b; do cd "$d" && rm x; cd ..; done; ls .githooks`, DecisionAllow},
+
+		{`while c; do rm a; cd docs; cd "$x"; done; ls .githooks`, DecisionAsk},
 	})
 }
 
@@ -843,5 +848,10 @@ func TestDecideGuardReadsAnUnfinishedCommand(t *testing.T) {
 		{"xargs nice -n", DecisionAllow},
 		{"sed s docs/a", DecisionAllow},
 		{`sudo "" ls`, DecisionAllow},
+
+		{`trap`, DecisionAllow},
+		{`git branch -d x`, DecisionAllow},
+		{`xargs -I`, DecisionAllow},
+		{`set -o`, DecisionAllow},
 	})
 }

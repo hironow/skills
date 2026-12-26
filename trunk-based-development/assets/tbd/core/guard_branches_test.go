@@ -24,6 +24,7 @@ func TestDecideGuardJudgesANameByWhatGitSaysAboutIt(t *testing.T) {
 		{"git switch other", remote, unchecked, DecisionAllow, ""},
 		{"cd /elsewhere; git switch feat", remote, unchecked, DecisionAllow, ""},
 		{"git switch --no-guess feat", remote, unchecked, DecisionAllow, ""},
+		{"git checkout feat", remote, nil, DecisionBlock, "リモートにだけある feat を checkout"},
 	} {
 		in := GuardInput{GOOS: "linux", ToolName: "Bash", CWD: "/repo", Command: tc.command, Script: ParseBashScript(tc.command), RemoteBranches: tc.remote, UncheckedBranches: tc.unchecked}
 		if got := DecideGuard(in); got.Kind != tc.want || !strings.Contains(got.Reason, tc.reason) {
@@ -62,6 +63,9 @@ func TestResolveGuardLookupsAsksOnlyForBranchesThatItCanName(t *testing.T) {
 		"git switch feat && ssh host git pull":  {"feat"},
 		"for b in a b; do git switch $b; done":  {"a", "b"},
 		"git checkout feat":                     {"feat"},
+		"git checkout --no-guess feat":          nil,
+		"git checkout --detach feat":            nil,
+		"git checkout -p feat":                  nil,
 		"xargs git switch feat":                 nil,
 		"git switch -":                          nil,
 		"git switch main && git checkout docs/": {"docs/", "main"},

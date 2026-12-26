@@ -126,6 +126,13 @@ func TestDecideGuardLetsCodeWriteNotes(t *testing.T) {
 		{`ruby -e 'trap("EXIT", "helper %(git merge x)")'`, DecisionBlock},
 		{`perl -e 'open(F, ">run.sh"); print F "git merge x"'`, DecisionBlock},
 		{`perl -pi -e 's/x/git merge x/' run.sh`, DecisionBlock},
+
+		{`python3 -c 'open("a\x2emd", "w").write("git merge x")'`, DecisionAllow},
+		{`python3 -c 'open(r"a\x2emd", "w").write("git merge x")'`, DecisionBlock},
+		{`python3 -c 'open(os.path.join("/tmp", "a.json"), "w").write("git merge x")'`, DecisionAllow},
+		{`python3 -c 'open(d + "/tmp" + "a.json", "w").write("git merge x")'`, DecisionBlock},
+		{"python3 -c 'p = \"a.md\"\nfor i in p: open(p, \"w\").write(\"git merge x\")'", DecisionAllow},
+		{"python3 -c 'p = \"a.md\"\nfor i, p in x: open(p, \"w\").write(\"git merge x\")'", DecisionBlock},
 	})
 }
 
@@ -163,6 +170,8 @@ func TestDecideGuardFollowsTheTextOfACode(t *testing.T) {
 		{"echo 'git merge x' > /tmp/a.txt; python3 -c \"print(open('/tmp/a.txt').read())\"", DecisionAllow},
 		{`echo 'git merge x' | python3 -c 'import sys; print(len(sys.stdin.read()))'`, DecisionAllow},
 		{`x='git merge x'; python3 -c 'print(1)'; echo "$x"`, DecisionAllow},
+
+		{`read x; python3 -c 'print("git merge x")'`, DecisionAllow},
 	})
 }
 

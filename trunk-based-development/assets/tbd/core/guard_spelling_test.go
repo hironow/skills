@@ -121,5 +121,8 @@ func TestDecideGuardReadsRareSyntax(t *testing.T) {
 		{`f() { rm "$1"; }; declare -x a=b; node a.js; ls .githooks`, DecisionAllow},
 		{"a=x; bash <<-E\n\tcat <<X\n\tsee .githooks $a\n\tX\n\tE", DecisionAllow},
 		{"a=; bash <<-E\n\tls$a\t.githooks\n\tE", DecisionAllow},
+
+		{`cat <> a; ls .githooks`, DecisionAsk},
+		{`cat 3<> a; ls .githooks`, DecisionAllow},
 	})
 }

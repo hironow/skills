@@ -30,6 +30,8 @@ func TestDecideGuardExpandsBraces(t *testing.T) {
 		{`git push origin --\{force,tags\}`, DecisionAllow},
 		{`git diff HEAD@{1} -- docs/{a,b}.md`, DecisionAllow},
 		{`f=--{force,tags}; echo "$f"`, DecisionAllow},
+
+		{`git commit {a--no-verify,-q} -m x`, DecisionAllow},
 	})
 }
 

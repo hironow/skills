@@ -197,6 +197,10 @@ func TestDecideGuardKnowsAListOfFiles(t *testing.T) {
 		{`git() { cat list; }; git ls-files '*.md' | xargs rm; ls .githooks`, DecisionAsk},
 		{`git ls-files '*.md' | xargs sh -c 'rm "$x"'; ls .githooks`, DecisionAsk},
 		{`git ls-files '*.md' | xargs git checkout HEAD~1 --; ls .githooks`, DecisionAsk},
+
+		// The guard does not know which file of a list stands alone.
+		{`a=(docs/a docs/b); rm "$a"; ls .githooks`, DecisionAsk},
+		{`a=(docs/a docs/b); rm "${a[@]}"; ls .githooks`, DecisionAllow},
 	})
 }
 

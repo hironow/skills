@@ -42,3 +42,14 @@ func TestDecideGuardOnADriveOfWindows(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoRootOfARepositoryInsideAGuardRail(t *testing.T) {
+	for dir, want := range map[string]string{
+		"/x/.claude/plugins/m":   "",
+		"/x/.claude/worktrees/w": "/x/.claude/worktrees/w",
+	} {
+		if got := newGuardPaths("linux", map[string]bool{dir: true}).repoRoot(dir + "/a"); got != want {
+			t.Errorf("repoRoot(%s/a) = %q, want %q", dir, got, want)
+		}
+	}
+}

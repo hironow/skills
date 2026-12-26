@@ -122,6 +122,8 @@ func TestDecideGuardCountsCharactersOrBytes(t *testing.T) {
 
 		{`f=あmain; git push origin ${f:1}`, DecisionAllow},
 		{`f=/tmp/あ.txt; rm "${f%?????}"; ls .githooks`, DecisionAllow},
+
+		{`x='あ/../.gith'; rm "${x/???????.gith/&ooks/pre-push}"`, DecisionAsk},
 	})
 }
 
@@ -151,5 +153,10 @@ func TestDecideGuardComputesRareOperations(t *testing.T) {
 		{`set -- docs/a; rm "${@:0}"; ls .githooks`, DecisionAllow},
 		{`f() { rm "${@: -2:1}"; }; f push a .githooks/pre-push`, DecisionAllow},
 		{`a=docs/a; rm "${a: -2}"; ls .githooks`, DecisionAllow},
+
+		{`x=.githooks.d; rm "${x}/pre-push" "${x%.d}/pre-push"`, DecisionAsk},
+		{`x='[a].githooks'; rm "${x#"[a]"}/pre-push"`, DecisionAsk},
+		{`x=a.githooks; rm "${x#"[a]"}/pre-push"`, DecisionAllow},
+		{"a=" + strings.Repeat("x", 12000) + "; git add ${a//x/y}", DecisionAllow},
 	})
 }

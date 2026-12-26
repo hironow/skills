@@ -15,6 +15,8 @@ func TestLinesWithoutBreaksAtCommands(t *testing.T) {
 		{"git x \"$(a 'b c')\"", "\"$(a 'b c')\"", "git x |a 'b c')"},
 		{"a \\\nb", "", "a b"},
 		{"a; b", "; b", "a|"},
+		{"echo $(a)", "", "echo |$(a)|a)"},
+		{"case x in a) b ;; c) d ;; esac", "", "case x in a) b |;; c) d |;; esac"},
 	} {
 		facts := ParseBashScript(tc.script)
 		var ranges []byteRange

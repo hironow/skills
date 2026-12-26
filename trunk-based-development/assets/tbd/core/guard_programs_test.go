@@ -44,6 +44,9 @@ func TestDecideGuardReadsTheShellCodeThatAProgramRuns(t *testing.T) {
 		{`git ls-files | parallel wc -l`, DecisionAllow},
 		{`git ls-files '*.go' | parallel gofmt -w`, DecisionAllow},
 		{`parallel 'gofmt -w {}' ::: a.go b.go`, DecisionAllow},
+
+		{`./run 'git worktree add ../x'`, DecisionBlock},
+		{`./run 'git worktree add --detach ../x'`, DecisionAllow},
 	})
 }
 

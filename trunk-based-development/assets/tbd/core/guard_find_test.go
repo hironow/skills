@@ -167,6 +167,8 @@ func TestDecideGuardKnowsWhatFdReaches(t *testing.T) {
 		{`fd -H -e md -x sed -i s/a/b/`, DecisionAllow},
 		{`fd . .githooks -x cat`, DecisionAllow},
 		{`fd -H pre-push`, DecisionAllow},
+
+		{`fd a "$d" -x cat; ls .githooks`, DecisionAllow},
 	})
 }
 
@@ -200,6 +202,12 @@ func TestDecideGuardKnowsRareTestsOfFind(t *testing.T) {
 		{"find . -path ./.git -prune -o -path ./.githooks -a -prune -o -name 'pre-*' -delete", DecisionAllow},
 		{"find . -path ./.githooks -a -prune -o -path ./.git -prune -o -name 'pre-*' -delete", DecisionAllow},
 		{"find . -maxdepth 1 -name pre-push -delete", DecisionAllow},
+
+		{`find . -iregex '.*/PRE-PUSH' -delete`, DecisionAsk},
+		{`find . -regex '.*/PRE-PUSH' -delete`, DecisionAllow},
+		{`find / -path '/repo/.githooks/*' -delete`, DecisionAsk},
+		{`cd "$d"; find . -name '*.go' -delete; ls .githooks`, DecisionAsk},
+		{`cd "$d"; find /tmp -name '*.go' -delete; ls .githooks`, DecisionAllow},
 	})
 }
 

@@ -49,6 +49,9 @@ func TestDecideGuardKnowsTheFilesThatProgramsWrite(t *testing.T) {
 		{`shfmt -d .githooks/pre-push`, DecisionAllow},
 		{`shellcheck .githooks/pre-push`, DecisionAllow},
 		{`bash .tbd/bin/tbd land`, DecisionAllow},
+
+		{`wget https://x.test/.githooks`, DecisionAsk},
+		{`wget "https://x.test/$f"; ls .githooks`, DecisionAllow},
 	})
 }
 

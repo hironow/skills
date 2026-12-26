@@ -230,6 +230,8 @@ func TestDecideGuardLetsOtherCodeReadAGuardRailAndWriteElsewhere(t *testing.T) {
 		{`python3 -c 'import shutil; shutil.copy("a", ".githooks/pre-push")'`, DecisionAsk},
 		{`python3 -c 'os.truncate(open(".githooks/pre-push").fileno(), 0)'`, DecisionAsk},
 		{`python3 -c 'f = open(".githooks/pre-push"); os.remove(f.name)'`, DecisionAsk},
+
+		{`lua -e 'print("the system (x)"); print(".githooks/pre-push")'`, DecisionAllow},
 	})
 }
 

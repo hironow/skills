@@ -81,6 +81,8 @@ func TestDecideGuardSkipsComments(t *testing.T) {
 		{`echo \# ; git merge x`, DecisionBlock},
 		{`echo a#b; git merge x`, DecisionBlock},
 		{"bash <<'EOF'\n# x\ngit merge x\nEOF", DecisionBlock},
+
+		{"rm \"$x\" # a\nls .githooks", DecisionAsk},
 	})
 }
 

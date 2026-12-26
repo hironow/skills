@@ -18,6 +18,10 @@ func TestDecideGuardJudgesTheReadablePartsOfAScript(t *testing.T) {
 		{"fi", DecisionAllow},
 		{"print ${(f)x}\nrm -r docs", DecisionAllow},
 		{"if rm -r docs; then", DecisionAllow},
+
+		{")\ngh pr new --fill", DecisionBlock},
+		{")\n)\ngh pr new --fill", DecisionBlock},
+		{`gh pr new --fill; echo ${(k)x}`, DecisionBlock},
 	})
 }
 
@@ -66,5 +70,9 @@ func TestDecideGuardReadsAScriptThatTheCommandWrites(t *testing.T) {
 		{`echo a > /tmp/a.md; cat /tmp/a.md`, DecisionAllow},
 		{`echo x > /tmp/f; f=$(cat /tmp/f); git push origin "$f"`, DecisionAllow},
 		{`echo 'bash /tmp/a.sh' > /tmp/a.sh; bash /tmp/a.sh`, DecisionAllow},
+
+		{"cat > a <<'E'\n#!/bin/sh\nrm .githook[s]/pre-push\nE\n./a", DecisionAsk},
+		{"cat > a <<'E'\n#!/usr/bin/python3\nrm .githook[s]/pre-push\nE\n./a", DecisionAllow},
+		{"x=$(cat f); y=.githooks; cat > a.sh <<E\n$x b\nE\nsh a.sh", DecisionAsk},
 	})
 }

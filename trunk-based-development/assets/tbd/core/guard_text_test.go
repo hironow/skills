@@ -220,5 +220,9 @@ func TestDecideGuardFollowsTextThroughRareCommands(t *testing.T) {
 		{`test "$(echo 'git merge x')" = x; ./x`, DecisionAllow},
 		{`printf -v x 'git merge x'; ls`, DecisionAllow},
 		{`set -- 'git merge x'; ls`, DecisionAllow},
+
+		{`echo 'git merge x' > a.md; echo a.md > a.md; ./run`, DecisionAllow},
+		{`sed 's/x/git merge x/' a.sh; sh a.sh`, DecisionAllow},
+		{`sed '/foo/ s/x/git merge x/' a.txt; go test ./...`, DecisionAllow},
 	})
 }

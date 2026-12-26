@@ -117,6 +117,16 @@ func TestDecideGuardKnowsWhatRareListsHold(t *testing.T) {
 		{`echo '../.githooks/pre-push' | { rm "docs/$(> /tmp/a)"; }`, DecisionAllow},
 		{"ls .githook? | grep x | xargs rm", DecisionAllow},
 		{"git diff --name-only . -- docs | xargs rm", DecisionAllow},
+
+		{`git ls-files | grep -E '(docs|.githooks)' | xargs rm`, DecisionAsk},
+		{`git ls-files | grep -i GITHOOKS | xargs rm`, DecisionAsk},
+		{`echo a | grep -rl x | xargs rm`, DecisionAsk},
+		{`cd $(ls d*); rm a; ls .githooks`, DecisionAsk},
+		{`git ls-files | grep '(docs|.githooks)' | xargs rm`, DecisionAllow},
+		{`git ls-files | grep GITHOOKS | xargs rm`, DecisionAllow},
+		{`git ls-files .git | xargs rm`, DecisionAllow},
+		{`ls -d d* | xargs rm -r`, DecisionAllow},
+		{`rm -r $(ls .)`, DecisionAllow},
 	})
 }
 

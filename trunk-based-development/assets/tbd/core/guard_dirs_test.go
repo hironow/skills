@@ -27,6 +27,7 @@ func TestDecideGuardKnowsThatADirectoryCanBeMissing(t *testing.T) {
 		{`cd .githooks; for d in /none /tmp; do cd $d || rm pre-push; done`, DecisionAsk},
 		{`cd .githooks; cd /none; true && rm pre-push`, DecisionAsk},
 		{`pushd /none; cd .githooks; popd; rm pre-push`, DecisionAsk},
+		{`cd /none; pushd "$x"; popd; rm a; ls .githooks`, DecisionAllow},
 		{`pushd .githooks; pushd /none; cd /tmp; popd; rm pre-push`, DecisionAsk},
 		{`pushd .githooks; pushd /none; popd; pushd; rm pre-push`, DecisionAsk},
 		{`cd .githooks; cd /none || true; rm pre-push`, DecisionAsk},
@@ -145,6 +146,10 @@ func TestDecideGuardFollowsPushdAndPopd(t *testing.T) {
 		{`popd; rm x; ls .githooks`, DecisionAsk},
 		{`cd .githooks; pushd /tmp; pushd /; dirs -c; popd; rm pre-push`, DecisionAsk},
 		{`cd .githooks; pushd /tmp; popd; cd -; cd -; rm pre-push`, DecisionAsk},
+
+		{`cd .githooks; popd /tmp; rm pre-push`, DecisionAsk},
+		{`pushd "$x"; popd; cd -; rm a; ls .githooks`, DecisionAsk},
+		{`pushd docs; popd; cd -; rm a; ls .githooks`, DecisionAllow},
 	})
 }
 
@@ -159,6 +164,9 @@ func TestDecideGuardKnowsRarePlaces(t *testing.T) {
 		{"ls docs | { xargs rm; } < a; ls .githooks", DecisionAsk},
 
 		{"x=; { echo a; } > $x", DecisionAllow},
+
+		{`cd "$x"; cd docs; rm a; ls .githooks`, DecisionAsk},
+		{`cd "$x"; cd /tmp; rm a; ls .githooks`, DecisionAllow},
 	})
 }
 
