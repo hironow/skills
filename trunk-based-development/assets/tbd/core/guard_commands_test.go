@@ -233,8 +233,9 @@ func numberedWords(n int) string {
 // maxWorkBytes is about what the guard allocates in half a second.
 const maxWorkBytes = 300 << 20
 
-// maxWorkTime is far above what a script may take, so that a busy computer
-// does not fail the test.
+// maxWorkTime is far above what a script may take, so that a slow computer
+// does not fail the test. It is a time of the processor: on a busy computer,
+// the clock runs on while the test waits.
 const maxWorkTime = 5 * time.Second
 
 // checkWork reports a function that does too much work for one command: what it
@@ -243,9 +244,9 @@ func checkWork(t *testing.T, name string, work func()) {
 	t.Helper()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	start := time.Now()
+	start := cpuTime(t)
 	work()
-	took := time.Since(start)
+	took := cpuTime(t) - start
 	runtime.ReadMemStats(&after)
 	size := after.TotalAlloc - before.TotalAlloc
 	t.Logf("%s: %d MB, %d ms", name, size>>20, took.Milliseconds())
