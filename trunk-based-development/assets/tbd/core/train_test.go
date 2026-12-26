@@ -264,7 +264,7 @@ func TestTheOldNumberGoesWhenAReturnedChangeComesBackWithANewOne(t *testing.T) {
 		"an older tbd returned it":                                    {unknown, "b@7", "w", "1 new", "変更 2: queue に出した"},
 		"the other one is in the queue":                               {withPatch(trainOf(""), "a@7"), "b@7", "w", "c1 new", "変更 2: queue に出した"},
 		"the other one is in the queue with a new base":               {withPatch(restacked(trainOf("")), "a@7"), "b@7", "w", "n1 new", "変更 2: queue に出した"},
-		"the other one is about to be submitted":                      {joined(NewLine(), "a@7"), "b@7", "w", "1 new", "変更 2: queue に出した"},
+		"the other one is about to be submitted":                      {untitled(joined(NewLine(), "a@7").Lend(1, start)), "b@7", "w", "1 new", "変更 2: queue に出した"},
 		"another terminal died before it submitted it":                {joined(returnedAll("a@7"), "b@7"), "b@7", "w", "new", "変更 1: 変更 2 として出し直した。変更 2: queue に出した"},
 		"another terminal died, and now its messages changed as well": {joined(returnedAll("a@7"), "b@7"), "b@7", "v", "1 new", "変更 2: queue に出した"},
 	} {
@@ -284,6 +284,52 @@ func withPatch(line Line, patch string) Line {
 	line = untitled(line)
 	line.Changes[0].Patch = patch
 	return line
+}
+
+func TestAChangeThatNeverGotIntoTheQueueGoesWhenTheNextOneComes(t *testing.T) {
+	t.Parallel()
+	waiting, _, _ := trainOf("").Join("p2", "w", nil, start)
+	lent := waiting.Lend(2, start)
+	for name, tc := range map[string]struct {
+		line Line
+		at   int64
+		want string
+	}{
+		"its terminal has the lease":                 {lent, start + leaseTime - 1, "c1 2 3"},
+		"its lease is over":                          {lent, start + leaseTime, "c1 3"},
+		"the lease is that of another change":        {lent.Lend(1, start), start, "c1 3"},
+		"nobody has the lease":                       {waiting, start, "c1 3"},
+		"a job returned it before it came once more": {returnedAll("p1").Lend(1, start), start + leaseTime, "1 2"},
+	} {
+		if after, _, _ := tc.line.Join("p3", "w", nil, tc.at); placesOf(after) != tc.want {
+			t.Errorf("%s: the line is %q, want %q", name, placesOf(after), tc.want)
+		}
+	}
+}
+
+func TestTakeBack(t *testing.T) {
+	t.Parallel()
+	waiting, _, _ := trainOf("").Join("p2", "w", nil, start)
+	for name, tc := range map[string]struct {
+		line   Line
+		number int
+		want   string
+		leased bool
+	}{
+		"the remote refused its commit":          {waiting.Lend(2, start), 2, "c1", false},
+		"a job returned it before":               {returnedAll("p1").Lend(1, start), 1, "1", false},
+		"another terminal brought its commit":    {trainOf("").Lend(2, start), 1, "c1", true},
+		"somebody else took the lease meanwhile": {waiting.Lend(3, start), 2, "c1", true},
+	} {
+		before := slices.Clone(tc.line.Changes)
+		after := tc.line.TakeBack(tc.number)
+		if leased := after.Lease != nil; placesOf(after) != tc.want || leased != tc.leased {
+			t.Errorf("%s: the line is %q, leased %v, want %q, %v", name, placesOf(after), leased, tc.want, tc.leased)
+		}
+		if !reflect.DeepEqual(before, tc.line.Changes) {
+			t.Errorf("%s: it changed its input to %+v", name, tc.line.Changes)
+		}
+	}
 }
 
 func TestRenumbered(t *testing.T) {

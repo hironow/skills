@@ -190,8 +190,8 @@ func makeSubmissionGH(t *testing.T) submissionGH {
 	made, now := newQueueLandRepo(t), time.Now().Unix()
 	if err := updateLine(made.dir, "queue/", func(l core.Line) core.Line {
 		l, _, _ = l.Join("one", "", nil, now)
-		l, _, _ = l.Join("two", "", nil, now)
-		return l.Stack(1, core.Submission{SHA: made.verified, Base: made.base})
+		l, _, _ = l.Stack(1, core.Submission{SHA: made.verified, Base: made.base}).Join("two", "", nil, now)
+		return l
 	}); err != nil {
 		t.Fatal(err)
 	}

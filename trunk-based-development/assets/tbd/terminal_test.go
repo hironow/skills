@@ -258,13 +258,36 @@ func TestSubmit(t *testing.T) {
 
 func TestTheRemoteRefusesOnlyTheBranchOfTheChange(t *testing.T) {
 	t.Parallel()
-	tt := newTrainTerminal(t, newSubmissionGH(t), "mine.txt")
-	writeFile(t, filepath.Join(tt.bare, "hooks/update"), "#!/bin/sh\ncase \"$1\" in refs/heads/queue/1-*) echo x >> tried; echo 'no right to write' >&2; exit 1 ;; esac\n", 0o755)
-	if _, err := tt.enterOnce(t); !errors.Is(err, errExit(core.ExitViolation)) || !strings.Contains(tt.errOut.String(), "no right to write") {
-		t.Errorf("err = %v, want the refusal of the remote in\n%s", err, tt.errOut)
-	}
-	if tried, err := os.ReadFile(filepath.Join(tt.bare, "tried")); err != nil || string(tried) != "x\n" {
-		t.Errorf("tried to push the branch %d times, want once (%v)", len(tried)/2, err)
+	gh := newSubmissionGH(t)
+	const refuseBranch = "#!/bin/sh\ncase \"$1\" in refs/heads/queue/1-*) echo x >> tried; echo 'no right to write' >&2; exit 1 ;; esac\n"
+	for _, tc := range []struct {
+		name, hook string
+		// left is how many changes stay in the line.
+		left int
+		says string
+	}{
+		{"the line forgets the change", refuseBranch, 0, ""},
+		{"the line cannot be written any more", refuseBranch + "[ ! -e tried ]\n", 1, "変更 1 を queue に出せなかったことを、列に書けなかった"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tt := newTrainTerminal(t, gh, "mine.txt")
+			writeFile(t, filepath.Join(tt.bare, "hooks/update"), tc.hook, 0o755)
+			if _, err := tt.enterOnce(t); !errors.Is(err, errExit(core.ExitViolation)) {
+				t.Errorf("err = %v, want the refusal of the remote", err)
+			}
+			for _, says := range []string{"no right to write", tc.says} {
+				if !strings.Contains(tt.errOut.String(), says) {
+					t.Errorf("no %q in\n%s", says, tt.errOut)
+				}
+			}
+			if tried, err := os.ReadFile(filepath.Join(tt.bare, "tried")); err != nil || string(tried) != "x\n" {
+				t.Errorf("tried to push the branch %d times, want once (%v)", len(tried)/2, err)
+			}
+			if line := tt.state(t).line; len(line.Changes) != tc.left || (line.Lease != nil) != (tc.left != 0) {
+				t.Errorf("the line is %+v, want %d changes", line, tc.left)
+			}
+		})
 	}
 }
 

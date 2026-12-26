@@ -32,7 +32,7 @@ func TestATerminalPushesOnlyBranches(t *testing.T) {
 func TestTheLineHasNoFiles(t *testing.T) {
 	t.Parallel()
 	repo, bare := newLineRepo(t)
-	if err := updateLine(repo, "queue/", joinAt("a")); err != nil {
+	if err := updateLine(repo, "queue/", submitAt("a")); err != nil {
 		t.Fatal(err)
 	}
 	if files := runGitOut(t, bare, "ls-tree", "-r", testLineRef); files != "" {
@@ -43,7 +43,7 @@ func TestTheLineHasNoFiles(t *testing.T) {
 // writeOldLine leaves a line with one change where tbd 0.1.0-rc.4 keeps it.
 func writeOldLine(t *testing.T, repo string) (commit string) {
 	t.Helper()
-	commit, err := commitLine(repo, "", joinAt("old")(core.NewLine()))
+	commit, err := commitLine(repo, "", submitAt("old")(core.NewLine()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestTheFirstWriteMovesTheLineToItsBranch(t *testing.T) {
 	other := filepath.Join(t.TempDir(), "other")
 	runGitOut(t, "", "clone", "--quiet", bare, other)
 	for _, patch := range []string{"a", "b"} {
-		if err := updateLine(other, "queue/", joinAt(patch)); err != nil {
+		if err := updateLine(other, "queue/", submitAt(patch)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestAFreezeThatAnOlderVersionWritesLater(t *testing.T) {
 	t.Parallel()
 	repo, _ := newLineRepo(t)
 	old := writeOldLine(t, repo)
-	if err := updateLine(repo, "queue/", joinAt("a")); err != nil {
+	if err := updateLine(repo, "queue/", submitAt("a")); err != nil {
 		t.Fatal(err)
 	}
 	line, err := showLine(repo, old, core.OldLineRef)

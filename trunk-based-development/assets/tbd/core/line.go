@@ -100,6 +100,16 @@ func (l Line) Lend(number int, now int64) Line {
 	return l.sayOf(number, "これから queue に出す")
 }
 
+// TakeBack ends the lease of a change that the remote did not let into the queue, and forgets the change. One that a job returned before
+// stays returned.
+func (l Line) TakeBack(number int) Line {
+	if l.Lease != nil && l.Lease.Number == number {
+		l.Lease = nil
+	}
+	l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.Number == number && c.isUnsent() })
+	return l.sayOf(number, "queue に出せなかった")
+}
+
 // IsLeased reports whether a change other than number has the lease.
 func (l Line) IsLeased(number int, now int64) bool {
 	return l.Lease != nil && l.Lease.Number != number && l.Lease.holds(now)
@@ -107,6 +117,18 @@ func (l Line) IsLeased(number int, now int64) bool {
 
 // holds reports whether the lease is not over. A time in the future comes from a wrong clock.
 func (l Lease) holds(now int64) bool { return l.Since <= now && now < l.Since+leaseTime }
+
+// isUnsent reports whether c got a number, and then no commit of it got into the queue.
+func (c LineChange) isUnsent() bool { return c.SHA == "" && c.Reason == "" }
+
+// isAbandoned reports whether nobody brings c into the queue any more: its terminal died in the middle of that, or a job returned it long
+// ago. A terminal that waits for its turn needs no number before that.
+func (l Line) isAbandoned(c LineChange, now int64) bool {
+	if c.isUnsent() {
+		return l.Lease == nil || l.Lease.Number != c.Number || !l.Lease.holds(now)
+	}
+	return c.SHA == "" && now >= c.Since+forgetAfter
+}
 
 func (l Line) CheckVersion() error {
 	if l.Version != LineVersion {

@@ -31,10 +31,10 @@ func newLineRepo(t *testing.T) (repo, bare string) {
 	return repo, runGitOut(t, repo, "remote", "get-url", "origin")
 }
 
-func joinAt(patch string) func(core.Line) core.Line {
+func submitAt(patch string) func(core.Line) core.Line {
 	return func(l core.Line) core.Line {
-		l, _, _ = l.Join(patch, "w", nil, 1000)
-		return l
+		l, c, _ := l.Join(patch, "w", nil, 1000)
+		return l.Stack(c.Number, core.Submission{SHA: patch})
 	}
 }
 
@@ -49,7 +49,7 @@ func patchesOf(l core.Line) []string {
 func TestTheCommitOfTheLineHasATitle(t *testing.T) {
 	t.Parallel()
 	repo, bare := newLineRepo(t)
-	if err := updateLine(repo, "queue/", func(l core.Line) core.Line { return joinAt("a")(l).Lend(1, 5) }); err != nil {
+	if err := updateLine(repo, "queue/", func(l core.Line) core.Line { l, _, _ = l.Join("a", "w", nil, 1000); return l.Lend(1, 5) }); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := runGitOut(t, bare, "log", "-1", "--format=%s", testLineRef), "変更 1: これから queue に出す"; got != want {
@@ -82,16 +82,16 @@ func TestReadLineBeforeAnybodyWroteIt(t *testing.T) {
 func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 	t.Parallel()
 	repo, bare := newLineRepo(t)
-	if err := updateLine(repo, "queue/", joinAt("first")); err != nil {
+	if err := updateLine(repo, "queue/", submitAt("first")); err != nil {
 		t.Fatal(err)
 	}
 	// Each writer needs one git process at its moment: the commits of the others are there before.
 	const others = 6
 	want, commits := []string{"first"}, []string{runGitOut(t, bare, "rev-parse", testLineRef)}
-	line := joinAt("first")(core.NewLine())
+	line := submitAt("first")(core.NewLine())
 	for i := range others {
 		want = append(want, "other "+strconv.Itoa(i+1))
-		line = joinAt(want[i+1])(line)
+		line = submitAt(want[i+1])(line)
 		commit, err := commitLine(bare, commits[i], line)
 		if err != nil {
 			t.Fatal(err)
@@ -103,7 +103,7 @@ func TestUpdateLineKeepsWhatOtherWritersWroteMeanwhile(t *testing.T) {
 		if calls++; calls <= others {
 			runGitOut(t, bare, "update-ref", testLineRef, commits[calls], commits[calls-1])
 		}
-		return joinAt("second")(l)
+		return submitAt("second")(l)
 	})
 	if err != nil || calls != others+1 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
@@ -138,7 +138,7 @@ func TestUpdateLineReportsAPushThatIsNotARace(t *testing.T) {
 	calls := 0
 	err := updateLine(repo, "queue/", func(l core.Line) core.Line {
 		calls++
-		return joinAt("a")(l)
+		return submitAt("a")(l)
 	})
 	if err == nil || !strings.Contains(err.Error(), "no right to write") || calls != 1 {
 		t.Fatalf("calls = %d, err = %v", calls, err)

@@ -21,6 +21,7 @@ func TestTheTitleTellsWhatHappened(t *testing.T) {
 	}{
 		"nothing happened":         {NewLine(), ""},
 		"about to be submitted":    {waiting.Lend(1, start), "変更 1: これから queue に出す"},
+		"refused by the remote":    {waiting.TakeBack(1), "変更 1: queue に出せなかった"},
 		"submitted":                {waiting.Stack(1, Submission{SHA: "c1", Base: "trunk"}), "変更 1: queue に出した"},
 		"passed":                   {checked(ResultPassed), "変更 1: 検査に通った"},
 		"failed":                   {checked(ResultFailed), "変更 1: 検査に落ちた"},

@@ -19,8 +19,9 @@ const (
 	StateNeedsPerson State = "needs-person"
 	StateReturned    State = "returned"
 
-	StateLanded    State = "landed"
-	StateRejected  State = "rejected"
+	StateLanded   State = "landed"
+	StateRejected State = "rejected"
+	// StateWithdrawn is also that of a change whose commit never got into the queue.
 	StateWithdrawn State = "withdrawn"
 	// StateUnknown means that the clone lacks the history that tells whether the change landed.
 	StateUnknown State = "unknown"
@@ -66,7 +67,8 @@ func (l Line) Status(c LineChange, trunk string) ChangeStatus {
 	case c.SHA == "" && c.Reason != "":
 		return c.status(StateReturned, fmt.Sprintf("出した人に差し戻した（%s）。もう一度 tbd land を実行する。済んだ変更か、やめる変更なら、tbd withdraw %d で消す", c.WhyReturned(), c.Number))
 	case c.SHA == "":
-		return c.status(StateWaiting, "queue に出る順番を待っている")
+		// A terminal that waits for its turn does not write that into the line.
+		return c.status(StateWaiting, "queue に出す途中。何分もこのままなら、出した端末が止まっている。入れるなら、もう一度 tbd land を実行する")
 	case c.Result == ResultAsked:
 		s := c.status(StateNeedsPerson, "人の承認を待つ。依頼は、コミットが指す issue にある")
 		s.AwaitingApproval = c.AwaitingApproval
@@ -126,7 +128,9 @@ func (l Line) Ended(c LineChange, past []Line, onTrunk, shallow bool, reverts Re
 		return c.status(StateRejected, c.whyFailed()+"。trunk には入っていない。run は、コミットへのコメントか、Actions の tbd-queue で見る。直して、もう一度 tbd land を実行する")
 	case c.SHA == "" && c.Reason != "":
 		return c.status(StateReturned, "出した人に差し戻した（"+c.WhyReturned()+"）後、"+l.afterReturn(c, past))
-	case c.SHA != "" && shallow:
+	case c.SHA == "":
+		return c.status(StateWithdrawn, "queue に出ないまま、列から外れた。入れるなら、もう一度 tbd land を実行する")
+	case shallow:
 		return c.status(StateUnknown, "この clone は履歴が浅いので、trunk に入ったか分からない。git fetch --unshallow の後にもう一度見る")
 	default:
 		return c.status(StateWithdrawn, "取り下げられた")

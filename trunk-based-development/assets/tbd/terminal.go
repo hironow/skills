@@ -164,6 +164,9 @@ func (t terminal) push(state lineState, line core.Line, number int, s core.Submi
 	output, err := pushMove(t.root, t.cfg.QueuePrefix, state, line, s.SHA+":refs/heads/"+t.branchOf(sub))
 	if errors.Is(err, errPushRefused) {
 		reportFailedPush(output, err, t.stderr)
+		if err := updateLine(t.root, t.cfg.QueuePrefix, func(line core.Line) core.Line { return line.TakeBack(number) }); err != nil {
+			fmt.Fprintf(t.stderr, "! TBD: 変更 %d を queue に出せなかったことを、列に書けなかった: %v\n", number, err)
+		}
 		return sub, "", errExit(core.ExitViolation)
 	}
 	return sub, "", err

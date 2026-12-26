@@ -28,7 +28,7 @@ func TestStatusOfAChangeInTheLine(t *testing.T) {
 		want   State
 		says   string
 	}{
-		"no terminal submitted it yet":    {waiting, 2, StateWaiting, "順番を待っている"},
+		"no terminal submitted it yet":    {waiting, 2, StateWaiting, "queue に出す途中"},
 		"it is being checked":             {trainOf(""), 1, StateChecking, "検査中"},
 		"it is being checked again":       {restacked(trainOf("")), 1, StateChecking, "trunk が先に進んだ"},
 		"it passed behind another one":    {trainOf("", ResultPassed), 2, StatePassed, "先に出した変更 1"},
@@ -93,15 +93,15 @@ func TestStatusOfAChangeThatLeftTheLine(t *testing.T) {
 		want             State
 		says             string
 	}{
-		"it landed":                               {LineChange{SHA: "c1", Result: ResultPassed}, true, true, StateLanded, "trunk に入った"},
-		"it failed":                               {LineChange{SHA: "c1", Result: ResultFailed}, false, true, StateRejected, "trunk には入っていない"},
-		"it failed, and its author has to act":    {LineChange{SHA: "c1", Result: ResultFailed}, false, true, StateRejected, "直して、もう一度 tbd land を実行する"},
-		"a later commit undid it":                 {LineChange{SHA: "c1c1c1c1", Result: ResultPassed}, true, true, StateLanded, "（revert: 5e5e5e5）"},
-		"somebody withdrew it after it failed":    {LineChange{SHA: "c1", Result: ResultFailed, Withdrawn: true}, false, true, StateWithdrawn, "取り下げた"},
-		"somebody deleted its branch":             {LineChange{SHA: "c1", Result: ResultPassed}, false, false, StateWithdrawn, "取り下げられた"},
-		"its commit may be older than the clone":  {LineChange{SHA: "c1", Result: ResultPassed}, false, true, StateUnknown, "git fetch --unshallow"},
-		"its author did not submit it again":      {LineChange{Reason: ReasonConflictTrunk}, false, true, StateReturned, "取り下げられたか、30 日たったので"},
-		"its author gave up before it was queued": {LineChange{}, false, true, StateWithdrawn, "取り下げられた"},
+		"it landed":                              {LineChange{SHA: "c1", Result: ResultPassed}, true, true, StateLanded, "trunk に入った"},
+		"it failed":                              {LineChange{SHA: "c1", Result: ResultFailed}, false, true, StateRejected, "trunk には入っていない"},
+		"it failed, and its author has to act":   {LineChange{SHA: "c1", Result: ResultFailed}, false, true, StateRejected, "直して、もう一度 tbd land を実行する"},
+		"a later commit undid it":                {LineChange{SHA: "c1c1c1c1", Result: ResultPassed}, true, true, StateLanded, "（revert: 5e5e5e5）"},
+		"somebody withdrew it after it failed":   {LineChange{SHA: "c1", Result: ResultFailed, Withdrawn: true}, false, true, StateWithdrawn, "取り下げた"},
+		"somebody deleted its branch":            {LineChange{SHA: "c1", Result: ResultPassed}, false, false, StateWithdrawn, "取り下げられた"},
+		"its commit may be older than the clone": {LineChange{SHA: "c1", Result: ResultPassed}, false, true, StateUnknown, "git fetch --unshallow"},
+		"its author did not submit it again":     {LineChange{Reason: ReasonConflictTrunk}, false, true, StateReturned, "取り下げられたか、30 日たったので"},
+		"its commit never got into the queue":    {LineChange{}, false, true, StateWithdrawn, "queue に出ないまま、列から外れた。入れるなら、もう一度 tbd land を実行する"},
 	} {
 		if got := NewLine().Ended(tc.last, nil, tc.onTrunk, tc.shallow, undone); got.State != tc.want || !strings.Contains(got.Says, tc.says) {
 			t.Errorf("%s: %+v, want %s that says %q", name, got, tc.want, tc.says)

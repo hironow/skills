@@ -131,7 +131,7 @@ func (l Line) Join(patch, wording string, queued []string, now int64) (Line, Lin
 	}
 	switch {
 	case i < 0:
-		l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return c.SHA == "" && now >= c.Since+forgetAfter })
+		l.Changes = slices.DeleteFunc(slices.Clone(l.Changes), func(c LineChange) bool { return l.isAbandoned(c, now) })
 		c := LineChange{Number: l.Next, Patch: patch, Since: now}
 		l.Changes = append(l.Changes, c)
 		l.Next++
