@@ -25,13 +25,22 @@ type process struct {
 var sharedDir string
 
 // TestMain tells git to leave out the sample hooks and the upkeep of repositories that live for seconds: starting a git process
-// takes about a tenth of a second on Windows, and the tests start thousands.
+// takes about a tenth of a second on Windows, and the tests start thousands. It also hides the job that runs the tests, because tbd
+// reads the variables of its job: a test would fail only in the second attempt of a run.
 func TestMain(m *testing.M) {
 	playFakeGH()
 	if os.Getenv(actAsTBD) != "" {
 		main()
 	}
 	os.Exit(func() int {
+		for _, v := range os.Environ() {
+			if name, _, _ := strings.Cut(v, "="); strings.HasPrefix(name, "GITHUB_") {
+				if err := os.Unsetenv(name); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					return 1
+				}
+			}
+		}
 		dir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "tbd-test-")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -58,6 +67,14 @@ func TestMain(m *testing.M) {
 		}
 		return m.Run()
 	}())
+}
+
+func TestTheJobThatRunsTheTestsDoesNotReachThem(t *testing.T) {
+	for _, v := range os.Environ() {
+		if strings.HasPrefix(v, "GITHUB_") {
+			t.Errorf("the tests see %s", v)
+		}
+	}
 }
 
 func (p process) tbd(t *testing.T, args ...string) (code int, out, errOut string) {
