@@ -501,6 +501,7 @@ func TestReleaseAndPrePushRejectAgentOverride(t *testing.T) {
 }
 
 func TestInitUsesTheCheckoutOfTheLock(t *testing.T) {
+	t.Parallel()
 	files, err := ownTemplates(t.TempDir(), upgradeSettings)
 	if err != nil {
 		t.Fatal(err)

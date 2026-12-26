@@ -82,6 +82,7 @@ func runGit(t *testing.T, dir string, args ...string) {
 }
 
 func TestGuardCasesFile(t *testing.T) {
+	t.Parallel()
 	_, dev := setupGuardRepo(t)
 	casesPath := filepath.Join("..", "..", "..", "evals", "trunk-based-development", "tests", "guard-cases.txt")
 	if _, err := os.Stat(filepath.Join("..", "..", "..", "evals")); os.IsNotExist(err) {
@@ -127,6 +128,7 @@ func TestGuardCasesFile(t *testing.T) {
 }
 
 func TestGuardLongInputs(t *testing.T) {
+	t.Parallel()
 	_, dev := setupGuardRepo(t)
 	long := strings.Repeat("a", 17000)
 	longer := strings.Repeat("a", 70000)
@@ -150,6 +152,7 @@ func TestGuardLongInputs(t *testing.T) {
 }
 
 func TestGuardWorkingDirectories(t *testing.T) {
+	t.Parallel()
 	_, dev := setupGuardRepo(t)
 	cases := []struct {
 		dir  string
@@ -195,6 +198,7 @@ func TestGuardWorkingDirectories(t *testing.T) {
 }
 
 func TestGuardNestedDotGit(t *testing.T) {
+	t.Parallel()
 	root, dev := setupGuardRepo(t)
 	for _, rel := range []string{".githooks/.git", ".tbd/.git", ".github/.git", ".claude/.git"} {
 		if err := os.MkdirAll(filepath.Join(dev, rel), 0o755); err != nil {
@@ -242,6 +246,7 @@ func manyNames(n int) []string {
 }
 
 func TestGuardRemoteOnlyBranch(t *testing.T) {
+	t.Parallel()
 	root, dev := setupGuardRepo(t)
 	runGit(t, dev, "update-ref", "refs/remotes/origin/feat", "HEAD")
 	plain := filepath.Join(root, "plain")
@@ -291,6 +296,7 @@ func TestGuardRemoteOnlyBranch(t *testing.T) {
 }
 
 func TestGuardMCPAndCheckpoints(t *testing.T) {
+	t.Parallel()
 	_, dev := setupGuardRepo(t)
 	mcpCases := []struct {
 		want  string
@@ -338,6 +344,7 @@ func TestGuardMCPAndCheckpoints(t *testing.T) {
 }
 
 func TestGuardParamExpSubstitutions(t *testing.T) {
+	t.Parallel()
 	_, dev := setupGuardRepo(t)
 	cases := []struct{ want, body string }{
 		{"ask", `echo \"$(basename ${f:=$(rm .githooks/x)})\"`},
@@ -353,6 +360,7 @@ func TestGuardParamExpSubstitutions(t *testing.T) {
 }
 
 func TestGuardNULBytes(t *testing.T) {
+	t.Parallel()
 	_, dev := setupGuardRepo(t)
 	cases := []struct {
 		want  string

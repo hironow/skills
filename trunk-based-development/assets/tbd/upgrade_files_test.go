@@ -29,6 +29,7 @@ func newUpgradeTarget(t *testing.T, files map[string]string) string {
 }
 
 func TestReadUpgradeTargetReadsWhatHeadHas(t *testing.T) {
+	t.Parallel()
 	repo := newUpgradeTarget(t, map[string]string{core.LockPath: "one\ntwo\n", ".github/workflows/a.yaml": "a\n", "app.txt": "app\n", ".tbd/dev/tbd": "x"})
 	runGitOut(t, repo, "config", "core.autocrlf", "true")
 	if err := os.Remove(filepath.Join(repo, ".tbd", "tbd.lock")); err != nil {
@@ -45,6 +46,7 @@ func TestReadUpgradeTargetReadsWhatHeadHas(t *testing.T) {
 }
 
 func TestReadUpgradeTargetRefusesUncommittedWork(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(repo string){
 		"an edited file": func(repo string) { writeFile(t, filepath.Join(repo, "app.txt"), "edited\n", 0o644) },
 		"an unknown file that the configuration hides": func(repo string) {
@@ -63,6 +65,7 @@ func TestReadUpgradeTargetRefusesUncommittedWork(t *testing.T) {
 }
 
 func TestWriteUpgradeKeepsWhatNeedsAPerson(t *testing.T) {
+	t.Parallel()
 	const text = "first\n1\n2\n3\n4\nlast\n"
 	file := func(from, to string) core.TreeFile {
 		return core.TreeFile{Data: []byte(strings.Replace(text, from, to, 1)), Mode: "100644"}

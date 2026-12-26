@@ -147,6 +147,7 @@ func (w *upgradeWorld) wants(code, got int, texts ...string) {
 }
 
 func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
+	t.Parallel()
 	w := newUpgradeWorld(t)
 	head := headOf(t, w.repo)
 	w.wants(core.ExitOK, w.upgrade(), "1.0.0 → dev", "+# my own line", "合わせ込み 1 件", "1 つの commit", "tbd land")
@@ -165,6 +166,7 @@ func TestUpgradeChangesLockAndPartsTogether(t *testing.T) {
 }
 
 func TestUpgradeMovesEveryCheckout(t *testing.T) {
+	t.Parallel()
 	w := newUpgradeWorld(t)
 	audit := core.WorkflowsDir + "tbd-audit.yaml"
 	ahead := strings.Repeat("e", 40)
@@ -194,6 +196,7 @@ func TestUpgradeMovesEveryCheckout(t *testing.T) {
 }
 
 func TestUpgradeLeavesConflictsToAPerson(t *testing.T) {
+	t.Parallel()
 	w := newUpgradeWorld(t)
 	w.write(guardWorkflow, strings.Replace(w.read(guardWorkflow), "# an old line", "# mine", 1))
 	w.commit()
@@ -207,6 +210,7 @@ func TestUpgradeLeavesConflictsToAPerson(t *testing.T) {
 }
 
 func TestUpgradeReportsDrift(t *testing.T) {
+	t.Parallel()
 	w := newUpgradeWorld(t)
 	w.write(".tbd/bin/unknown", "x\n")
 	w.commit()
@@ -214,6 +218,7 @@ func TestUpgradeReportsDrift(t *testing.T) {
 }
 
 func TestUpgradeOnWindowsNamesTheExecutableBit(t *testing.T) {
+	t.Parallel()
 	w := newUpgradeWorld(t)
 	w.u.goos = "windows"
 	writeFile(t, w.u.program, "windows/amd64 "+version, 0o644)
@@ -230,6 +235,7 @@ func TestUpgradeOnWindowsNamesTheExecutableBit(t *testing.T) {
 }
 
 func TestUpgradeToTheReleaseInUse(t *testing.T) {
+	t.Parallel()
 	w := newUpgradeWorld(t)
 	w.wants(core.ExitOK, w.upgrade())
 	w.write(".tbd/config", "v1\n")
@@ -242,6 +248,7 @@ func TestUpgradeToTheReleaseInUse(t *testing.T) {
 }
 
 func TestUpgradeStopsBeforeItWrites(t *testing.T) {
+	t.Parallel()
 	for name, prepare := range map[string]func(w *upgradeWorld){
 		"a lock that is not there":    func(w *upgradeWorld) { w.lockPath += ".none" },
 		"the lock of another version": func(w *upgradeWorld) { writeFile(t, w.lockPath, lockText(upgradeRelease("2.0.0")), 0o644) },
@@ -271,6 +278,7 @@ func TestUpgradeStopsBeforeItWrites(t *testing.T) {
 
 // git status is silent about a file that skip-worktree hides, so tbd first meets the folder when it writes.
 func TestUpgradeThatStopsHalfWayIsNotUnchanged(t *testing.T) {
+	t.Parallel()
 	w := newUpgradeWorld(t)
 	runGitOut(t, w.repo, "update-index", "--skip-worktree", shimPath)
 	shim := filepath.Join(w.repo, filepath.FromSlash(shimPath))
@@ -310,6 +318,7 @@ func (w *upgradeWorld) nextRelease(next core.Release, binary string, code int) {
 }
 
 func TestUpgradeToAVersionRunsItsOwnTBD(t *testing.T) {
+	t.Parallel()
 	for _, code := range []int{core.ExitOK, core.ExitViolation, core.ExitConfigError} {
 		w := newUpgradeWorld(t)
 		w.nextRelease(upgradeRelease("2.0.0"), "linux/amd64 2.0.0", code)
@@ -318,6 +327,7 @@ func TestUpgradeToAVersionRunsItsOwnTBD(t *testing.T) {
 }
 
 func TestUpgradeToAVersionChecksWhatItRuns(t *testing.T) {
+	t.Parallel()
 	const program = "linux/amd64 2.0.0"
 	for name, prepare := range map[string]func(w *upgradeWorld){
 		"an unknown version": func(w *upgradeWorld) {
@@ -359,6 +369,7 @@ func TestUpgradeArguments(t *testing.T) {
 }
 
 func TestLockOfARelease(t *testing.T) {
+	t.Parallel()
 	release := upgradeRelease(version)
 	checksums := filepath.Join(t.TempDir(), "checksums.txt")
 	writeFile(t, checksums, release.SHA256LinuxAMD64+"  tbd-linux-amd64\n"+release.SHA256LinuxARM64+"  tbd-linux-arm64\n"+

@@ -11,6 +11,7 @@ import (
 // A person's command is not for agents. So the guard has to know each spelling that the queue takes, in the JSON of an
 // MCP call.
 func TestTheGuardStopsEveryCommandThatTheQueueTakes(t *testing.T) {
+	t.Parallel()
 	const sha = "0123456789ab"
 	taken := func(body string) bool {
 		verb, _ := core.ParseFreezeCommand(body)
