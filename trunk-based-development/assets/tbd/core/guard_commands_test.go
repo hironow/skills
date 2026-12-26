@@ -368,6 +368,7 @@ func TestDecideGuardFollowsEachPassOfALoop(t *testing.T) {
 		{`for i in 1 2; do for j in 1 2; do git push origin "x" $f; done; f=--force; done`, DecisionBlock},
 		{`a=x b=x c=x d=x e=x f=x; while :; do rm "$a/pre-push"; a=$b/.; b=$c/.; c=$d/.; d=$e/.; e=$f/.; f=.githooks; done`, DecisionAsk},
 		{`while :; do rm "$a/pre-push"; a=$b/.; b=$c/.; c=$d/.; d=$e/.; e=$f/.; f=$g/.; g=$h/.; h=$i/.; i=$j/.; j=.githooks; done`, DecisionAsk},
+		{`while :; do git push origin "x" $a; a=$b; b=$c; c=$d; d=$e; e=$f; f=$g; g=$h; h=$i; i=$j; j=--force; done`, DecisionAsk},
 		{`l=a,b,c,d,.githooks/pre-push; while [ -n "$l" ]; do rm "${l%%,*}"; l=${l#*,}; done`, DecisionAsk},
 
 		{`for d in a b; do cd "$d" && rm x; cd ..; done`, DecisionAllow},
