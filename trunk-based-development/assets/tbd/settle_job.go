@@ -83,7 +83,7 @@ func (s settler) reject(branch, sha string) error {
 	if c.Number != 0 {
 		return s.report(c, core.ResultFailed, s.failedChecks()...)
 	}
-	s.comment(c, "✗ queue で不合格のため trunk に入れなかった: "+currentRunURL(s.slug))
+	s.tellAuthor(c, "✗ queue で不合格のため trunk に入れなかった: "+currentRunURL(s.slug))
 	if res, err := gitRun(gitFetchTimeout, s.root, "push", "--quiet", "origin", "--delete", "refs/heads/"+branch); err != nil {
 		return gitFailure("push --delete "+branch, res, err)
 	}
@@ -103,7 +103,7 @@ func (s settler) failedChecks() []string {
 // stopWithoutResult tells the author that the run stopped before it could tell, and lets the other changes go on.
 func (s settler) stopWithoutResult(branch, sha string, runID int64) error {
 	c := s.changeOf(branch, sha)
-	s.comment(c, fmt.Sprintf("⚠ queue（`%s`）の検証か、その後の反映が途中で止まった（ランナーが落ちた、など）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %d --failed` で検証をやり直す: %s", branch, runID, runURL(s.slug, strconv.FormatInt(runID, 10))))
+	s.tellAuthor(c, fmt.Sprintf("⚠ queue（`%s`）の検証か、その後の反映が途中で止まった（ランナーが落ちた、GitHub が反映を拒否した、など。理由は run にある）。不合格ではない。queue は残してある。人が原因を確かめてから `gh run rerun %d --failed` で検証をやり直す: %s", branch, runID, runURL(s.slug, strconv.FormatInt(runID, 10))))
 	return s.report(c, core.ResultNone)
 }
 

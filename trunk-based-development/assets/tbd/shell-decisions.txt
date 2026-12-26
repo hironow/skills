@@ -597,6 +597,9 @@ settle.go	settler.settle	switch	nesting	orchestration: turns the ways a try to j
 settle.go	settler.tell	switch m.Kind	switch	presentation: one message for each kind of core.Move
 settle.go	settler.settle	if move.Kind == core.MoveLand	nesting	orchestration: only a landing needs the red gate and the ref of the trunk
 settle.go	settler.settle	landed.SHA != ""	branch	the workflows after a landing start only when something landed
+settle.go	settler.tellAuthor	c.Number != 0	branch	orchestration: only a commit without a number is an automatic revert, whose author is a bot
+settle.go	settler.tellAuthor	err == nil && len(red) > 0	branch	I/O result: no issue says that the trunk is red
+settle.go	settler.tellAuthor	len(red) > 0	branch	I/O result: no issue says that the trunk is red
 settle_job.go	settler.land	onTrunk	branch	git says that the commit landed before; only the workflows after it are left
 settle_job.go	settler.landNumbered	err == nil && !landed	branch	git says whether the commit is on the trunk; an error is passed on
 settle_job.go	settler.landNumbered	state.line.AsksForDesignation(s.job, c, state.Heads[s.cfg.Trunk])	pingpong	the core decides; the shell posts the notice

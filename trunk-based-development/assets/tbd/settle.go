@@ -235,6 +235,22 @@ func (s settler) tellRefused(c core.LineChange, output, run string) {
 	s.comment(c, "⚠ "+why+"、run をやり直す（queue には残してある）: "+run)
 }
 
+// tellAuthor comments on a commit that did not land. A commit without a number is an automatic revert. Its author is a bot, so the
+// people of the red trunk hear of it too.
+func (s settler) tellAuthor(c core.LineChange, body string) {
+	s.comment(c, body)
+	if c.Number != 0 {
+		return
+	}
+	red, err := s.gh.openIssuesByLabel(s.slug, "trunk-red")
+	if err == nil && len(red) > 0 {
+		err = s.gh.createIssueComment(s.slug, red[0], fmt.Sprintf("`%s`: %s", c.SHA[:7], body))
+	}
+	if err != nil {
+		fmt.Fprintf(s.stderr, "! TBD: trunk-red の issue に知らせられなかった: %v\n", err)
+	}
+}
+
 func (s settler) comment(c core.LineChange, body string) {
 	if err := s.gh.createCommitComment(s.slug, c.SHA, body); err != nil {
 		fmt.Fprintf(s.stderr, "! TBD: %s に知らせられなかった: %v\n", c.SHA, err)

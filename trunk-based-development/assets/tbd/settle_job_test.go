@@ -437,6 +437,50 @@ func TestAnApprovalStartsTheRunOfACommitWithoutANumber(t *testing.T) {
 	}
 }
 
+// The author of an automatic revert is a bot, which reads no comments.
+func TestThePeopleOfARedTrunkHearThatTheRevertDidNotLand(t *testing.T) {
+	t.Parallel()
+	gh := newSubmissionGH(t)
+	rejects, followsUp := []string{"queue-reject", "drop"}, []string{"approve-requeue", "completed", "7", "1"}
+	for _, tc := range []struct {
+		name    string
+		jobs    [][]string
+		arrange func(*testing.T, *trainRepo)
+		says    string
+		told    int
+	}{
+		{name: "its checks failed", jobs: [][]string{rejects, followsUp}, arrange: withoutNumber, says: "不合格のため", told: 1},
+		{name: "its run died", jobs: [][]string{followsUp}, arrange: withoutNumber, says: "途中で止まった", told: 1},
+		{name: "GitHub refused it", jobs: [][]string{{"queue-land"}, followsUp}, arrange: func(t *testing.T, r *trainRepo) {
+			withoutNumber(t, r)
+			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ]\n", 0o755)
+		}, says: "途中で止まった", told: 1},
+		{name: "a change with a number failed", jobs: [][]string{rejects, followsUp}, arrange: func(*testing.T, *trainRepo) {}, says: "不合格のため"},
+		{name: "the run of a change with a number died", jobs: [][]string{followsUp}, arrange: func(*testing.T, *trainRepo) {}, says: "途中で止まった"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTrainRepo(t, gh, "")
+			r.verified, r.branch = r.shas[0], r.queueBranch(1)
+			tc.arrange(t, r)
+			r.env["GITHUB_REF_NAME"], r.env["GITHUB_SHA"] = r.branch, r.verified
+			r.setRun(t, "completed", "failure")
+			writeFile(t, r.jobs, landJobs(failedBuild), 0o600)
+			writeFile(t, filepath.Join(filepath.Dir(r.calls), "red"), `[{"number":2}]`, 0o600)
+			for _, args := range tc.jobs {
+				_, out, errOut := r.tbd(t, args...)
+				t.Logf("%v\nout=%s\nerr=%s", args, out, errOut)
+			}
+			if got := r.callsTo(t, "/issues/2/comments\n"); got != tc.told {
+				t.Errorf("%d comments on the issue about the red trunk, want %d", got, tc.told)
+			}
+			if posted := r.bodies(t); strings.Count(posted, tc.says) != 1+tc.told || tc.told > 0 && !strings.Contains(posted, r.verified[:7]+"`") {
+				t.Errorf("posted %s, want %q on the commit, and with the commit on the issue", posted, tc.says)
+			}
+		})
+	}
+}
+
 func TestAJobFinishesWhatADeadRunLeft(t *testing.T) {
 	t.Parallel()
 	gh := newSubmissionGH(t)
