@@ -135,19 +135,31 @@ func (s *evalState) holdsGuess(w Word) bool {
 }
 
 // fillHeredocs adds the texts that here-documents have with the values of their
-// variables. Not all combinations are read, but each value is.
+// variables. Not all combinations are read, but each value is. A text that can
+// have only one value of each takes the place of the one with the names.
 func (s *evalState) fillHeredocs(redirects []Redirect) []Redirect {
-	for _, r := range slices.Clip(redirects) {
+	for i, r := range slices.Clip(redirects) {
 		if len(r.heredoc.Expansions) == 0 {
 			continue
 		}
-		forms := newValueForms([]Word{r.heredoc}, s.valuesOf)
-		forms.isAll = false
+		text := []Word{r.heredoc}
+		forms := newValueForms(text, s.knownValuesOf)
+		isKnown := forms.rounds == 1 && s.areKnown(text)
+		if !isKnown {
+			forms = newValueForms(text, s.valuesOf)
+			forms.isAll = false
+		}
 		for round := range forms.most {
-			if !s.spend(judgeCost + forms.sizeOf([]Word{r.heredoc}, round)) {
+			if !s.spend(judgeCost + forms.sizeOf(text, round)) {
 				return redirects
 			}
-			for _, w := range forms.fill([]Word{r.heredoc}, round) {
+			filled := forms.fill(text, round)
+			if isKnown {
+				redirects = slices.Clone(redirects)
+				redirects[i].Text, redirects[i].heredoc = joinWords(filled, wordValue), Word{}
+				continue
+			}
+			for _, w := range filled {
 				redirects = append(slices.Clip(redirects), Redirect{Text: w.Value, isOtherInput: true})
 			}
 		}
