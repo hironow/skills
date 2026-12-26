@@ -674,6 +674,7 @@ func TestDecideGuardAsksWhenItCannotReadToTheEnd(t *testing.T) {
 		{"code too deep", deep, DecisionAsk},
 		{"long value", `f="--force` + strings.Repeat(" ", 5000) + `"; git push origin "x" $f`, DecisionBlock},
 		{"many values", loop + `; do git push origin "x" $f; done`, DecisionBlock},
+		{"command behind endless calls", `f() { f() { [ -d "$1a" ] && f "$1a"; rm "$1"; }; f x; }; f x; git "${o[@]}" push --force origin x`, DecisionBlock},
 
 		{"long text without git", strings.Repeat("echo hello\n", 8000), DecisionAllow},
 		{"long message", `B="` + strings.Repeat("why. ", 1500) + `"; gh issue create --body "$B"`, DecisionAllow},
