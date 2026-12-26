@@ -116,6 +116,11 @@ func (l Line) CanBeDesignated(c LineChange, trunk string) bool {
 	return c.Result == ResultPassed && c.Base == trunk && l.WhyFrozen(c.SHA) != ""
 }
 
+// AsksForDesignation reports whether this run asks people to designate c. Only one run of a commit does, when the line tells which.
+func (l Line) AsksForDesignation(run int64, c LineChange, trunk string) bool {
+	return (c.PassedIn == run || c.PassedIn == 0) && l.CanBeDesignated(c, trunk)
+}
+
 // Join finds the change in the line, or puts it at the end. Only a change that waits may be submitted. It gets a new number when
 // its submission is not in the queue any more, or waits for a person and has other messages now.
 func (l Line) Join(patch, wording string, queued []string, now int64) (Line, LineChange, JoinOutcome) {
@@ -174,6 +179,15 @@ func (l Line) Report(number int, sha string, result Result, failedChecks ...stri
 		c.Result, c.FailedChecks = result, failedChecks
 		c.Unwatched = c.Unwatched || c.WaitsForPerson()
 	})
+}
+
+// Pass records that c passed in run, unless another run told that before. The number of the run also keeps two runs that write at the
+// same moment from writing the same commit: then both would believe that they were first.
+func (l Line) Pass(c LineChange, run int64) Line {
+	if known, _ := l.Fate(c); known.SHA == c.SHA && known.Result == ResultPassed && known.PassedIn != 0 {
+		return l
+	}
+	return l.write(c.Number, c.SHA, ResultPassed.words(), func(c *LineChange) { c.Result, c.FailedChecks, c.PassedIn = ResultPassed, nil, run })
 }
 
 // Restart records result for a run that starts again, or that could not. When a newer attempt has judged c already, that stays: the

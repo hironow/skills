@@ -437,6 +437,50 @@ func TestWhichSubmissionCouldBeDesignated(t *testing.T) {
 	}
 }
 
+func TestTheRunThatPassedFirstAsksForDesignation(t *testing.T) {
+	t.Parallel()
+	c := LineChange{Number: 1, SHA: "c1"}
+	line := frozen(trainOf("").Report(1, "c1", ResultFailed, "build")).Pass(c, 7)
+	if got := line.Changes[0]; got.Result != ResultPassed || got.FailedChecks != nil || !strings.HasSuffix(line.Title, "変更 1: 検査に通った") {
+		t.Errorf("after a run that passed: %+v, %q", got, line.Title)
+	}
+	again := line.Pass(c, 8)
+	for run, want := range map[int64]bool{7: true, 8: false} {
+		if got := again.AsksForDesignation(run, again.Changes[0], "trunk"); got != want {
+			t.Errorf("run %d asks: %v, want %v", run, got, want)
+		}
+	}
+	erased := again
+	erased.Changes = slices.Clone(again.Changes)
+	erased.Changes[0].PassedIn = 0
+	if !erased.AsksForDesignation(7, erased.Changes[0], "trunk") {
+		t.Error("nobody asks after an older tbd wrote the line")
+	}
+	if claimed := erased.Pass(c, 8); !claimed.AsksForDesignation(8, claimed.Changes[0], "trunk") || claimed.AsksForDesignation(7, claimed.Changes[0], "trunk") {
+		t.Errorf("after an older tbd wrote the line, run 8 does not take the request over: %+v", claimed.Changes[0])
+	}
+	unfrozen := again
+	unfrozen.Freeze = nil
+	if unfrozen.AsksForDesignation(7, unfrozen.Changes[0], "trunk") {
+		t.Error("a run asks without a freeze")
+	}
+	if again.AsksForDesignation(7, again.Changes[0], "moved") {
+		t.Error("a run asks for a commit that is not on the trunk")
+	}
+
+	now := again.Restack(Move{Change: again.Changes[0], Onto: "moved", Alone: true}, "n1", ReasonTrunkMoved, true, nil).Line
+	if got := now.Changes[0]; got.PassedIn != 0 {
+		t.Errorf("the new commit passed in run %d before it was checked", got.PassedIn)
+	}
+	if late := now.Pass(c, 9); late.Changes[0].Result != "" {
+		t.Errorf("a run of the commit before says something about the new one: %+v", late.Changes[0])
+	}
+	now = now.Pass(LineChange{Number: 1, SHA: "n1"}, 8)
+	if !now.AsksForDesignation(8, now.Changes[0], "moved") {
+		t.Errorf("nobody asks for the new commit: %+v", now.Changes[0])
+	}
+}
+
 func TestMoveUnnumbered(t *testing.T) {
 	for _, tc := range []struct {
 		name               string

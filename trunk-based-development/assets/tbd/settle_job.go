@@ -36,8 +36,11 @@ func jobSettler(stdout, stderr io.Writer) (settler, error) {
 
 // report records how the run of a submission ended, and clears the line.
 func (s settler) report(c core.LineChange, result core.Result, failedChecks ...string) error {
-	err := updateLine(s.root, s.cfg.QueuePrefix, func(l core.Line) core.Line { return l.Report(c.Number, c.SHA, result, failedChecks...) })
-	if err != nil {
+	return s.record(c, func(l core.Line) core.Line { return l.Report(c.Number, c.SHA, result, failedChecks...) })
+}
+
+func (s settler) record(c core.LineChange, result func(core.Line) core.Line) error {
+	if err := updateLine(s.root, s.cfg.QueuePrefix, result); err != nil {
 		return fmt.Errorf("変更 %d の結果を列に書けない: %w", c.Number, err)
 	}
 	return s.settle()
@@ -145,7 +148,7 @@ func (s settler) isOnTrunk(sha string) (bool, error) {
 
 // landNumbered reports that c passed, and tells what becomes of it: it can also land later, in the job of another change.
 func (s settler) landNumbered(c core.LineChange) error {
-	if err := s.report(c, core.ResultPassed); err != nil {
+	if err := s.record(c, func(l core.Line) core.Line { return l.Pass(c, s.job) }); err != nil {
 		return err
 	}
 	state, err := readLine(s.root, s.cfg.QueuePrefix)
@@ -166,7 +169,7 @@ func (s settler) landNumbered(c core.LineChange) error {
 		return fmt.Errorf("変更 %d は人を待つ。queue に残してある", c.Number)
 	case core.FateWaits:
 		fmt.Fprintf(s.stdout, "⏸ 変更 %d は検査に通った。次を待つ: %s\n", c.Number, state.line.WaitsFor(c.Number))
-		if state.line.CanBeDesignated(c, state.Heads[s.cfg.Trunk]) {
+		if state.line.AsksForDesignation(s.job, c, state.Heads[s.cfg.Trunk]) {
 			s.askForDesignation(state.line, s.cfg.QueuePrefix+core.SubmissionName(c.Number, c.SHA), c.SHA)
 		}
 	case core.FateRestacked, core.FateReturned:

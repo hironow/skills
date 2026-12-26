@@ -60,6 +60,8 @@ type LineChange struct {
 	Result    Result `json:"result,omitempty"`
 	// FailedChecks are the names of the jobs that failed when Result is ResultFailed.
 	FailedChecks []string `json:"failedChecks,omitempty"`
+	// PassedIn is the run that told first that the commit passed. It is 0 when an older tbd wrote the line after that.
+	PassedIn int64 `json:"passedIn,omitempty"`
 	// Reason says why the change was restacked, or returned when it has no SHA. Detail is for people.
 	Reason Reason `json:"reason,omitempty"`
 	Detail string `json:"detail,omitempty"`

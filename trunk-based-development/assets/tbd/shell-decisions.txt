@@ -596,7 +596,7 @@ settle.go	settler.settle	if move.Kind == core.MoveLand	nesting	orchestration: on
 settle.go	settler.settle	landed.SHA != ""	branch	the workflows after a landing start only when something landed
 settle_job.go	settler.land	onTrunk	branch	git says that the commit landed before; only the workflows after it are left
 settle_job.go	settler.landNumbered	err == nil && !landed	branch	git says whether the commit is on the trunk; an error is passed on
-settle_job.go	settler.landNumbered	state.line.CanBeDesignated(c, state.Heads[s.cfg.Trunk])	pingpong	the core decides; the shell posts the notice
+settle_job.go	settler.landNumbered	state.line.AsksForDesignation(s.job, c, state.Heads[s.cfg.Trunk])	pingpong	the core decides; the shell posts the notice
 settle_job.go	settler.landUnnumbered	!landed	branch	core.MoveUnnumbered decided that the commit stays in the queue
 settle_job.go	settler.landUnnumbered	switch	nesting	orchestration: turns the ways a try to join can end into a message and an exit code
 settle_job.go	settler.pushUnnumbered	state.Heads[branch] == sha	branch	compares what git read; core.MoveUnnumbered decides

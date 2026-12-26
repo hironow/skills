@@ -91,7 +91,7 @@ func RefusedBranch(output, branch string) string {
 func (l Line) Restack(m Move, sha string, why Reason, byJob bool, queued []string) Move {
 	c, what := m.Change, "積み直した（"+why.Words()+"）"
 	c.SHA, c.Base, c.Alone, c.Result, c.FailedChecks, c.Reason, c.Restacked = sha, m.Onto, m.Alone, "", nil, why, byJob
-	c.Urgent = c.Urgent || m.Alone
+	c.Urgent, c.PassedIn = c.Urgent || m.Alone, 0
 	if m.Change.Alone && !m.Alone {
 		m = l.leave(MoveRestack, m.Change, what, queued)
 		m.Line.Changes = append(m.Line.Changes, c)

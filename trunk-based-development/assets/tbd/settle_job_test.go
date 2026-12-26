@@ -58,6 +58,10 @@ func TestLandNumbered(t *testing.T) {
 		{name: "it was the last one that the others waited for", results: []core.Result{"", passed}, number: 1, landed: 2, says: "変更 2 を trunk に反映した", postlands: 1},
 		{name: "another one is before it", results: []core.Result{"", ""}, number: 2, left: []int{1, 2}, says: "次を待つ: 先に出した変更 1 の結果"},
 		{name: "the trunk is frozen", results: []core.Result{"", ""}, number: 1, arrange: func(t *testing.T, r *trainRepo) { r.write(t, "freeze") }, left: []int{1, 2}, says: "次を待つ: trunk は凍結中", notices: 1},
+		{name: "the trunk is frozen, and another run of it passes first", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.updateLine(t, freezeLine)
+			r.writeLineDuringThePush(t, func(l core.Line) core.Line { return l.Pass(core.LineChange{Number: 1, SHA: r.shas[0]}, 2) })
+		}, left: []int{1}, says: "次を待つ: trunk は凍結中"},
 		{name: "the trunk is frozen, and another one is before it", results: []core.Result{"", ""}, number: 2, arrange: func(t *testing.T, r *trainRepo) { r.write(t, "freeze") }, left: []int{1, 2}, says: "次を待つ: trunk は凍結中"},
 		{name: "somebody deleted its branch", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			runGitOut(t, r.bare, "update-ref", "-d", "refs/heads/"+r.queueBranch(1))
@@ -127,6 +131,28 @@ func TestLandNumbered(t *testing.T) {
 				t.Errorf("the comments do not say %q:\n%s", tc.comment, r.bodies(t))
 			}
 		})
+	}
+}
+
+func TestTwoRunsOfACommitAskOnceForDesignation(t *testing.T) {
+	t.Parallel()
+	r := newTrainRepo(t, newSubmissionGH(t), "")
+	r.write(t, "freeze")
+	another := r.settler
+	another.job++
+	for _, s := range []settler{r.settler, another} {
+		if err := s.land(r.queueBranch(1), r.shas[0]); err != nil {
+			t.Fatalf("%v\n%s%s", err, r.out, r.errOut)
+		}
+	}
+	if got := r.callsTo(t, "/issues/9/comments\n"); got != 1 {
+		t.Errorf("asked %d times, want once\n%s", got, r.out)
+	}
+	if err := r.land(r.queueBranch(1), r.shas[0]); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.callsTo(t, "/issues/9/comments\n"); got != 2 {
+		t.Errorf("asked %d times after somebody started the first run again, want twice", got)
 	}
 }
 
