@@ -100,10 +100,13 @@ func (l Line) Lend(number int, now int64) Line {
 	return l.sayOf(number, "これから queue に出す")
 }
 
-// IsLeased reports whether a change other than number has the lease. A time in the future comes from a wrong clock.
+// IsLeased reports whether a change other than number has the lease.
 func (l Line) IsLeased(number int, now int64) bool {
-	return l.Lease != nil && l.Lease.Number != number && l.Lease.Since <= now && now < l.Lease.Since+leaseTime
+	return l.Lease != nil && l.Lease.Number != number && l.Lease.holds(now)
 }
+
+// holds reports whether the lease is not over. A time in the future comes from a wrong clock.
+func (l Lease) holds(now int64) bool { return l.Since <= now && now < l.Since+leaseTime }
 
 func (l Line) CheckVersion() error {
 	if l.Version != LineVersion {
