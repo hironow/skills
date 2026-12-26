@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"slices"
@@ -156,6 +157,9 @@ func (s *evalState) listDirectory(args []Word) {
 // listNamed lists an argument of ls. A directory stands there with a name behind
 // it: who passes on what is in a guard rail means its files.
 func (s *evalState) listNamed(file Word, showsItself bool) {
+	for _, rail := range s.railsLike(file.Value) {
+		s.list(rail)
+	}
 	name := path.Base(file.Value)
 	showsItself = showsItself || hasPattern(name) || path.Ext(strings.TrimLeft(name, ".")) != ""
 	switch isRail := s.canBeGuardPath(resolvePath(s.goos, s.cwd, slashPath(s.goos, file.Value))); {
@@ -166,6 +170,27 @@ func (s *evalState) listNamed(file Word, showsItself bool) {
 	case showsItself:
 		s.print(file.Value + "\n")
 	}
+}
+
+// railsLike returns the guard rails that the shell puts in place of a pattern.
+func (s *evalState) railsLike(pattern string) []string {
+	parts := strings.Split(strings.TrimSuffix(slashPath(s.goos, pattern), "/"), "/")
+	fixed := slices.IndexFunc(parts, hasPattern)
+	if fixed == -1 {
+		return nil
+	}
+	var names []string
+	start := cmp.Or(strings.Join(parts[:fixed], "/"), ".")
+	for _, file := range s.railsBelow(Word{Value: start}) {
+		if !s.spend(railCost) {
+			return names
+		}
+		name := strings.TrimPrefix(file.path, "./")
+		if slices.EqualFunc(parts, strings.Split(name, "/"), s.at(start).canName) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // pathspec is a pattern by which git selects files, or leaves them out.
