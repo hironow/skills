@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -42,7 +43,8 @@ type askOutput struct {
 	PermissionDecisionReason string `json:"permissionDecisionReason"`
 }
 
-func runGuardTool(stdin io.Reader, stdout, stderr io.Writer) int {
+// runGuardTool gives git lookupLimit to answer all that the guard asks about branches.
+func runGuardTool(stdin io.Reader, stdout, stderr io.Writer, lookupLimit time.Duration) int {
 	raw, err := io.ReadAll(io.LimitReader(stdin, 4<<20))
 	if err != nil {
 		fmt.Fprintln(stderr, "TBD ガード: 標準入力を読めない")
@@ -72,7 +74,7 @@ func runGuardTool(stdin io.Reader, stdout, stderr io.Writer) int {
 	in.DotGitDirs = probeDirs(lookups.Dirs, "/.git")
 	in.Directories = probeDirs(lookups.Dirs, "/")
 	known := core.ResolveKnownLookups(in, lookups)
-	in.RemoteBranches = probeRemoteBranches(known.RemoteBranches)
+	in.RemoteBranches, in.UncheckedBranches = probeRemoteBranches(known.RemoteBranches, lookupLimit)
 	in.RailFiles = probeRailFiles(known.Repositories)
 	return writeGuardDecision(core.DecideGuard(in), stdout, stderr)
 }
@@ -155,16 +157,15 @@ func diskPath(dir string) string {
 	return filepath.FromSlash(core.DiskPath(runtime.GOOS, dir, filepath.ToSlash(home), filepath.ToSlash(os.TempDir())))
 }
 
-func probeRemoteBranches(keys []core.RemoteBranchKey) map[core.RemoteBranchKey]string {
-	if len(keys) == 0 {
-		return nil
-	}
-	out := make(map[core.RemoteBranchKey]string, len(keys))
+// probeRemoteBranches asks git which of the names only a remote has as a branch. A name is unchecked when git gives no answer.
+func probeRemoteBranches(keys []core.RemoteBranchKey, limit time.Duration) (refs map[core.RemoteBranchKey]string, unchecked map[core.RemoteBranchKey]bool) {
+	refs, unchecked = make(map[core.RemoteBranchKey]string, len(keys)), make(map[core.RemoteBranchKey]bool, len(keys))
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
 	env := withoutGitEnv(os.Environ())
 	for _, key := range keys {
-		if ref := lookupRemoteOnlyBranch(diskPath(key.Dir), key.Name, env); ref != "" {
-			out[key] = ref
-		}
+		ref, err := lookupRemoteOnlyBranch(ctx, diskPath(key.Dir), key.Name, env)
+		refs[key], unchecked[key] = ref, err != nil
 	}
-	return out
+	return refs, unchecked
 }

@@ -247,17 +247,16 @@ func gitCommitTimestamp(root, sha string) (int64, error) {
 	return strconv.ParseInt(strings.TrimSpace(string(res.stdout)), 10, 64)
 }
 
-func lookupRemoteOnlyBranch(dir, name string, env []string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), gitLookupTimeout)
-	defer cancel()
+// lookupRemoteOnlyBranch returns an error when git gives no answer. A directory that git refuses has no branches: it is an answer.
+func lookupRemoteOnlyBranch(ctx context.Context, dir, name string, env []string) (string, error) {
 	if _, err := runExec(ctx, "", env, nil, "git", "-C", dir, "rev-parse", "--verify", "--quiet", name); err == nil {
-		return ""
+		return "", nil
 	}
 	res, err := runExec(ctx, "", env, nil, "git", "-C", dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/")
-	if err != nil {
-		return ""
+	if res.exitCode > 0 {
+		return "", nil
 	}
-	return core.FindRemoteOnlyBranch(string(res.stdout), name)
+	return core.FindRemoteOnlyBranch(string(res.stdout), name), err
 }
 
 // gitFetchCommit gets a commit that may be on no ref any more. The job that verifies has a token but no git credentials.

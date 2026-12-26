@@ -168,5 +168,8 @@ func checkBranchPolicies(matches func(string) bool, git gitFacts) (GuardDecision
 		}
 		return blockDecision("リモートにだけある " + short + " を checkout / switch すると、同じ名前のブランチができる。見るだけなら git checkout --detach " + git.remoteBranch), true
 	}
+	if git.uncheckedBranch != "" {
+		return blockDecision("git が時間内に答えず、" + git.uncheckedBranch + " でブランチができるかを確かめられない。もう一度実行するか、ブランチを作らない --no-guess を付ける"), true
+	}
 	return GuardDecision{}, false
 }

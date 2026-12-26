@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/goccy/go-json"
 )
@@ -29,8 +30,13 @@ func makeHookInput(cwd, tool, body string) string {
 
 func evalDecision(t *testing.T, input string) (string, string, string) {
 	t.Helper()
+	return evalDecisionWithin(t, time.Minute, input)
+}
+
+func evalDecisionWithin(t *testing.T, lookupLimit time.Duration, input string) (string, string, string) {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
-	rc := runGuardTool(strings.NewReader(input), &stdout, &stderr)
+	rc := runGuardTool(strings.NewReader(input), &stdout, &stderr, lookupLimit)
 	out := strings.TrimSpace(stdout.String())
 	errOut := strings.TrimSpace(stderr.String())
 	if rc == 2 && (strings.HasPrefix(errOut, "TBD ガード: ") || strings.HasPrefix(errOut, "TBD-HUMAN-CHECK ")) {
@@ -292,6 +298,11 @@ func TestGuardRemoteOnlyBranch(t *testing.T) {
 	_, _, errOut := evalDecision(t, makeHookInput(dev, "Bash", "git switch feat"))
 	if !strings.Contains(errOut, "git checkout --detach origin/feat") {
 		t.Errorf("expected origin/feat hint, got %q", errOut)
+	}
+	for body, want := range map[string]string{"git switch feat": "block", "git checkout nosuch": "block", "git switch --no-guess feat": "allow", "git status": "allow"} {
+		if got, _, errOut := evalDecisionWithin(t, 0, makeHookInput(dev, "Bash", body)); got != want || (want == "block") != strings.Contains(errOut, "--no-guess") {
+			t.Errorf("git has no time to answer [%s]: want %s, got %s (%s)", body, want, got, errOut)
+		}
 	}
 }
 

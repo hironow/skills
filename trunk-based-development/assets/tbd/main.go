@@ -27,7 +27,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "tbd %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		return core.ExitOK
 	case "guard-tool":
-		return runGuardTool(stdin, stdout, stderr)
+		return runGuardTool(stdin, stdout, stderr, gitLookupTimeout)
 	case "commit-msg":
 		return runCommitMsg(rest, stderr)
 	case "pre-push":

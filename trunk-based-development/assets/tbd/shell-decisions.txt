@@ -258,9 +258,6 @@ cmd_guard_tool.go	probeRailFiles	core.GuardRailDirs()	pingpong	I/O loop: walks t
 cmd_guard_tool.go	probeRailFiles	entry.IsDir()	branch	file system adapter: marks a directory with a slash in the listing that the core reads
 cmd_guard_tool.go	probeRailFiles	len(out[repository]) == maxRailFiles	branch	I/O guard: stops the walk of a very large directory
 cmd_guard_tool.go	probeRailFiles	range core.GuardRailDirs()	nesting	I/O loop: walks the directories that the core names, below each repository that it asks for
-cmd_guard_tool.go	probeRemoteBranches	if ref != ""	nesting	git adapter: stores lookup result in the map only when a matching remote-only branch was found
-cmd_guard_tool.go	probeRemoteBranches	len(keys) == 0	branch	I/O guard: skips spawning git commands when core.ResolveGuardLookups requested no remote-branch probes
-cmd_guard_tool.go	probeRemoteBranches	ref != ""	branch	git adapter: stores lookup result in the map only when a matching remote-only branch was found
 cmd_guard_tool.go	runGuardTool	core.DecideGuard(in)	pingpong	pingpong: ResolveGuardLookups tells the shell which .git dirs and remote branches to probe before DecideGuard renders the verdict
 cmd_guard_tool.go	runGuardTool	core.ResolveKnownLookups(in, lookups)	pingpong	pingpong: which remote branches and guard rail files to probe depends on the directories that ResolveGuardLookups had the shell probe first
 cmd_guard_tool.go	runGuardTool	len(payload.ToolInput) > 0	branch	JSON adapter: unmarshals tool_input only when the hook JSON payload includes a non-empty field
@@ -515,6 +512,7 @@ git.go	gitShowFile	res.exitCode == 1	branch	git adapter: interprets git show exi
 git.go	gitShowFile	res.exitCode == 128	branch	git adapter: interprets git show exit code 128 (missing object/path) as exists=false
 git.go	gitContents	if len(res.stdout) >= maxStdoutBytes	nesting	process adapter: the output is cut at this length, and a part of it proves nothing
 git.go	gitContents	len(res.stdout) >= maxStdoutBytes	branch	process adapter: the output is cut at this length, and a part of it proves nothing
+git.go	lookupRemoteOnlyBranch	res.exitCode > 0	branch	process adapter: git ends with a code when it refuses a directory, and has none when it was stopped or did not start
 github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty githubEvent without calling json.Unmarshal when the event file is empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
 stack.go	gitRebaseOn	!errors.Is(err, context.DeadlineExceeded) && gitIsRebasing(root)	branch	git adapter: a rebase that git began and did not finish waits for its owner; one that ran out of time was cut off by tbd and has no conflict

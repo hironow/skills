@@ -117,7 +117,9 @@ type GuardInput struct {
 	DotGitDirs     map[string]bool
 	Directories    map[string]bool
 	RemoteBranches map[RemoteBranchKey]string
-	RailFiles      map[string][]string
+	// UncheckedBranches are the names for which git gave no answer.
+	UncheckedBranches map[RemoteBranchKey]bool
+	RailFiles         map[string][]string
 }
 
 type GuardLookups struct {
@@ -284,6 +286,7 @@ func mentionsGit(command string) bool {
 type gitFacts struct {
 	createsBranch    bool
 	remoteBranch     string
+	uncheckedBranch  string
 	skipsHooks       bool
 	skipsVerify      bool
 	changesHooksPath bool
@@ -304,6 +307,7 @@ type evalState struct {
 	compiledPatterns
 	humanText        *regexp.Regexp
 	remoteBranches   map[RemoteBranchKey]string
+	unchecked        map[RemoteBranchKey]bool
 	collectOnly      bool
 	directories      map[string]bool
 	lastChange       *directoryChange
@@ -379,6 +383,7 @@ func newEvalState(in GuardInput, collectOnly bool) *evalState {
 		humanText:      regexp.MustCompile(patHumanTrailer + "|" + patHumanComment),
 		directories:    in.Directories,
 		remoteBranches: in.RemoteBranches,
+		unchecked:      in.UncheckedBranches,
 		railFiles:      in.RailFiles,
 		railsFound:     make(map[string][]foundFile),
 		collectOnly:    collectOnly,
@@ -1196,6 +1201,9 @@ func (s *evalState) checkRemoteOnlyName(name Word) {
 		}
 		if ref := s.remoteBranches[key]; ref != "" {
 			s.remoteBranch = ref
+		}
+		if s.unchecked[key] {
+			s.uncheckedBranch = name.Value
 		}
 	}
 }
