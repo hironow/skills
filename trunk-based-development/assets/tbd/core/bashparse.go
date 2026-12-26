@@ -76,7 +76,7 @@ func readableParts(parser *syntax.Parser, src string, file *syntax.File, err err
 	ends := []int{at}
 	if file != nil {
 		for _, stmt := range slices.Backward(file.Stmts[max(0, len(file.Stmts)-maxReadAgain):]) {
-			ends = append(ends, min(int(stmt.End().Offset()), at), min(int(stmt.Pos().Offset()), at))
+			ends = append(ends, min(int(stmt.End().Offset()), at))
 		}
 	}
 	var parts []readablePart
@@ -106,10 +106,10 @@ func readableParts(parser *syntax.Parser, src string, file *syntax.File, err err
 }
 
 // isBetweenCommands reports whether a command ends in front of a place in a
-// script, or starts there.
+// script, where a comment can stand behind it, or starts there.
 func isBetweenCommands(src string, at int) bool {
 	before, after := strings.TrimRight(src[:at], " \t"), strings.TrimLeft(src[at:], " \t")
-	return before == "" || strings.ContainsAny(before[len(before)-1:], "\n;&") || after != "" && strings.ContainsAny(after[:1], "\n;&")
+	return before == "" || strings.ContainsAny(before[len(before)-1:], "\n;&") || after != "" && strings.ContainsAny(after[:1], "\n;&#")
 }
 
 func errorOffset(err error) int {

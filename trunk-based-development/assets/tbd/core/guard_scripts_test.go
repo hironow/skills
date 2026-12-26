@@ -22,6 +22,7 @@ func TestDecideGuardJudgesTheReadablePartsOfAScript(t *testing.T) {
 		{")\ngh pr new --fill", DecisionBlock},
 		{")\n)\ngh pr new --fill", DecisionBlock},
 		{`gh pr new --fill; echo ${(k)x}`, DecisionBlock},
+		{"x=push; git $x -f # a\nls )", DecisionBlock},
 	})
 }
 
