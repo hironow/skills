@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -154,6 +155,25 @@ func TestEnsureGHKeepsAFailedInstallOffThePath(t *testing.T) {
 	writeExec(t, curl, w.read(curl)+fmt.Sprintf("%q \"${2%%/*}/gh\" # gh cannot be written\n", mkdir))
 	if code, out := w.ensure(); code != 2 || w.read(w.githubEnv) != "" {
 		t.Errorf("exit %d, path %q, %s", code, w.read(w.githubEnv), out)
+	}
+}
+
+func TestAFailedDownloadOfGHIsRepeated(t *testing.T) {
+	served := filepath.Join(t.TempDir(), "served")
+	writeFile(t, served, "gh", 0o644)
+	for failures, want := range map[int]string{0: "gh", 3: "gh", 4: "Could not resolve host"} {
+		dir := t.TempDir()
+		writeFailingCurl(t, dir, failures, served)
+		t.Setenv("PATH", pathWith(dir))
+		file := filepath.Join(dir, "gh.tar.gz")
+		err := download(t.Context(), "https://example.invalid/gh.tar.gz", file, time.Millisecond)
+		got, _ := os.ReadFile(file)
+		if err != nil {
+			got = []byte(err.Error())
+		}
+		if (err == nil) != (failures < 4) || !strings.Contains(string(got), want) {
+			t.Errorf("after %d failures: %s, want %q", failures, got, want)
+		}
 	}
 }
 

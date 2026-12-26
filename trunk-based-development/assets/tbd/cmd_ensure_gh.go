@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -59,13 +60,13 @@ func installGH() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	download, gh := filepath.Join(dir, "gh.tar.gz"), filepath.Join(dir, "gh")
+	file, gh := filepath.Join(dir, "gh.tar.gz"), filepath.Join(dir, "gh")
 	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
 	defer cancel()
-	if res, err := runExec(ctx, "", os.Environ(), nil, "curl", "-fsSL", "-o", download, archive.URL); err != nil {
-		return "", commandFailure("curl "+archive.URL, res, err)
+	if err := download(ctx, archive.URL, file, time.Second); err != nil {
+		return "", err
 	}
-	data, err := os.ReadFile(download) //nolint:gosec // G304: a file in a folder that tbd made
+	data, err := os.ReadFile(file) //nolint:gosec // G304: a file in a folder that tbd made
 	if err != nil {
 		return "", err
 	}
@@ -77,13 +78,28 @@ func installGH() (string, error) {
 		return "", err
 	}
 	err = errors.Join(
-		os.Remove(download),              //nolint:gosec // G703: a file in a folder that tbd made
+		os.Remove(file),                  //nolint:gosec // G703: a file in a folder that tbd made
 		os.WriteFile(gh, program, 0o755), //nolint:gosec // G306: gh has to run
 	)
 	if err != nil {
 		return "", err
 	}
 	return gh, appendToRunnerFile("GITHUB_PATH", dir+"\n")
+}
+
+// download repeats a failed download as the entry script does. The digest tells whether the file is the right one.
+func download(ctx context.Context, url, file string, pause time.Duration) error {
+	for repeats := 3; ; repeats-- {
+		res, err := runExec(ctx, "", os.Environ(), nil, "curl", "-fsSL", "--connect-timeout", "10", "--speed-time", "15", "-o", file, url)
+		if err == nil {
+			return nil
+		}
+		if repeats == 0 {
+			return commandFailure("curl "+url, res, err)
+		}
+		time.Sleep(pause)
+		pause *= 2
+	}
 }
 
 func fileInTarGz(archive []byte, name string) ([]byte, error) {

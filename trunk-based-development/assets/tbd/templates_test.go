@@ -240,6 +240,7 @@ func TestShimTBDContract(t *testing.T) {
 
 	testShimAgentIgnoresOverride(t, repo, fakeBin, runShim)
 	testShimDownloadsAndVerify(t, repo, payloadPath, payloadSHA, runShim)
+	testShimRepeatsAFailedDownload(t, repo, payloadPath, payloadSHA, runShim)
 	testShimInvalidLocks(t, repo, payloadSHA, runShim)
 	testShimWithTheAwkOfDebian12(t, repo, payloadSHA, runShim)
 	testShimReadsTheLockNextToIt(t, repo, payloadSHA)
@@ -297,6 +298,7 @@ func testShimAgentIgnoresOverride(t *testing.T, repo, fakeBin string, runShim sh
 			marker := filepath.Join(t.TempDir(), "curl-called")
 			binDir := t.TempDir()
 			writeExec(t, filepath.Join(binDir, "curl"), fmt.Sprintf("#!/usr/bin/env bash\necho called > %q\nexit 1\n", marker))
+			notedPauses(t, binDir)
 			writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), makeLockText(otherSHA), 0o644)
 			code, out, errOut := runShim(binDir, []string{"TBD_BIN=" + fakeBin, agentEnv, "XDG_CACHE_HOME=" + cache}, "version")
 			if code != 2 || strings.Contains(out, "FROM_FAKE") || !strings.Contains(errOut, "download failed") {
@@ -353,6 +355,47 @@ func testShimDownloadsAndVerify(t *testing.T, repo, payloadPath, payloadSHA stri
 	})
 }
 
+func testShimRepeatsAFailedDownload(t *testing.T, repo, payloadPath, payloadSHA string, runShim shimRunFunc) {
+	t.Helper()
+	for _, tc := range []struct {
+		name           string
+		failures, code int
+	}{{"until it succeeds", 3, 0}, {"but not for ever", 4, 2}} {
+		t.Run("repeats a failed download "+tc.name, func(t *testing.T) {
+			binDir := t.TempDir()
+			writeFailingCurl(t, binDir, tc.failures, payloadPath)
+			pauses := notedPauses(t, binDir)
+			writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), makeLockText(payloadSHA), 0o644)
+			code, out, errOut := runShim(binDir, []string{"XDG_CACHE_HOME=" + t.TempDir()}, "hi")
+			if code != tc.code || (out == "FROM_PAYLOAD hi\n") != (code == 0) || strings.Contains(errOut, "download failed") != (code == 2) {
+				t.Errorf("code=%d out=%q err=%q", code, out, errOut)
+			}
+			if noted, err := os.ReadFile(pauses); err != nil || string(noted) != "1\n2\n4\n" {
+				t.Errorf("it paused for %q seconds, %v", noted, err)
+			}
+		})
+	}
+}
+
+// writeFailingCurl puts a curl into dir that fails so many times before it gives the file.
+func writeFailingCurl(t *testing.T, dir string, failures int, file string) {
+	t.Helper()
+	writeExec(t, filepath.Join(dir, "curl"), fmt.Sprintf(`#!/usr/bin/env bash
+echo call >> %[1]q
+[ "$(grep -c call %[1]q)" -gt %[2]d ] || { echo half > "${@: -2:1}"; echo "curl: (6) Could not resolve host" >&2; exit 6; }
+while [ "$1" != -o ]; do shift; done
+cp %[3]q "$2"
+`, filepath.Join(dir, "calls"), failures, file))
+}
+
+// notedPauses puts a sleep into dir that takes no time, and returns the file with the times it was asked for.
+func notedPauses(t *testing.T, dir string) string {
+	t.Helper()
+	pauses := filepath.Join(dir, "pauses")
+	writeExec(t, filepath.Join(dir, "sleep"), fmt.Sprintf("#!/usr/bin/env bash\necho \"$1\" >> %q\n", pauses))
+	return pauses
+}
+
 func testShimInvalidLocks(t *testing.T, repo, payloadSHA string, runShim shimRunFunc) {
 	t.Helper()
 	t.Run("rejects invalid tbd.lock", func(t *testing.T) {
@@ -391,6 +434,7 @@ for arg in "$@"; do args+=("${arg//"$from"/$to}"); done
 exec %q "${args[@]}"
 `, awk))
 		writeExec(t, filepath.Join(binDir, "curl"), "#!/usr/bin/env bash\nexit 1\n")
+		notedPauses(t, binDir)
 		writeFile(t, filepath.Join(repo, ".tbd", "tbd.lock"), makeLockText(payloadSHA), 0o644)
 		code, _, errOut := runShim(binDir, []string{"XDG_CACHE_HOME=" + t.TempDir()}, "version")
 		if code != 2 || !strings.Contains(errOut, "download failed") {
