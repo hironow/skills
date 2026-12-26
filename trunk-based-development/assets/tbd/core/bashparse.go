@@ -636,9 +636,9 @@ func (b *astBuilder) scanIndex(index syntax.ArithmExpr) {
 	}
 }
 
-// isComputed reports whether a program or an operator makes a part of a word.
+// isComputed reports whether a program makes a part of a word.
 func isComputed(w Word) bool {
-	return w.HasOtherExpansion || slices.ContainsFunc(w.Expansions, func(e Expansion) bool { return e.isOutput })
+	return slices.ContainsFunc(w.Expansions, func(e Expansion) bool { return e.isOutput })
 }
 
 // convertDeclaredWord reads the assignment in a word such as "D=$X", an
