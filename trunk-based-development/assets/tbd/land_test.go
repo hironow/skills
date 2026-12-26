@@ -136,6 +136,41 @@ func TestTheTerminalReadsTheLogsOfTheRun(t *testing.T) {
 	}
 }
 
+// lateRunGH fails twice, finds a run that goes on, fails three times, and finds the end of the run.
+var lateRunGH = newFakeGH("late-run", func(c ghCall) {
+	const answers = "xx.xxx!"
+	if strings.HasSuffix(c.endpoint(), "/actions/runs/7") {
+		status := "in_progress"
+		if len(c.read("reads")) == len(answers) {
+			status = "completed"
+		}
+		fmt.Printf(`{"id":7,"run_attempt":1,"status":%q}`, status)
+		return
+	}
+	c.add("reads", "x")
+	if answers[len(c.read("reads"))-1] == 'x' {
+		c.fail("gh: HTTP 502")
+	}
+	fmt.Print(`{"workflow_runs":[{"id":7}]}`)
+})
+
+func TestTheTerminalAsksForARunAgain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		failures, wantReads int
+		wantRun             int64
+	}{{0, 1, 0}, {2, 2, 0}, {3, 6, 0}, {4, 7, 7}} {
+		gh := ghCall{dir: lateRunGH.install(t)}
+		client := newGHClient()
+		client.bin = gh.file(ghFileName())
+		l := terminal{slug: "o/r", cfg: &core.Config{QueuePrefix: "queue/"}, gh: client, failures: tc.failures}
+		run, err := l.finishedRun(core.LineChange{Number: 1, SHA: strings.Repeat("a", 40)})
+		if reads := len(gh.read("reads")); run.ID != tc.wantRun || (err == nil) != (tc.wantRun != 0) || reads != tc.wantReads {
+			t.Errorf("failures %d: run %d, error %v, %d reads, want run %d, %d reads", tc.failures, run.ID, err, reads, tc.wantRun, tc.wantReads)
+		}
+	}
+}
+
 func TestLandShowsWhyTheLocalBuildFailed(t *testing.T) {
 	t.Parallel()
 	r := newSubmittedRepo(t, newSubmissionGH(t), "1-%s")

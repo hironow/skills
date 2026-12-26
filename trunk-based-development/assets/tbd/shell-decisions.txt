@@ -652,6 +652,7 @@ terminal_follow.go	terminal.follow	if t.changedSince(sub)	nesting	compares two a
 terminal_follow.go	terminal.follow	stuck.SHA != "" && t.stopWaiting(sub)	branch	an empty commit means that nothing is stuck, and core tells what became of the submission
 terminal_follow.go	terminal.follow	t.changedSince(sub)	branch	compares two answers of core
 terminal_follow.go	terminal.stopWaiting	fate == core.FateWaits	branch	core tells what became of the submission
+terminal_follow.go	terminal.finishedRun	err != nil && failures < t.failures	branch	I/O retry: GitHub is asked again a limited number of times
 terminal_follow.go	terminal.finishedRun	failures < t.failures	branch	I/O retry: GitHub is asked again a limited number of times
 upgrade_files.go	managedTree	len(status.stdout) > 0	branch	I/O guard: git can undo an upgrade only in a checkout without uncommitted work
 upgrade_files.go	mergeTexts	res.exitCode < 128	branch	process adapter: git merge-file exits with the number of conflicts, and with 128 or more when it failed

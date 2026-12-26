@@ -196,17 +196,18 @@ func (f *follower) endedSilently(c core.LineChange) bool {
 }
 
 // finishedRun waits for the end of the submission's newest run.
-func (t terminal) finishedRun(sub core.LineChange) (run ghWorkflowRun, err error) {
-	for failures := 0; failures < t.failures; t.pause() {
-		run, err = t.gh.newestQueueRun(t.slug, t.branchOf(sub), sub.SHA)
+func (t terminal) finishedRun(sub core.LineChange) (ghWorkflowRun, error) {
+	for failures := 1; ; t.pause() {
+		run, err := t.gh.newestQueueRun(t.slug, t.branchOf(sub), sub.SHA)
 		switch {
-		case err != nil:
+		case err != nil && failures < t.failures:
 			failures++
-		case run.over():
-			return run, nil
+		case err != nil, run.over():
+			return run, err
+		default:
+			failures = 1
 		}
 	}
-	return run, err
 }
 
 // explainGone tells how a submission left the line: it landed, was rejected, or was withdrawn.
