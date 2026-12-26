@@ -261,6 +261,7 @@ Repository variables:
 
 - Give agents their own GitHub identity (write access, no ruleset bypass) and list it in `policy.agent_logins` so their comments never count as approvals.
 - A push-triggered workflow executes from the pushed commit; without a push ruleset, human approval rules, `guard-tool`, and daily audits guard workflow edits. GitHub rejects GitHub Actions as a repository ruleset bypass actor, so `tbd apply-github` does not create a push ruleset.
+- GitHub does not count a check as the required one when a job started its run, as for an automatic revert or a restacked change. The job that lands such a commit repeats its passed `tbd-verify` as a commit status, so `land`, `reject` and `requeue` keep `statuses: write` when a repository narrows their permissions.
 - On organization repositories, ruleset availability depends on the organization's plan, not a personal plan.
 
 ## Files

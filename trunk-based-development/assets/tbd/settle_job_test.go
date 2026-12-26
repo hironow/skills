@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,7 +14,22 @@ import (
 // refuseMain adds a rule to the remote that lets nobody push to main.
 func (r *trainRepo) refuseMain(t *testing.T, why string) {
 	t.Helper()
-	writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ] || { echo '"+why+"' >&2; exit 1; }\n", 0o755)
+	r.refuseMainUnless(t, "false", why)
+}
+
+func (r *trainRepo) refuseMainUnless(t *testing.T, allowed, why string) {
+	t.Helper()
+	writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != refs/heads/main ] || "+allowed+" || { echo '"+why+"' >&2; exit 1; }\n", 0o755)
+}
+
+// checkedByAJob gives commits a tbd-verify that a job started. GitHub does not count it as the required one: main takes only a
+// commit with a commit status.
+func (r *trainRepo) checkedByAJob(t *testing.T, conclusion string, shas ...string) {
+	t.Helper()
+	writeFile(t, filepath.Join(filepath.Dir(r.calls), "checked"), strings.Join(shas, "\n"), 0o600)
+	writeFile(t, r.checkRuns, fmt.Sprintf(`{"check_runs":[{"id":5,"status":"completed","conclusion":%q,"app":{"id":%d}}]}`, conclusion, core.GitHubActionsAppID), 0o600)
+	statuses := filepath.ToSlash(filepath.Join(filepath.Dir(r.calls), "statuses"))
+	r.refuseMainUnless(t, `grep -qsx "$3" '`+statuses+`'`, `Required status check "tbd-verify" is expected.`)
 }
 
 func (r *trainRepo) turnRed(t *testing.T) {
@@ -52,7 +68,9 @@ func TestLandNumbered(t *testing.T) {
 		// comment is a part of what the comments say.
 		comment   string
 		postlands int
-		moved     bool // main is at a commit of somebody else
+		// confirms is how often the job asked for tbd-verify, and how often it wrote a commit status.
+		confirms [2]int
+		moved    bool // main is at a commit of somebody else
 	}{
 		{name: "nothing is before it", results: []core.Result{"", ""}, number: 1, landed: 1, left: []int{2}, says: "変更 1 を trunk に反映した", postlands: 1},
 		{name: "it was the last one that the others waited for", results: []core.Result{"", passed}, number: 1, landed: 2, says: "変更 2 を trunk に反映した", postlands: 1},
@@ -85,11 +103,28 @@ func TestLandNumbered(t *testing.T) {
 			r.duringThePush(t, "grep -q ' refs/heads/main$' && git update-ref refs/heads/main "+r.other)
 		}, left: []int{1}, says: "積み直した（trunk が先に進んだ）", moved: true},
 		{name: "a rule refuses it", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.checkedByAJob(t, "success", r.shas[0])
 			r.refuseMain(t, "GH013: a rule")
 		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "管理者が規則を確かめてから"},
 		{name: "its required check has failed in another run", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			r.refuseMain(t, `Required status check "tbd-verify" is failing.`)
-		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "tbd-verify が、別の実行で失敗のまま"},
+		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "tbd-verify が、別の実行で失敗のまま", confirms: [2]int{1, 0}},
+		{name: "a job started its checks", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.checkedByAJob(t, "success", r.shas[0])
+		}, landed: 1, says: "変更 1 を trunk に反映した", postlands: 1, confirms: [2]int{1, 1}},
+		{name: "a job started its checks and those of the one that waited for it", results: []core.Result{"", passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.checkedByAJob(t, "success", r.shas...)
+		}, landed: 2, says: "変更 2 を trunk に反映した", postlands: 1, confirms: [2]int{2, 2}},
+		{name: "a job started the checks of the one that waited for it", results: []core.Result{"", passed}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.checkedByAJob(t, "success", r.shas[0])
+		}, landed: 1, left: []int{2}, comments: 1, postlands: 1, confirms: [2]int{2, 1}},
+		{name: "a job started its checks, and the newest one failed", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.checkedByAJob(t, "failure", r.shas[0])
+		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "tbd-verify が、別の実行で失敗のまま", confirms: [2]int{1, 0}},
+		{name: "a job started its checks, and this job may not write a commit status", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
+			r.checkedByAJob(t, "success", r.shas[0])
+			writeFile(t, filepath.Join(filepath.Dir(r.calls), "no-status"), "", 0o600)
+		}, left: []int{1}, wantErr: "変更 1 は人を待つ", comments: 1, comment: "statuses: write", confirms: [2]int{1, 1}},
 		{name: "nobody can write the line", results: []core.Result{""}, number: 1, arrange: func(t *testing.T, r *trainRepo) {
 			writeFile(t, filepath.Join(r.bare, "hooks/update"), "#!/bin/sh\n[ \"$1\" != "+testLineRef+" ]\n", 0o755)
 		}, left: []int{1}, wantErr: "列に書けない"},
@@ -126,6 +161,9 @@ func TestLandNumbered(t *testing.T) {
 			got := [3]int{notices, r.callsTo(t, "/comments\n") - notices, r.callsTo(t, "/deploy.yaml/dispatches\n")}
 			if want := [3]int{tc.notices, tc.comments, tc.postlands}; got != want {
 				t.Errorf("comments on the incident, on commits, and starts of the workflows after a landing: got %v, want %v", got, want)
+			}
+			if got := [2]int{r.callsTo(t, "/check-runs?"), r.callsTo(t, "/statuses/")}; got != tc.confirms {
+				t.Errorf("asked for tbd-verify, and wrote a commit status: got %v, want %v", got, tc.confirms)
 			}
 			if tc.comment != "" && !strings.Contains(r.bodies(t), tc.comment) {
 				t.Errorf("the comments do not say %q:\n%s", tc.comment, r.bodies(t))
@@ -166,8 +204,10 @@ func TestLandUnnumbered(t *testing.T) {
 		landed, kept bool
 		says         string
 		notices      int
+		comment      string // a part of the comment on the commit
 	}{
 		{name: "before the others", landed: true, says: "✓ trunk に反映した"},
+		{name: "a job started its checks", arrange: func(t *testing.T, r *trainRepo, sha string) { r.checkedByAJob(t, "success", sha) }, landed: true},
 		{name: "somebody writes the line during the push", arrange: func(t *testing.T, r *trainRepo, _ string) {
 			r.writeLineDuringThePush(t, func(l core.Line) core.Line { return l.Report(1, r.shas[0], core.ResultPassed) })
 		}, landed: true},
@@ -184,7 +224,7 @@ func TestLandUnnumbered(t *testing.T) {
 		{name: "the trunk is frozen", arrange: func(t *testing.T, r *trainRepo, _ string) { r.write(t, "freeze") }, kept: true, says: "⏸ trunk は凍結中", notices: 1},
 		{name: "it is designated", arrange: func(t *testing.T, r *trainRepo, sha string) { r.write(t, "freeze", "designate "+sha) }, landed: true},
 		{name: "the trunk is red", arrange: func(t *testing.T, r *trainRepo, _ string) { r.turnRed(t) }, kept: true, says: "trunk が赤い"},
-		{name: "a rule refuses it", arrange: func(t *testing.T, r *trainRepo, _ string) { r.refuseMain(t, "GH013: a rule") }, kept: true, says: "GH013: a rule"},
+		{name: "a rule refuses it", arrange: func(t *testing.T, r *trainRepo, _ string) { r.refuseMain(t, "GH013: a rule") }, kept: true, says: "GH013: a rule", comment: "管理者が規則を確かめてから"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -207,6 +247,9 @@ func TestLandUnnumbered(t *testing.T) {
 			}
 			if restacked, want := state.line.Changes[0].Base == sha, tc.landed && state.line.Freeze == nil; restacked != want {
 				t.Errorf("the change in the line is on top of it: %v, want %v", restacked, want)
+			}
+			if got := r.callsTo(t, "/commits/"+sha+"/comments\n"); got != min(len(tc.comment), 1) || !strings.Contains(r.bodies(t), tc.comment) {
+				t.Errorf("%d comments on the commit, want %q in\n%s", got, tc.comment, r.bodies(t))
 			}
 			got := [2]int{r.callsTo(t, "/issues/9/comments\n"), r.callsTo(t, "/deploy.yaml/dispatches\n")}
 			if want := [2]int{tc.notices, map[bool]int{true: 1}[tc.landed]}; got != want {

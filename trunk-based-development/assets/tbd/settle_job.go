@@ -241,9 +241,10 @@ func (s settler) pushUnnumbered(branch, sha string) (landed bool, err error) {
 		s.askForDesignation(line, branch, sha)
 		return false, nil
 	}
-	output, err := pushMove(s.root, s.cfg.QueuePrefix, state, line, refs...)
+	output, err := s.pushMove(state, line, sha, refs...)
 	switch {
 	case errors.Is(err, errPushRefused):
+		s.tellRefused(core.LineChange{SHA: sha}, output, currentRunURL(s.slug))
 		return false, fmt.Errorf("%w。%s は queue に残してある: %s", err, branch, strings.TrimSpace(output))
 	case err == nil && kind == core.MoveReturn:
 		return false, fmt.Errorf("検査中に trunk が先に進んだので、%s を queue から外した", sha)

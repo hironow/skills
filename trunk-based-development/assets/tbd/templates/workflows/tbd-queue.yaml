@@ -10,6 +10,8 @@ permissions:
   issues: write
   actions: write
   checks: read
+  # A landing repeats the check of a run that a job started as a commit status: GitHub does not count such a check as required.
+  statuses: write
 
 jobs:
   # Fit this job to the repository. It runs before anyone approves the commit, so its token can only read.

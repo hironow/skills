@@ -148,6 +148,14 @@ func TestSettlePushesEveryMove(t *testing.T) {
 		{name: "a rule of the trunk refuses the first", results: []core.Result{passed, passed}, arrange: func(t *testing.T, r *trainRepo) {
 			r.refuseMain(t, "GH013: a rule")
 		}, left: []int{1, 2}, comments: 1, cancels: 1},
+		{name: "somebody writes the line between the two pushes to the trunk", results: []core.Result{passed}, arrange: func(t *testing.T, r *trainRepo) {
+			r.checkedByAJob(t, "success", r.shas[0])
+			before := r.remoteRef(t, testLineRef)
+			r.updateLine(t, func(l core.Line) core.Line { l, _, _ = l.Join("new", "w", nil, time.Now().Unix()); return l })
+			runGitOut(t, r.bare, "update-ref", "refs/tbd/meanwhile", testLineRef)
+			runGitOut(t, r.bare, "update-ref", testLineRef, before)
+			writeFile(t, filepath.Join(filepath.Dir(r.calls), "line-moves"), r.bare, 0o600)
+		}, landed: 1, postlands: 1},
 		{name: "a terminal does not land", results: []core.Result{passed}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 0 }, left: []int{1}},
 		{name: "its own run is one of those that it stops", results: []core.Result{failed, ""}, arrange: func(_ *testing.T, r *trainRepo) { r.job = 7 }, left: []int{2}, comments: 1},
 		{name: "the runs have ended", results: []core.Result{failed, passed}, arrange: func(t *testing.T, r *trainRepo) { r.setRun(t, "completed", "success") }, left: []int{2}, comments: 1},

@@ -5,11 +5,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/hironow/skills/trunk-based-development/assets/tbd/core"
 )
@@ -93,8 +96,9 @@ func newSubmissionGH(t *testing.T) submissionGH {
 var queueGH = newFakeGH("queue", func(c ghCall) {
 	endpoint := c.endpoint()
 	c.add("calls", endpoint+"\n")
+	var body []byte
 	if strings.Contains(strings.Join(c.args, " "), " --input - ") {
-		body, _ := io.ReadAll(os.Stdin)
+		body, _ = io.ReadAll(os.Stdin)
 		c.add("bodies", string(body))
 	}
 	switch {
@@ -119,6 +123,9 @@ var queueGH = newFakeGH("queue", func(c ghCall) {
 		if err != nil {
 			os.Exit(1)
 		}
+		if _, sha, _ := strings.Cut(path.Dir(endpoint), "/commits/"); c.has("checked") && !strings.Contains(c.read("checked"), sha) {
+			data = []byte(`{"check_runs":[]}`)
+		}
 		fmt.Print(string(data))
 	case strings.Contains(endpoint, "/matching-refs/"):
 		fmt.Print(c.read("refs"))
@@ -136,6 +143,18 @@ var queueGH = newFakeGH("queue", func(c ghCall) {
 			return
 		}
 		fmt.Print(`{"workflow_runs":[]}`)
+	case strings.Contains(endpoint, "/statuses/"):
+		if c.has("no-status") {
+			os.Exit(1)
+		}
+		var status struct{ State, Context string }
+		if json.Unmarshal(body, &status) == nil && status.State == "success" && status.Context == core.VerifyCheckContext {
+			c.add("statuses", path.Base(endpoint)+"\n")
+		}
+		if remote := c.read("line-moves"); remote != "" {
+			_ = exec.Command("git", "--git-dir", remote, "update-ref", testLineRef, "refs/tbd/meanwhile").Run()
+		}
+		fmt.Print("{}")
 	case strings.HasSuffix(endpoint, "/dispatches"):
 		if c.has("no-dispatch") {
 			os.Exit(1)

@@ -533,6 +533,7 @@ github_event.go	loadGitHubEvent	len(raw) == 0	branch	JSON adapter: returns empty
 github_event.go	loadGitHubEvent	path == ""	branch	env/event: returns empty githubEvent when GITHUB_EVENT_PATH is unset
 line.go	readLine	state.line.Follow(state.old)	pingpong	pingpong: ParseLineRefs finds the commit to fetch; Follow takes what the line that was read knows better
 settle.go	settler.isJob	s.job != 0	branch	env/event: tells whether this process runs in a job
+settle.go	settler.confirmVerified	!verified	branch	I/O result: settler.isVerified reads the check of the commit, and core.EvalExternalCheck judges it
 settle.go	settler.push	!s.isJob()	branch	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
 settle.go	settler.push	if !s.isJob()	nesting	I/O guard: a terminal may write the line but leaves the trunk to the jobs of the queue
 settle.go	settler.push	ok	branch	I/O result: only the push shows that a rule of GitHub refuses the landing, and core.Line.Settle goes on with that

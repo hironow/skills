@@ -123,7 +123,7 @@ func (s settler) push(state lineState, line core.Line, now int64) (core.Move, er
 	}
 	landed, err := s.pushRefs(state, move, c.SHA+":refs/heads/"+s.cfg.Trunk)
 	if refused, ok := errors.AsType[refusedPush](err); ok {
-		s.tellRefused(c, refused.output)
+		s.tellRefused(c, refused.output, s.newestRunURL(c))
 		return s.push(state, line.Report(c.Number, c.SHA, core.ResultNone), now)
 	}
 	return landed, err
@@ -146,7 +146,7 @@ func (s settler) pushRefs(state lineState, move core.Move, refs ...string) (core
 			refs = append(refs, ":heads/"+s.cfg.QueuePrefix+name)
 		}
 	}
-	output, err := pushMove(s.root, s.cfg.QueuePrefix, state, move.Line, refs...)
+	output, err := s.pushMove(state, move.Line, move.Change.SHA, refs...)
 	switch {
 	case errors.Is(err, errPushRefused):
 		return core.Move{}, refusedPush{output}
@@ -155,6 +155,32 @@ func (s settler) pushRefs(state lineState, move core.Move, refs ...string) (core
 	default:
 		return move, nil
 	}
+}
+
+// pushMove makes a move that can land sha. GitHub does not count a check as the required one when a job started it. So when the
+// trunk misses the check that sha passed, a commit status of the same name says so, and the push is made once more.
+func (s settler) pushMove(state lineState, line core.Line, sha string, refs ...string) (output string, err error) {
+	output, err = pushMove(s.root, s.cfg.QueuePrefix, state, line, refs...)
+	if !errors.Is(err, errPushRefused) || !core.MissesRequiredCheck(output) {
+		return output, err
+	}
+	if statusErr := s.confirmVerified(sha); statusErr != nil {
+		fmt.Fprintf(s.stderr, "! TBD: %s の %s の合格を commit status に書けない: %v\n", sha, core.VerifyCheckContext, statusErr)
+		return output, err
+	}
+	return pushMove(s.root, s.cfg.QueuePrefix, state, line, refs...)
+}
+
+// confirmVerified repeats the tbd-verify that a commit passed as a commit status.
+func (s settler) confirmVerified(sha string) error {
+	verified, err := s.isVerified(sha)
+	switch {
+	case err != nil:
+		return err
+	case !verified:
+		return errors.New("合格していない")
+	}
+	return s.gh.createCommitStatus(s.slug, sha, core.VerifyCheckContext, "ジョブが起動した run で合格した")
 }
 
 // isTooRedFor reports whether the trunk is red and the commits after base do not repair it. The trunk can have turned red after
@@ -200,13 +226,13 @@ func (s settler) tell(m core.Move) {
 	}
 }
 
-func (s settler) tellRefused(c core.LineChange, output string) {
+func (s settler) tellRefused(c core.LineChange, output, run string) {
 	fmt.Fprint(s.stderr, output)
 	why := "trunk への反映を GitHub の規則が拒否した。管理者が規則を確かめてから"
 	if core.MissesRequiredCheck(output) {
-		why = "trunk への反映が拒否された。このコミットの tbd-verify が、別の実行で失敗のまま。その実行も含めて"
+		why = "trunk への反映が拒否された。このコミットの tbd-verify が、別の実行で失敗のまま（その実行もやり直す）か、合格を GitHub に伝えられなかった（job に statuses: write が無い、など。理由は job のログにある）。原因を直してから"
 	}
-	s.comment(c, "⚠ "+why+"、run をやり直す（queue には残してある）: "+s.newestRunURL(c))
+	s.comment(c, "⚠ "+why+"、run をやり直す（queue には残してある）: "+run)
 }
 
 func (s settler) comment(c core.LineChange, body string) {

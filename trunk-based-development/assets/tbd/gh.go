@@ -284,6 +284,16 @@ func (c *ghClient) createCommitComment(slug, sha, body string) error {
 	return err
 }
 
+// createCommitStatus says that a check passed on a commit.
+func (c *ghClient) createCommitStatus(slug, sha, check, description string) error {
+	owner, repo, err := splitRepoSlug(slug)
+	if err != nil {
+		return err
+	}
+	_, err = c.api("POST", "repos/"+owner+"/"+repo+"/statuses/"+url.PathEscape(sha), map[string]string{"state": "success", "context": check, "description": description}, false)
+	return err
+}
+
 func (c *ghClient) commitAuthorLogin(slug, sha string) string {
 	owner, repo, err := splitRepoSlug(slug)
 	if err != nil {
