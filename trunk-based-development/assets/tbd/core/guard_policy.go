@@ -11,8 +11,18 @@ const wordEnd = `(\\"|[[:space:]"'` + "`" + `;&|()<>{}\$]|$)`
 // a digit beside it makes it a part of another word, as in .github or digit. The
 // letters of an escape such as \n, and of an option that its command follows
 // without a space, such as cmd /c, do not.
-const gitInText = `(?:^|[^A-Za-z0-9]|[-/][A-Za-z]|\\(?:[a-z]|[0-7]{1,4}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|c[A-Za-z]))` +
-	`git(?:[^"A-Za-z0-9][^"]*)?`
+//
+// Where git begins a command, as in $(git log), the parenthesis that closes
+// around the command ends it. A command that holds another one, as in
+// git -C $(pwd), can hold any parenthesis, so it goes on up to the quote. So does
+// git where another command is given it, as in $(which git).
+const (
+	gitInText = `(?:(?:^|[;&|(])[[:space:]]*git(?:[^"A-Za-z0-9)]` + restOfCommand + `)?|` +
+		`(?:[^A-Za-z0-9[:space:];&|(]|[^[:space:];&|(][[:space:]]+|[-/][A-Za-z]|\\(?:[a-z]|[0-7]{1,4}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|c[A-Za-z]))` +
+		`git(?:[^"A-Za-z0-9][^"]*)?)`
+
+	restOfCommand = `(?:[^"()` + "`" + `]|\\\)|'[^'"]*'|\$\{[^}"]*\})*(?:[(` + "`" + `][^"]*)?`
+)
 
 const (
 	patNoVerify       = `--no-verify`

@@ -70,3 +70,40 @@ func TestDecideGuardFindsGitBehindAnEscape(t *testing.T) {
 		`mytool $'cd x\cJgit RULE'`,
 	}, DecisionBlock)
 }
+
+func TestDecideGuardEndsAGitCommandWithTheParenthesisAroundIt(t *testing.T) {
+	const heading = `echo "head $(git log -1 --format=%h) branch $(git branch --show-current)"`
+	checkGuardCases(t, []guardCase{
+		{`bash -c '` + heading + `'`, DecisionAllow},
+		{`wsl.exe -e bash -c '` + heading + `'`, DecisionAllow},
+		{`mytool '` + heading + `'`, DecisionAllow},
+	})
+	checkGitTextRules(t, []string{
+		`mytool 'echo $(git log -1) RULE'`,
+		`mytool 'echo $( git log -1 ) RULE'`,
+		`mytool 'echo $(git) RULE'`,
+		`mytool 'echo $(cd x && git log -1) RULE'`,
+		`mytool "echo \$(git log -1 --format='%h %cd') RULE"`,
+	}, DecisionAllow)
+}
+
+func TestDecideGuardFindsGitAroundAParenthesis(t *testing.T) {
+	checkGitTextRules(t, []string{
+		`bash -c 'git -C $(pwd) RULE'`,
+		`wsl.exe -e bash -c 'git -C $(pwd) RULE'`,
+		`mytool 'cd x; git -C $(pwd) RULE'`,
+		`mytool 'cd x; git -C $(dirname $(pwd)) RULE'`,
+		`mytool 'cd x; git -C $(case $y in a) echo b ;; esac) RULE'`,
+		"mytool 'cd x; git -C `case $y in a) echo b ;; esac` RULE'",
+		`mytool 'cd x; git -C y\) RULE'`,
+		`mytool 'cd x; git -C ${y:-)} RULE'`,
+		`mytool "cd x; git -C 'y)' RULE"`,
+		`mytool 'cd x; git -C $(pwd RULE'`,
+		`mytool 'echo $(git log -1) && git RULE'`,
+		`mytool 'echo $(git RULE)'`,
+		`mytool 'echo $(cd x; git RULE)'`,
+		`mytool 'cd x || git RULE'`,
+		`mytool '$(which git) RULE'`,
+		`mytool '$(which git | head -1) RULE'`,
+	}, DecisionBlock)
+}
