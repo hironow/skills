@@ -53,6 +53,8 @@ func addGitConfig(t *testing.T, repo, text string) {
 	}
 }
 
+// runGitOut returns what git answers, without its warnings: with the settings of Git for Windows, git warns about the line endings
+// of a file even when it is asked only for a hash.
 func runGitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -60,9 +62,11 @@ func runGitOut(t *testing.T, dir string, args ...string) string {
 		cmd.Dir = dir
 	}
 	cmd.Env = withoutGitEnv(os.Environ())
-	out, err := cmd.CombinedOutput()
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		t.Fatalf("git %v failed: %v\n%s%s", args, err, out, stderr.String())
 	}
 	return strings.TrimSpace(string(out))
 }
