@@ -284,10 +284,7 @@ func (s *evalState) judgeShell(args []Word) {
 			valueNext = true
 		case len(v) >= 1 && (v[0] == '-' || v[0] == '+'):
 		default:
-			s.readsCode = s.readsCode || isProcessSubstitution(a) || isStandardInput(v)
-			s.otherCommands++
-			s.judgeRelease(commandName(s.goos, v), args[i+1:])
-			s.runFile(a, args[i+1:], false)
+			s.judgeShellScript(a, args[i+1:])
 			return
 		}
 	}
@@ -295,6 +292,14 @@ func (s *evalState) judgeShell(args []Word) {
 		s.runsUnseenCode = true
 		s.readsCode = true
 	}
+}
+
+// judgeShellScript judges the file that a shell runs.
+func (s *evalState) judgeShellScript(file Word, args []Word) {
+	s.readsCode = s.readsCode || isProcessSubstitution(file) || isStandardInput(file.Value)
+	s.otherCommands++
+	s.judgeRelease(commandName(s.goos, file.Value), args)
+	s.runFile(file, args, false)
 }
 
 // judgeInputCode judges the code that a shell reads from its input. It reports
