@@ -631,9 +631,9 @@ terminal.go	terminal.submit	if stuck.SHA != ""	nesting	an empty commit means tha
 terminal.go	terminal.submit	stuck.SHA != ""	branch	an empty commit means that nothing is stuck
 terminal.go	terminal.enter	state.line.IsLeased(entry.Number, time.Now().Unix())	pingpong	core tells whether another change has the lease
 terminal.go	terminal.push	line.Stack(number, s)	pingpong	the lease is written in between and changes nothing that core decides
-terminal.go	terminal.readLine	err == nil || tries <= 0	branch	I/O retry: the line is read again a limited number of times
-terminal.go	terminal.readLine	if err == nil || tries <= 0	nesting	I/O retry: the line is read again a limited number of times
-terminal.go	terminal.readLine	tries <= 0	branch	I/O retry: the line is read again a limited number of times
+terminal.go	readAgain	err == nil || tries <= 0	branch	I/O retry: a read is repeated a limited number of times
+terminal.go	readAgain	if err == nil || tries <= 0	nesting	I/O retry: a read is repeated a limited number of times
+terminal.go	readAgain	tries <= 0	branch	I/O retry: a read is repeated a limited number of times
 terminal_follow.go	follower.endedSilently	!run.over()	branch	I/O result: the run goes on
 terminal_follow.go	follower.endedSilently	core.ResultIsOverdue(run.CreatedAt, check.WaitMinutes, time.Now())	pingpong	orchestration: the run and the check's config are read one after the other
 terminal_follow.go	follower.endedSilently	f.longSince("no run of "+c.SHA) && !f.startsLate(c)	branch	orchestration: a run that starts now is not over

@@ -213,12 +213,16 @@ func (t terminal) build(base string) error {
 
 // readLine tries again for a while: a terminal can wait for hours, and the network can fail in between.
 func (t terminal) readLine(tries int) (lineState, error) {
+	return readAgain(t, tries, "列", t.settler().readState)
+}
+
+func readAgain[T any](t terminal, tries int, what string, read func() (T, error)) (T, error) {
 	for {
-		state, err := t.settler().readState()
+		got, err := read()
 		if tries--; err == nil || tries <= 0 {
-			return state, err
+			return got, err
 		}
-		fmt.Fprintf(t.stderr, "! TBD: 列を読めない。もう一度試す: %v\n", err)
+		fmt.Fprintf(t.stderr, "! TBD: %sを読めない。もう一度試す: %v\n", what, err)
 		t.pause()
 	}
 }
