@@ -64,6 +64,10 @@ cmd_approve_requeue.go	runApproveRequeue	if verb != "" && issue != 0	nesting	env
 cmd_approve_requeue.go	runApproveRequeue	issue != 0	branch	env/event: only a comment on an issue can be answered
 cmd_approve_requeue.go	runApproveRequeue	verb != "" && issue != 0	branch	env/event: core.ParseFreezeCommand reads the command, and only a comment on an issue can be answered
 cmd_approve_requeue.go	settler.requeueIfReady	if who == ""	nesting	orchestration: core.Approvals and core.CanApprovePermission say who approved; without anybody the next commit is read
+cmd_approve_requeue.go	settler.requeueIfReady	core.MissingApproval(s.approvalsOf(commits))	pingpong	orchestration: core.MissingApproval judges what GitHub says about every commit of the change
+cmd_approve_requeue.go	settler.requeueIfReady	if missing != ""	nesting	orchestration: core.MissingApproval names the commit whose approval the run still waits for, or nothing
+cmd_approve_requeue.go	settler.requeueIfReady	missing != ""	branch	orchestration: core.MissingApproval names the commit whose approval the run still waits for, or nothing
+cmd_approve_requeue.go	settler.approvalsOf	core.IssuesOf(body)	pingpong	orchestration: core.IssuesOf names the issues whose comments are read next
 cmd_approve_requeue.go	settler.requeueApproved	approved == ""	branch	report: exits cleanly with a ::notice:: when core.ApprovalSHA finds no approval in the comment
 cmd_approve_requeue.go	settler.requeue	newest.RunAttempt > in.Attempt	branch	idempotency: another event started a newer attempt, which has ended
 cmd_approve_requeue.go	runApproveRequeue	if os.Getenv("GITHUB_EVENT_NAME") == "delete"	nesting	the event picks the function

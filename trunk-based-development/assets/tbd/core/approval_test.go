@@ -78,6 +78,26 @@ func TestTheRequestOffersALineThatApproves(t *testing.T) {
 	}
 }
 
+func TestMissingApproval(t *testing.T) {
+	approved, asked := CommitApproval{SHA: "a", Requested: true, By: "alice"}, CommitApproval{SHA: "b", Requested: true}
+	for name, tc := range map[string]struct {
+		commits []CommitApproval
+		want    string
+	}{
+		"no commit":                         {nil, ""},
+		"all are approved":                  {[]CommitApproval{approved}, ""},
+		"one is not":                        {[]CommitApproval{approved, asked, {SHA: "c", Requested: true}}, "b"},
+		"nobody was asked, or it expired":   {[]CommitApproval{{SHA: "b"}}, ""},
+		"a comment that nobody could read":  {[]CommitApproval{{SHA: "b", Requested: true, Unread: true}}, ""},
+		"after one that nobody could read":  {[]CommitApproval{{SHA: "c", Requested: true, Unread: true}, asked}, "b"},
+		"approved, and not everything read": {[]CommitApproval{{SHA: "b", Requested: true, By: "alice", Unread: true}}, ""},
+	} {
+		if got := MissingApproval(tc.commits); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 func TestTheRequestStandsNowhere(t *testing.T) {
 	for _, tc := range []struct {
 		issues []int

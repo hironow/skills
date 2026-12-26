@@ -301,6 +301,10 @@ func (s settler) requeueIfReady(branch, sha string, in core.RunAttempt, issue in
 		if who == "" {
 			continue
 		}
+		if missing := core.MissingApproval(s.approvalsOf(commits)); missing != "" {
+			fmt.Fprintf(s.stdout, "::notice::@%s の承認はあるが、%s の承認がまだ無いので、run %d はやり直さない。その承認が来たらやり直す\n", who, missing, in.Run)
+			return core.ExitOK
+		}
 		fmt.Fprintf(s.stdout, "▶ @%s の承認（%s 以後）で、run %d をやり直す\n", who, att.RunStartedAt, in.Run)
 		return s.requeue(branch, sha, in, core.ResultAsked, cmp.Or(issue, approvedOn))
 	}
@@ -309,6 +313,26 @@ func (s settler) requeueIfReady(branch, sha string, in core.RunAttempt, issue in
 	}
 	fmt.Fprintf(s.stdout, "::notice::run %d の試行 %d が始まった後の承認は無い。承認が来たらやり直す\n", in.Run, in.Attempt)
 	return core.ExitOK
+}
+
+// approvalsOf reads what people were asked, and what they answered.
+func (s settler) approvalsOf(commits []string) []core.CommitApproval {
+	known := make([]core.CommitApproval, len(commits))
+	for i, sha := range commits {
+		_, _, _, body, err := gitCommitMeta(s.root, sha)
+		issues := core.IssuesOf(body)
+		who, _, unread := approverOf(s.root, s.gh, s.slug, sha, issues, "", s.cfg.Policy.AgentLogins, s.stdout)
+		known[i] = core.CommitApproval{SHA: sha, Requested: s.isRequested(sha, issues), By: who, Unread: errors.Join(err, unread) != nil}
+	}
+	return known
+}
+
+func (s settler) isRequested(sha string, issues []int) bool {
+	plan := core.ApprovalPlan{SHA: sha, Short: sha[:7]}
+	return slices.ContainsFunc(issues, func(n int) bool {
+		comments, err := s.gh.issueComments(s.slug, n)
+		return err == nil && plan.Requested(comments, time.Now())
+	})
 }
 
 // requeue starts the run again. It writes that into the line first: the new run writes there too, and what it writes must stay.

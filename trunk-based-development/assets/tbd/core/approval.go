@@ -39,6 +39,28 @@ func Approvals(comments []IssueComment, since string, now time.Time, agentLogins
 	return approvals
 }
 
+// CommitApproval is what is known about the approval of one commit.
+type CommitApproval struct {
+	SHA string
+	// Requested means that the queue has asked people for it, and that the request has not expired.
+	Requested bool
+	// By is the person who approved it.
+	By string
+	// Unread means that something could not be read, for example an issue: there can be an approval all the same.
+	Unread bool
+}
+
+// MissingApproval returns the first commit that people were asked about and did not approve: without it the next attempt of a run only
+// stops again. It leaves out a commit whose request has expired, because nobody but the next attempt asks again.
+func MissingApproval(commits []CommitApproval) string {
+	for _, c := range commits {
+		if c.Requested && c.By == "" && !c.Unread {
+			return c.SHA
+		}
+	}
+	return ""
+}
+
 func expiredBefore(now time.Time) string { return now.Add(-ApprovalLife).UTC().Format(time.RFC3339) }
 
 func IsWholeSHA(sha string) bool { return len(sha) == wholeSHALen }
