@@ -203,7 +203,7 @@ Prerequisites: `gh auth status` shows admin access on the target repository, def
    - Put the badge line from the `tbd init` output in the root README, directly under its title. This is the default; leave it out only when the user says so.
    - Verify `bash .tbd/bin/tbd build local` passes.
 5. **Adoption commit (human-pushed).** Commit `.tbd`, `.githooks`, `.github/workflows`, `.claude`, and any edited files with `Closes #N` and `Assisted-by: <agent>:<model>`. Have a human review, amend with `Reviewed-by:` and `TBD-Large-Change: "TBD 導入"`, and push with `TBD_ADMIN_LAND=1 git push origin HEAD:main`.
-6. **Configure GitHub (admin).** Run `bash .tbd/bin/tbd apply-github` to disable PRs, create the 4 rulesets (`tbd-trunk`, `tbd-no-other-branches`, `tbd-release-branches`, `tbd-release-tags`; no push ruleset is created), disable Dependabot security updates (alerts remain), and create the 6 default labels.
+6. **Configure GitHub (admin).** Run `bash .tbd/bin/tbd apply-github` to disable PRs, create the 5 rulesets (`tbd-trunk`, `tbd-no-other-branches`, `tbd-queue-line`, `tbd-release-branches`, `tbd-release-tags`; no push ruleset is created), disable Dependabot security updates (alerts remain), and create the 6 default labels.
 7. **Verify.** Confirm `git push --no-verify origin HEAD:main` (unverified) and `git push --no-verify origin HEAD:refs/heads/tbd-probe` are rejected, `bash .tbd/bin/tbd drift` exits `0`, a trivial change lands via `tbd land` advancing `refs/tbd/last-green`, and `gh workflow run tbd-audit.yaml` succeeds.
 
 ### Replacing a legacy Bash v1 install
@@ -244,6 +244,8 @@ bash .tbd/bin/tbd drift [--runs-on '<label>'] [--light-runs-on '<label>']
 - Exit `2`: comparison could not run.
 
 **From `0.1.0-rc.4`.** That version keeps the state of the queue in the ref `refs/tbd/line`, which a git proxy that lets only branches through refuses (Claude Code on the web has one). Later versions keep it in the branch `queue/line`, and read the numbers and a freeze of the old ref too. While `0.1.0-rc.4` is on the trunk, its `tbd-approve` run can end red because it cannot read `queue/line`; the approval still counts. The changes that `0.1.0-rc.4` has in the queue stay with it; land the ones that are left again after the upgrade. When the trunk has the new version, `tbd on-green` closes the old ref, and `0.1.0-rc.4` then says that `tbd` has to be updated.
+
+**From `0.1.0-rc.5`.** An admin runs `tbd apply-github` once more in each repository. It adds the ruleset `tbd-queue-line`, which lets nobody delete or rewind `queue/line`: when that branch is missing and no change waits, `tbd` starts a new queue, and a freeze ends without a word. To delete the branch on purpose, an admin disables the ruleset first.
 
 ### CLI subcommands and workflow layers
 

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +29,26 @@ var rulesetsGH = newFakeGH("rulesets", func(c ghCall) {
 	}
 })
 
-func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
+type sentRuleset struct {
+	Name, Target, Enforcement string
+	Conditions                struct {
+		RefName struct{ Include, Exclude []string } `json:"ref_name"`
+	}
+	Rules []struct {
+		Type       string
+		Parameters struct {
+			Checks []struct {
+				Context       string
+				IntegrationID int64 `json:"integration_id"`
+			} `json:"required_status_checks"`
+		}
+	}
+	Bypass []any `json:"bypass_actors"`
+}
+
+// sentRulesets returns the rulesets that tbd apply-github sends to GitHub.
+func sentRulesets(t *testing.T) []sentRuleset {
+	t.Helper()
 	repo := initTestRepo(t)
 	writeFile(t, filepath.Join(repo, ".tbd/config.yaml"), "schema_version: 1\ntrunk: main\nmode: queue\n", 0o644)
 	ghDir := rulesetsGH.install(t)
@@ -42,22 +63,15 @@ func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no ruleset was sent: %v\n%s", err, errOut.String())
 	}
-	type ruleset struct {
-		Name  string
-		Rules []struct {
-			Type       string
-			Parameters struct {
-				Checks []struct {
-					Context       string
-					IntegrationID int64 `json:"integration_id"`
-				} `json:"required_status_checks"`
-			}
-		}
-	}
-	rulesets, err := decodePaginatedObjects[ruleset](raw)
+	rulesets, err := decodePaginatedObjects[sentRuleset](raw)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return rulesets
+}
+
+func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
+	rulesets := sentRulesets(t)
 	for _, rs := range rulesets {
 		for _, rule := range rs.Rules {
 			if rs.Name != "tbd-trunk" || rule.Type != "required_status_checks" {
@@ -70,5 +84,20 @@ func TestApplyGitHubPinsTheVerifyCheckToGitHubActions(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("no required check in the tbd-trunk ruleset: %s", raw)
+	t.Fatalf("no required check in the tbd-trunk ruleset: %+v", rulesets)
+}
+
+func TestApplyGitHubLetsNobodyDeleteOrRewindTheLine(t *testing.T) {
+	refused := map[string]bool{}
+	for _, rs := range sentRulesets(t) {
+		if rs.Target != "branch" || rs.Enforcement != "active" || len(rs.Bypass) != 0 || !slices.Contains(rs.Conditions.RefName.Include, testLineRef) {
+			continue
+		}
+		for _, rule := range rs.Rules {
+			refused[rule.Type] = true
+		}
+	}
+	if want := map[string]bool{"deletion": true, "non_fast_forward": true}; !maps.Equal(refused, want) {
+		t.Errorf("GitHub refuses %v on %s, want %v", refused, testLineRef, want)
+	}
 }

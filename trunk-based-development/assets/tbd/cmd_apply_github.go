@@ -124,6 +124,15 @@ func runApplyGitHub(args []string, stdout, stderr io.Writer) int {
 			},
 		},
 		{
+			name: "tbd-queue-line",
+			payload: map[string]any{
+				"name": "tbd-queue-line", "target": "branch", "enforcement": "active",
+				"conditions":    map[string]any{"ref_name": map[string]any{"include": []string{lineRef(cfg.QueuePrefix)}, "exclude": []string{}}},
+				"rules":         []map[string]any{{"type": "deletion"}, {"type": "non_fast_forward"}},
+				"bypass_actors": []any{},
+			},
+		},
+		{
 			name: "tbd-release-branches",
 			payload: map[string]any{
 				"name": "tbd-release-branches", "target": "branch", "enforcement": "active",
