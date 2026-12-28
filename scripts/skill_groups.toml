@@ -58,7 +58,6 @@ title = "Git and GitHub"
 gh-address-comments = "Work through the review comments on the current branch's pull request."
 gh-fix-ci = "Find out why a pull request's GitHub Actions checks fail, and fix them once you approve the plan."
 trunk-based-development = "Run a GitHub repository without pull requests: changes reach `main` through a commit queue."
-update-submodule-changelog = "Update `docs/changelogs.md` after git submodules change."
 yeet = "Stage, commit, push, and open a pull request in one go."
 
 [[group]]
