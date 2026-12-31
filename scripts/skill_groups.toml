@@ -7,13 +7,8 @@ title = "Plan and design"
 [group.skills]
 decision-mapping = "Turn a loose idea into an ordered map of tickets, then settle them one at a time."
 decision-record-governance = "Write and replace decision records (ADR, PDR), and check them against each other."
-design-an-interface = "Compare several very different interface designs for one module."
 provable-glossary = "Turn a business glossary into a specification that Lean and Quint check."
 reframe = "Learn the expert words for what you are building, and rewrite its description with them."
-request-refactor-plan = "Plan a refactor in tiny commits through an interview, and file it as a GitHub issue."
-to-issues = "Split a plan, spec, or PRD into issues that can each be picked up on their own."
-to-prd = "Turn the current conversation into a PRD in the issue tracker."
-ubiquitous-language = "Extract a glossary of domain terms from the conversation, and flag ambiguous ones."
 zoom-out = "Get a map of the code around the part you are looking at."
 
 [[group]]
@@ -21,12 +16,9 @@ title = "Build and deploy"
 
 [group.skills]
 cloudflare-deploy = "Deploy apps and infrastructure to Cloudflare."
-develop-web-game = "Build a web game in small steps, and test each step with Playwright."
 gcp-serverless-appdev = "Design, write, and deploy serverless apps on Google Cloud."
 gcp-serverless-tf = "Write Terraform or OpenTofu configuration for serverless systems on Google Cloud."
 jupyter-notebook = "Create and edit Jupyter notebooks for experiments and tutorials."
-openai-docs = "Answer questions about OpenAI products from the official docs, with citations."
-xcodebuildmcp-cli = "Build, test, run, and debug apps for Apple platforms with the XcodeBuildMCP CLI."
 
 [[group]]
 title = "Test, debug, and review"
@@ -36,8 +28,6 @@ core-shell-gate = "Check in CI that core packages stay pure and that shell packa
 diagnose = "Find the cause of a hard bug or a slowdown, and fix it with a regression test."
 dogfood = "Explore a running web app in a browser, and report problems with screenshots and videos."
 mutation-sweep = "Break the code's comparisons one at a time to see whether the tests notice."
-playwright-cli = "Control a browser from the command line: click, fill in forms, take screenshots, read data."
-qa = "Report bugs in conversation, and let the agent file them as GitHub issues."
 review = "Review the changes since a commit or branch against the coding standards and against the spec."
 verification-discipline = "Check work without fooling yourself: your own, a reviewer's, or another agent's."
 
@@ -55,10 +45,7 @@ security-threat-model = "Write a threat model of a repository: trust boundaries,
 title = "Git and GitHub"
 
 [group.skills]
-gh-address-comments = "Work through the review comments on the current branch's pull request."
-gh-fix-ci = "Find out why a pull request's GitHub Actions checks fail, and fix them once you approve the plan."
 trunk-based-development = "Run a GitHub repository without pull requests: changes reach `main` through a commit queue."
-yeet = "Stage, commit, push, and open a pull request in one go."
 
 [[group]]
 title = "Writing and notes"
@@ -66,10 +53,8 @@ title = "Writing and notes"
 [group.skills]
 argument-gap-edit = "Repair weak arguments and gaps in a Japanese book manuscript."
 brand-legal-review = "Review company statements and policies for legal risk without losing the community's trust."
-edit-article = "Restructure and tighten an article draft."
 fallacy-check = "Point out logical fallacies in a text without rewriting it."
 japanese-tech-writing = "Write and polish Japanese technical documents and books by a fixed style guide."
-obsidian-vault = "Find, create, and organize notes in an Obsidian vault."
 
 [[group]]
 title = "Working with agents"
@@ -80,11 +65,3 @@ caveman = "Make the agent answer in very few words and stay technically exact."
 intent-handover-governance = "Keep two files that carry work from one session to the next: why we do it, and where it stands."
 manager-loop = "Run a build that takes hours: one agent manages, another implements phase by phase."
 writing-great-skills = "Learn how to write a skill that behaves predictably."
-
-[[group]]
-title = "Images and screenshots"
-
-[group.skills]
-hatch-pet = "Create and repair animated pets for Codex."
-imagegen = "Generate and edit images with the OpenAI Image API."
-screenshot = "Take a screenshot of the desktop, a window, or a region."

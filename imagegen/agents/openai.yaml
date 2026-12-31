@@ -1,7 +1,0 @@
-# Modified from openai/skills@49f948f:skills/.system/imagegen; the changes are summarised in SKILL.md (metadata.changes).
-interface:
-  display_name: "Image Gen"
-  short_description: "Generate and edit images using OpenAI"
-  icon_small: "./assets/imagegen-small.svg"
-  icon_large: "./assets/imagegen.png"
-  default_prompt: "Generate or edit images for this task and return the final prompt plus selected outputs."

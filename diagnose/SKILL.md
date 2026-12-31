@@ -4,9 +4,9 @@ description: Disciplined diagnosis loop for hard bugs and performance regression
 license: MIT
 metadata:
   provenance: derived
-  upstream: mattpocock/skills@3cca18b:skills/engineering/diagnosing-bugs
+  upstream: mattpocock/skills@f3fc563:skills/engineering/diagnosing-bugs
   upstream-license: MIT
-  changes: "from diagnosing-bugs: de-crufted, then Redact / loop completion gate / Minimise ported back; glossary grounding instead of CONTEXT.md; guarded architecture hand-off"
+  changes: "from diagnosing-bugs: de-crufted, then Redact / loop completion gate / Minimise ported back; glossary grounding instead of CONTEXT.md; guarded architecture hand-off; 2026-12: took the upstream prove-the-mutation-landed diff step (f3fc563)"
 ---
 
 # Diagnose
@@ -128,7 +128,7 @@ A correct seam is one where the test exercises the **real bug pattern** as it oc
 If a correct seam exists:
 
 1. Turn the minimised repro into a failing test at that seam.
-2. Watch it fail.
+2. Watch it fail. If you forced the red by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed before you trust it.
 3. Apply the fix.
 4. Watch it pass.
 5. Re-run the Phase 1 feedback loop against the original (un-minimised) scenario.
